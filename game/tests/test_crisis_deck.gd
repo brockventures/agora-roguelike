@@ -3,7 +3,7 @@ extends RefCounted
 ## apply and revert, serialization. UI wiring lives in test_crisis_wiring.gd.
 
 const STAGE_FOR_TIER: Dictionary = {"early": 0, "mid": 1, "endgame": 3}
-const RICH: int = 20000
+const RICH: int = 45000
 const MID_NW: int = 8000
 const POOR: int = 1000
 
@@ -77,7 +77,7 @@ func test_net_worth_bands() -> String:
 		return "poor should be low"
 	if deck.band_for(MID_NW) != "mid" or deck.band_for(6000) != "mid":
 		return "mid band wrong"
-	if deck.band_for(RICH) != "high" or deck.band_for(15000) != "high":
+	if deck.band_for(RICH) != "high" or deck.band_for(40000) != "high":
 		return "high band wrong"
 	return "ok"
 
@@ -347,8 +347,9 @@ func test_shortage_dilemma_relieve_vs_profiteer() -> String:
 	var base_deck := _deck(17)
 	var dil_early: Dictionary = base_deck.dilemma_for("localized_shortage")
 	var dil_mid: Dictionary = base_deck.dilemma_for("supply_chain_shortage")
-	var want_dil := {"relieve_qty": 5, "relieve_reward_cr": 650, "heat_relief": 15}
-	if dil_early != want_dil or dil_mid != want_dil:
+	var want_early := {"relieve_qty": 10, "relieve_reward_cr": 500, "heat_relief": 3}
+	var want_mid := {"relieve_qty": 15, "relieve_reward_cr": 750, "heat_relief": 4}
+	if dil_early != want_early or dil_mid != want_mid:
 		return "shortage dilemma data mismatch: %s / %s" % [str(dil_early), str(dil_mid)]
 	if not base_deck.dilemma_for("antitrust_audit").is_empty():
 		return "non-shortage should have empty dilemma"
@@ -368,26 +369,26 @@ func test_shortage_dilemma_relieve_vs_profiteer() -> String:
 	var com: String = str(c["commodity"])
 	if lp.market.ladder("mars", com, 5) == fresh.ladder("mars", com, 5):
 		return "shortage did not thin market before choice"
-	rc.cargo[com] = 4
+	rc.cargo[com] = 9
 	var short_res: Dictionary = lp.resolve_crisis_choice("relieve")
 	if bool(short_res.get("ok", true)) or str(short_res.get("reason", "")) != "INSUFFICIENT_CARGO":
 		return "expected INSUFFICIENT_CARGO: %s" % str(short_res)
-	if lp.overlay_state != M0Loop.OVERLAY_CRISIS or int(rc.cargo.get(com, 0)) != 4:
+	if lp.overlay_state != M0Loop.OVERLAY_CRISIS or int(rc.cargo.get(com, 0)) != 9:
 		return "failed relieve must keep modal up and cargo intact"
 
-	rc.cargo[com] = 5
+	rc.cargo[com] = 10
 	var cr_before: int = rc.cr
 	var expired_seen := {"n": 0}
 	lp.crisis_deck.crisis_expired.connect(func(_c): expired_seen["n"] += 1)
 	var ok_res: Dictionary = lp.resolve_crisis_choice("relieve")
 	if not bool(ok_res.get("ok", false)) or str(ok_res.get("choice", "")) != "relieve":
 		return "relieve failed: %s" % str(ok_res)
-	if int(ok_res.get("reward_cr", 0)) != 650 or int(ok_res.get("heat_relief", 0)) != 15:
+	if int(ok_res.get("reward_cr", 0)) != 500 or int(ok_res.get("heat_relief", 0)) != 3:
 		return "relieve payload wrong: %s" % str(ok_res)
 	if rc.cargo.has(com):
-		return "exact 5-unit cargo should be erased on zero: %s" % str(rc.cargo)
-	if rc.cr != cr_before + 650:
-		return "CR %d, want %d" % [rc.cr, cr_before + 650]
+		return "exact 10-unit cargo should be erased on zero: %s" % str(rc.cargo)
+	if rc.cr != cr_before + 500:
+		return "CR %d, want %d" % [rc.cr, cr_before + 500]
 	if not lp.crisis_deck.active.is_empty() or lp.crisis_deck.has_pending_ack() or expired_seen["n"] != 1:
 		return "relieved shortage should leave active list and emit crisis_expired"
 	if lp.overlay_state != M0Loop.OVERLAY_NONE or rc.sim_clock.paused:
@@ -512,12 +513,12 @@ func test_salvage_claimed_roundtrips_and_shortage_relieve_requires_station() -> 
 	if c.is_empty():
 		return "no shortage drawn"
 	var com: String = str(c["commodity"])
-	rc.cargo[com] = 5
+	rc.cargo[com] = 10
 	lp.dock_at("earth")
 	var wrong_res: Dictionary = lp.resolve_crisis_choice("relieve")
 	if bool(wrong_res.get("ok", true)) or str(wrong_res.get("reason", "")) != "WRONG_STATION":
 		return "expected WRONG_STATION when docked at earth: %s" % str(wrong_res)
-	if int(rc.cargo.get(com, 0)) != 5 or lp.crisis_deck.active.size() != 1:
+	if int(rc.cargo.get(com, 0)) != 10 or lp.crisis_deck.active.size() != 1:
 		return "WRONG_STATION mutated cargo or cleared crisis"
 	lp.dock_at(str(c["station"]))
 	var ok_res: Dictionary = lp.resolve_crisis_choice("relieve")

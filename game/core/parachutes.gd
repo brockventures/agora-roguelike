@@ -82,25 +82,18 @@ var _load_errors: Array[String] = []
 
 static func load(path: String = DEFAULT_PATH) -> Parachutes:
 	var tree := Parachutes.new()
-	if not FileAccess.file_exists(path):
-		tree._load_errors.append("file not found: %s" % path)
-		return tree
-	var text := FileAccess.get_file_as_string(path)
-	var parsed = JSON.parse_string(text)
-	if not (parsed is Dictionary):
-		tree._load_errors.append("not a JSON object: %s" % path)
+	var parsed: Dictionary = CoreUtils.load_json_dict(path)
+	if parsed.is_empty():
+		tree._load_errors.append(("file not found: %s" if not FileAccess.file_exists(path) else "not a JSON object: %s") % path)
 		return tree
 	return load_from_dict(parsed)
 
 ## The run-only policy tree (#160): data/policies.json, read from its `policies` array.
 static func load_policies(path: String = POLICIES_PATH) -> Parachutes:
 	var tree := Parachutes.new()
-	if not FileAccess.file_exists(path):
-		tree._load_errors.append("file not found: %s" % path)
-		return tree
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (parsed is Dictionary):
-		tree._load_errors.append("not a JSON object: %s" % path)
+	var parsed: Dictionary = CoreUtils.load_json_dict(path)
+	if parsed.is_empty():
+		tree._load_errors.append(("file not found: %s" if not FileAccess.file_exists(path) else "not a JSON object: %s") % path)
 		return tree
 	return load_from_dict(parsed, "policies")
 

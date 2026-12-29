@@ -114,10 +114,7 @@ static func detect_backend() -> Object:
 
 
 static func _read_json(path: String) -> Dictionary:
-	if not FileAccess.file_exists(path):
-		return {}
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-	return parsed if parsed is Dictionary else {}
+	return CoreUtils.load_json_dict(path)
 
 
 func _load_definitions() -> void:

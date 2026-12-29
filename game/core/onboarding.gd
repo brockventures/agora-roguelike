@@ -98,14 +98,12 @@ func _init(p_settings: AccessibilitySettings = null, data: Dictionary = {}) -> v
 
 ## Reads and validates a table. {"ok": bool, "error": String, "beats": Array}.
 static func load_data(path: String = PATH) -> Dictionary:
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
+	var pd: Dictionary = CoreUtils.load_json_dict(path)
+	if pd.is_empty() and not FileAccess.file_exists(path):
 		return {"ok": false, "error": "cannot open %s" % path, "beats": []}
-	var parsed = JSON.parse_string(f.get_as_text())
-	var errs: Array[String] = validate(parsed)
+	var errs: Array[String] = validate(pd)
 	if not errs.is_empty():
 		return {"ok": false, "error": "; ".join(errs), "beats": []}
-	var pd: Dictionary = parsed as Dictionary
 	return {
 		"ok": true,
 		"error": "",

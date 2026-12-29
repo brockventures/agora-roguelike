@@ -71,14 +71,8 @@ static func reset_cache() -> void:
 static func load_data(path: String = DATA_PATH) -> Dictionary:
 	if path == DATA_PATH and not _cache.is_empty():
 		return _cache
-	var loaded: Dictionary = {}
-	if FileAccess.file_exists(path):
-		var raw: String = FileAccess.get_file_as_string(path)
-		var parsed = JSON.parse_string(raw)
-		if parsed is Dictionary and (parsed as Dictionary).get("contracts") is Array:
-			loaded = parsed
-	if loaded.is_empty():
-		loaded = _fallback()
+	var parsed: Dictionary = CoreUtils.load_json_dict(path)
+	var loaded: Dictionary = parsed if parsed.get("contracts") is Array else _fallback()
 	if path == DATA_PATH:
 		_cache = loaded
 	return loaded
@@ -118,10 +112,7 @@ static func _fallback() -> Dictionary:
 				"destination": "earth",
 				"lot_type": LOT_STANDARD,
 				"qty": 50,
-				"qty_range": [35, 75],
 				"deadline_rounds": 8,
-				"lead_rounds": [7, 10],
-				"premium_bps": [13000, 15500],
 				"reward_cr": 1950,
 				"penalty_cr": 487,
 			},
@@ -136,10 +127,7 @@ static func _fallback() -> Dictionary:
 				"destination": "ceres",
 				"lot_type": LOT_STANDARD,
 				"qty": 45,
-				"qty_range": [30, 65],
 				"deadline_rounds": 9,
-				"lead_rounds": [7, 11],
-				"premium_bps": [14000, 16500],
 				"reward_cr": 1890,
 				"penalty_cr": 472,
 			},
@@ -154,10 +142,7 @@ static func _fallback() -> Dictionary:
 				"destination": "ceres",
 				"lot_type": LOT_STANDARD,
 				"qty": 50,
-				"qty_range": [35, 70],
 				"deadline_rounds": 8,
-				"lead_rounds": [7, 10],
-				"premium_bps": [13500, 16000],
 				"reward_cr": 1800,
 				"penalty_cr": 450,
 			},
@@ -172,10 +157,7 @@ static func _fallback() -> Dictionary:
 				"destination": "ceres",
 				"lot_type": LOT_STANDARD,
 				"qty": 40,
-				"qty_range": [25, 60],
 				"deadline_rounds": 7,
-				"lead_rounds": [6, 9],
-				"premium_bps": [13000, 16000],
 				"reward_cr": 1720,
 				"penalty_cr": 430,
 			},
@@ -190,10 +172,7 @@ static func _fallback() -> Dictionary:
 				"destination": "earth",
 				"lot_type": LOT_STANDARD,
 				"qty": 55,
-				"qty_range": [35, 75],
 				"deadline_rounds": 8,
-				"lead_rounds": [7, 10],
-				"premium_bps": [13500, 16000],
 				"reward_cr": 1650,
 				"penalty_cr": 412,
 			},
@@ -208,10 +187,7 @@ static func _fallback() -> Dictionary:
 				"destination": "mars",
 				"lot_type": LOT_STANDARD,
 				"qty": 45,
-				"qty_range": [30, 65],
 				"deadline_rounds": 7,
-				"lead_rounds": [6, 9],
-				"premium_bps": [13000, 15500],
 				"reward_cr": 1080,
 				"penalty_cr": 270,
 			},
@@ -226,10 +202,7 @@ static func _fallback() -> Dictionary:
 				"destination": "luna",
 				"lot_type": LOT_STANDARD,
 				"qty": 45,
-				"qty_range": [30, 60],
 				"deadline_rounds": 6,
-				"lead_rounds": [6, 8],
-				"premium_bps": [13000, 15000],
 				"reward_cr": 1395,
 				"penalty_cr": 348,
 			},
@@ -244,10 +217,7 @@ static func _fallback() -> Dictionary:
 				"destination": "luna",
 				"lot_type": LOT_OVERSIZED,
 				"qty": 130,
-				"qty_range": [100, 160],
 				"deadline_rounds": 12,
-				"lead_rounds": [10, 15],
-				"premium_bps": [15000, 18500],
 				"reward_cr": 4940,
 				"penalty_cr": 1235,
 			},
@@ -262,10 +232,7 @@ static func _fallback() -> Dictionary:
 				"destination": "luna",
 				"lot_type": LOT_OVERSIZED,
 				"qty": 140,
-				"qty_range": [100, 180],
 				"deadline_rounds": 13,
-				"lead_rounds": [10, 16],
-				"premium_bps": [15000, 18500],
 				"reward_cr": 5040,
 				"penalty_cr": 1260,
 			},

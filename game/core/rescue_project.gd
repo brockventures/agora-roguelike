@@ -65,13 +65,12 @@ static func reason_key(reason: String) -> String:
 
 ## Parses rescue.json; {} when missing or malformed.
 static func load_data(path: String = DEFAULT_PATH) -> Dictionary:
-	if not FileAccess.file_exists(path):
-		push_error("RescueProject: file not found: %s" % path)
-		return {}
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (parsed is Dictionary):
-		push_error("RescueProject: not a JSON object: %s" % path)
-		return {}
+	var parsed: Dictionary = CoreUtils.load_json_dict(path)
+	if parsed.is_empty():
+		if not FileAccess.file_exists(path):
+			push_error("RescueProject: file not found: %s" % path)
+		else:
+			push_error("RescueProject: not a JSON object: %s" % path)
 	return parsed
 
 

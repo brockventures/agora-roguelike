@@ -36,11 +36,7 @@ static var last_pending_raid: Dictionary = {}
 
 static func data() -> Dictionary:
 	if _data.is_empty():
-		var f := FileAccess.open(PATH, FileAccess.READ)
-		if f != null:
-			var parsed = JSON.parse_string(f.get_as_text())
-			if parsed is Dictionary:
-				_data = parsed
+		_data = CoreUtils.load_json_dict(PATH)
 	return _data
 
 

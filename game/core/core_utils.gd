@@ -49,3 +49,17 @@ static func py_round4(x: float) -> float:
 	else:
 		k = fl if s - fl < 0.5 else fl + 1.0
 	return k / 10000.0
+
+
+## Loads a JSON object from path; returns {} if missing, unreadable, malformed, or not a Dictionary.
+static func load_json_dict(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var raw: String = f.get_as_text()
+	if raw.is_empty():
+		return {}
+	var parser := JSON.new()
+	if parser.parse(raw) != OK:
+		return {}
+	return parser.data if parser.data is Dictionary else {}

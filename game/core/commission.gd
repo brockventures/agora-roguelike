@@ -64,10 +64,8 @@ static func _load() -> Dictionary:
 	if _loaded:
 		return _data
 	_loaded = true
-	var parsed = null
-	if FileAccess.file_exists(DEFAULT_PATH):
-		parsed = JSON.parse_string(FileAccess.get_file_as_string(DEFAULT_PATH))
-	var ok: bool = parsed is Dictionary and parsed.get("commissioners") is Array and not (parsed.get("commissioners") as Array).is_empty()
+	var parsed: Dictionary = CoreUtils.load_json_dict(DEFAULT_PATH)
+	var ok: bool = parsed.get("commissioners") is Array and not (parsed.get("commissioners") as Array).is_empty()
 	_data = parsed if ok else _fallback()
 	return _data
 

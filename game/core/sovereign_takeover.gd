@@ -56,17 +56,9 @@ var resolution_award: int = 0
 
 static func load_default(path: String = DEFAULT_PATH) -> SovereignTakeover:
 	var st := SovereignTakeover.new()
-	if not FileAccess.file_exists(path):
+	var data: Dictionary = CoreUtils.load_json_dict(path)
+	if data.is_empty():
 		return st
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		return st
-	var json_str := file.get_as_text()
-	var test_json_conv := JSON.new()
-	var parse_err := test_json_conv.parse(json_str)
-	if parse_err != OK or not (test_json_conv.data is Dictionary):
-		return st
-	var data: Dictionary = test_json_conv.data
 	st.decree_title = str(data.get("decree_title", st.decree_title))
 	st.timer_rounds = int(data.get("timer_rounds", 15))
 	st.ticks_per_round = int(data.get("ticks_per_round", 900))

@@ -43,14 +43,8 @@ static func reset_cache() -> void:
 static func load_data(path: String = DATA_PATH) -> Dictionary:
 	if path == DATA_PATH and not _cache.is_empty():
 		return _cache
-	var loaded: Dictionary = {}
-	if FileAccess.file_exists(path):
-		var raw: String = FileAccess.get_file_as_string(path)
-		var parsed = JSON.parse_string(raw)
-		if parsed is Dictionary and (parsed as Dictionary).get("upgrades") is Array:
-			loaded = parsed
-	if loaded.is_empty():
-		loaded = _fallback()
+	var parsed: Dictionary = CoreUtils.load_json_dict(path)
+	var loaded: Dictionary = parsed if parsed.get("upgrades") is Array else _fallback()
 	if path == DATA_PATH:
 		_cache = loaded
 	return loaded
