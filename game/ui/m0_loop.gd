@@ -648,6 +648,8 @@ func execute_sovereign_option(idx: int = -1) -> bool:
 func show_sovereign_decree() -> bool:
 	if controller == null or controller.sovereign == null or not controller.sovereign.is_active():
 		return false
+	if overlay_state != OVERLAY_NONE or controller.is_run_over() or controller.pending_bankruptcy:
+		return false
 	sovereign_cursor = 0
 	controller.sim_clock.pause()
 	_set_overlay(OVERLAY_SOVEREIGN_DECREE)
@@ -1580,6 +1582,7 @@ func handle_wake(source: String = "delta") -> void:
 ## Points controller input at the active modal (overlay) or the pause state, and
 ## releases any m0_* action that was held when the device slept.
 func reanchor_focus() -> void:
+	_held.clear()
 	for a in ALL_ACTIONS:
 		if InputMap.has_action(a) and Input.is_action_pressed(a):
 			Input.action_release(a)
@@ -1762,7 +1765,7 @@ func handle_input(event: InputEvent) -> bool:
 				if not _held.get(action, false):
 					_held[action] = true
 					handled = dispatch_action(action) or handled
-			elif absf(motion.axis_value) < SettingsMenu.STICK_RELEASE:
+			elif event.get_action_strength(action) < SettingsMenu.STICK_RELEASE:
 				_held[action] = false
 		elif not event.is_echo() and event.is_action_pressed(action):
 			return dispatch_action(action)
@@ -1834,6 +1837,9 @@ func dispatch_action(action: String) -> bool:
 					_click()
 					action_handled.emit(action)
 				return done
+		return false
+	if SOVEREIGN_ACTIONS.has(action):
+		return false
 
 	if overlay_state == OVERLAY_DEMO_COMPLETE:
 		var acked: bool = action == ACT_SUBMIT and acknowledge_demo_complete()
@@ -2243,6 +2249,7 @@ func _on_bankruptcy_pending(_assessment: Dictionary) -> void:
 
 
 func _on_bankruptcy_filed(report: Dictionary) -> void:
+	_sovereign_decree_pending = false
 	_set_overlay(OVERLAY_NONE)
 	for e in report.get("forfeited_barons", []):
 		_post_baron_event(e)  # held barons revert to their own management
@@ -2286,6 +2293,7 @@ func _on_sovereign_resolved(method: String, _award: int) -> void:
 		_raise_next_pending_overlay()
 
 func _on_sovereign_nationalized() -> void:
+	_broken_ids = controller.world.held_by(Takeover.PLAYER) if controller.world != null else []
 	controller.sim_clock.pause()
 	_set_phase(PHASE_SUMMARY)
 	_set_overlay(OVERLAY_COLLAPSED)

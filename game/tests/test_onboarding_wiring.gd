@@ -481,3 +481,96 @@ func test_round_burn_pulse_and_checklist_wiring() -> String:
 	if not empty_run2:
 		return "Flight checklist notes should be empty on Run 2+"
 	return "ok"
+
+
+func test_demo_completed_sovereign_nationalized_and_buyout_signals() -> String:
+	var m := _main(true)
+	var old: RunController = m.controller
+	var ob: Onboarding = m.onboarding
+	if not old.demo_completed.is_connected(m._onb_on_run_ended):
+		m.free()
+		return "demo_completed not connected to _onb_on_run_ended"
+	if not old.sovereign_nationalized.is_connected(m._onb_on_run_ended):
+		m.free()
+		return "sovereign_nationalized not connected to _onb_on_run_ended"
+	if not old.corp_ended.is_connected(m._onb_on_corp_ended):
+		m.free()
+		return "corp_ended not connected to _onb_on_corp_ended"
+
+	ob.settings.set_tutorial_enabled(true)
+	old.demo_completed.emit()
+	if ob.settings.tutorial_enabled:
+		m.free()
+		return "demo_completed did not fire run_ended"
+	ob.settings.set_tutorial_enabled(true)
+	old.sovereign_nationalized.emit()
+	if ob.settings.tutorial_enabled:
+		m.free()
+		return "sovereign_nationalized did not fire run_ended"
+	ob.settings.set_tutorial_enabled(true)
+	old.corp_ended.emit({"reason": "bankruptcy"})
+	if not ob.settings.tutorial_enabled:
+		m.free()
+		return "non-buyout corp_ended must not fire run_ended"
+	old.corp_ended.emit({"reason": "sovereign_buyout"})
+	if ob.settings.tutorial_enabled:
+		m.free()
+		return "sovereign_buyout corp_ended did not fire run_ended"
+
+	var rc2 := RunController.new(null, 19, null, {}, TICKS_PER_ROUND)
+	m.initialize_systems(rc2)
+	var disconnected_ok: bool = (
+		not old.demo_completed.is_connected(m._onb_on_run_ended)
+		and not old.sovereign_nationalized.is_connected(m._onb_on_run_ended)
+		and not old.corp_ended.is_connected(m._onb_on_corp_ended)
+		and rc2.demo_completed.is_connected(m._onb_on_run_ended)
+		and rc2.sovereign_nationalized.is_connected(m._onb_on_run_ended)
+		and rc2.corp_ended.is_connected(m._onb_on_corp_ended)
+	)
+	m.free()
+	return "ok" if disconnected_ok else "onboarding end signals were not disconnected/reconnected across initialize_systems"
+
+
+func test_settings_menu_clears_loop_held() -> String:
+	var m := _main(false)
+	m.loop._held["m0_down"] = true
+	if not m.handle_input(_action(InputRemap.ACT_SETTINGS)):
+		m.free()
+		return "ACT_SETTINGS was not consumed"
+	if not m.settings_menu.is_open or not m.loop._held.is_empty():
+		var h: String = str(m.loop._held)
+		m.free()
+		return "opening settings_menu did not clear loop._held (%s)" % h
+	m.loop._held["m0_up"] = true
+	m.settings_menu.close()
+	var cleared_on_close: bool = m.loop._held.is_empty()
+	m.free()
+	return "ok" if cleared_on_close else "closing settings_menu did not clear loop._held"
+
+
+func test_continue_saved_run_refreshes_modifiers_and_commission() -> String:
+	var dir := "user://test_tmp/onbw_cont_%d" % Time.get_ticks_usec()
+	var store := SaveStore.new(dir)
+	var m: MainScene = (load(MAIN_SCENE_PATH) as PackedScene).instantiate()
+	var rc := RunController.new(MetaProfile.new(), 23, null, {}, TICKS_PER_ROUND)
+	rc.world = Barons.for_new_run()
+	rc.attach_policies()
+	rc.attach_sovereign()
+	m.bags = Bags.new("m0", null, 23)
+	m.initialize_systems(rc)
+	m.enable_persistence(store)
+	m.save_all()
+	var prof := store.load_profile()
+	prof.consultants = ["enforcement"] as Array[String]
+	m._loaded_profile = prof
+	store.save_profile(prof)
+	var ok: bool = m.continue_saved_run()
+	var want_bps: int = Commission.param("enforcement", "unstable_ratio_bps", DoomsdayClock.UNSTABLE_RATIO_BPS)
+	var got_bps: int = m.controller.doomsday.unstable_ratio_bps if m.controller != null and m.controller.doomsday != null else -1
+	m.free()
+	SteamService.set_shared(null)
+	load("res://tests/test_save_load.gd")._rm_rf(store.dir)
+	DirAccess.remove_absolute("user://test_tmp")
+	if not ok:
+		return "continue_saved_run returned false"
+	return "ok" if got_bps == want_bps else "expected unstable_ratio_bps=%d after continue_saved_run, got %d" % [want_bps, got_bps]

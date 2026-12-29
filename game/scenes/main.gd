@@ -148,8 +148,14 @@ static var launch_mode: String = ""
 func _init() -> void:
 	custom_minimum_size = VIEWPORT_SIZE
 	settings_menu = SettingsMenu.new(settings)
+	settings_menu.closed.connect(_on_settings_closed)
 	settings.changed.connect(_on_settings_changed)
 	initialize_systems()
+
+
+func _on_settings_closed() -> void:
+	if loop != null:
+		loop._held.clear()
 
 
 
@@ -220,6 +226,8 @@ func handle_input(event: InputEvent) -> bool:
 		if settings_menu.is_open:
 			return settings_menu.handle_event(event)
 		if InputMap.has_action(InputRemap.ACT_SETTINGS) and event.is_action_pressed(InputRemap.ACT_SETTINGS) and not event.is_echo():
+			if loop != null:
+				loop._held.clear()
 			settings_menu.open()
 			return true
 	if _onb_hold != "":
@@ -295,6 +303,10 @@ func continue_saved_run() -> bool:
 	# file is the newer one: it wins, and the run is re-pointed at it (D3).
 	if _loaded_profile != null:
 		rc.profile = _loaded_profile
+	rc._refresh_modifiers()
+	rc._apply_commission()
+	if rc.doomsday != null:
+		rc.doomsday.stage = rc.doomsday._compute_stage(rc.doomsday.ticks_remaining, rc.doomsday.total_ticks)
 	bags = r["bags"]
 	initialize_systems(rc, false)
 	loop.set_market(r["market"])
@@ -776,6 +788,9 @@ func _onb_bind_controller() -> void:
 		_onb_ctrl.bankruptcy_filed.disconnect(_onb_on_filed)
 		_onb_ctrl.run_collapsed.disconnect(_onb_on_run_ended)
 		_onb_ctrl.run_rescued.disconnect(_onb_on_run_ended)
+		_onb_ctrl.demo_completed.disconnect(_onb_on_run_ended)
+		_onb_ctrl.sovereign_nationalized.disconnect(_onb_on_run_ended)
+		_onb_ctrl.corp_ended.disconnect(_onb_on_corp_ended)
 		_onb_ctrl.policy_pending.disconnect(_onb_on_policy_pending)
 		_onb_ctrl.policy_adopted.disconnect(_onb_on_policy_adopted)
 	_onb_ctrl = controller
@@ -787,6 +802,9 @@ func _onb_bind_controller() -> void:
 		_onb_ctrl.bankruptcy_filed.connect(_onb_on_filed)
 		_onb_ctrl.run_collapsed.connect(_onb_on_run_ended)
 		_onb_ctrl.run_rescued.connect(_onb_on_run_ended)
+		_onb_ctrl.demo_completed.connect(_onb_on_run_ended)
+		_onb_ctrl.sovereign_nationalized.connect(_onb_on_run_ended)
+		_onb_ctrl.corp_ended.connect(_onb_on_corp_ended)
 		_onb_ctrl.policy_pending.connect(_onb_on_policy_pending)
 		_onb_ctrl.policy_adopted.connect(_onb_on_policy_adopted)
 
@@ -856,6 +874,11 @@ func _onb_on_policy_adopted(_id: String) -> void:
 
 func _onb_on_run_ended() -> void:
 	_onb_event("run_ended")
+
+
+func _onb_on_corp_ended(summary: Dictionary) -> void:
+	if str(summary.get("reason", "")) == "sovereign_buyout":
+		_onb_on_run_ended()
 
 
 ## A corridor raid or hazard is the lane's own GalNet headline (m0_loop _post_corridor_headline).

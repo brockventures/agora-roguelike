@@ -235,13 +235,13 @@ func handle_event(event: InputEvent) -> bool:
 		return true
 	if not event.is_pressed():
 		return true
-	if event.is_action_pressed("ui_up", true):
+	if event.is_action_pressed("ui_up", true) or event.is_action_pressed(M0Loop.ACT_UP, true):
 		move(-1)
-	elif event.is_action_pressed("ui_down", true):
+	elif event.is_action_pressed("ui_down", true) or event.is_action_pressed(M0Loop.ACT_DOWN, true):
 		move(1)
-	elif event.is_action_pressed("ui_left", true):
+	elif event.is_action_pressed("ui_left", true) or event.is_action_pressed(M0Loop.ACT_LEFT, true):
 		_change(-1)
-	elif event.is_action_pressed("ui_right", true):
+	elif event.is_action_pressed("ui_right", true) or event.is_action_pressed(M0Loop.ACT_RIGHT, true):
 		_change(1)
 	elif _is_accept(event):
 		_activate()
@@ -253,7 +253,7 @@ func handle_event(event: InputEvent) -> bool:
 static func _is_accept(event: InputEvent) -> bool:
 	if event.is_echo():
 		return false
-	if event.is_action_pressed("ui_accept"):
+	if event.is_action_pressed("ui_accept") or event.is_action_pressed(M0Loop.ACT_SUBMIT):
 		return true
 	return event is InputEventJoypadButton and event.pressed and int(event.button_index) == JOY_BUTTON_A
 
@@ -261,7 +261,7 @@ static func _is_accept(event: InputEvent) -> bool:
 static func _is_cancel(event: InputEvent) -> bool:
 	if event.is_echo():
 		return false
-	if event.is_action_pressed("ui_cancel"):
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed(M0Loop.ACT_CANCEL):
 		return true
 	return event is InputEventJoypadButton and event.pressed and int(event.button_index) == JOY_BUTTON_B
 
@@ -277,7 +277,7 @@ func _stick(event: InputEventJoypadMotion) -> void:
 					"ui_down": move(1)
 					"ui_left": _change(-1)
 					"ui_right": _change(1)
-		elif event.is_action(a) and absf(event.axis_value) < STICK_RELEASE:
+		elif event.is_action(a) and event.get_action_strength(a) < STICK_RELEASE:
 			_held[a] = false
 
 

@@ -259,3 +259,57 @@ func test_controls_show_readable_axis_labels_for_triggers_and_rstick() -> String
 	if not rebound.begins_with("%s LB" % Loc.t("SET_PAD")):
 		return "rebound joy button should override axis fallback, got '%s'" % rebound
 	return "ok"
+
+
+func _m0_act(action: String) -> InputEventAction:
+	var e := InputEventAction.new()
+	e.action = action
+	e.pressed = true
+	return e
+
+
+func test_settings_menu_accepts_m0_actions_and_stick_flick_hysteresis() -> String:
+	var m := _menu()
+	m.handle_event(_m0_act(M0Loop.ACT_DOWN))
+	if m.cursor != 1:
+		return "M0Loop.ACT_DOWN did not move cursor to 1, got %d" % m.cursor
+	m.handle_event(_m0_act(M0Loop.ACT_UP))
+	if m.cursor != 0:
+		return "M0Loop.ACT_UP did not move cursor to 0, got %d" % m.cursor
+	m.handle_event(_m0_act(M0Loop.ACT_RIGHT))
+	if absf(m.settings.text_scale - 1.15) > 0.001:
+		return "M0Loop.ACT_RIGHT did not step text_scale to 1.15, got %f" % m.settings.text_scale
+	m.handle_event(_m0_act(M0Loop.ACT_LEFT))
+	if absf(m.settings.text_scale - 1.0) > 0.001:
+		return "M0Loop.ACT_LEFT did not step text_scale back to 1.0, got %f" % m.settings.text_scale
+	m.handle_event(_m0_act(M0Loop.ACT_SUBMIT))
+	if absf(m.settings.text_scale - 1.15) > 0.001:
+		return "M0Loop.ACT_SUBMIT did not activate scale row, got %f" % m.settings.text_scale
+
+	# Stick flick directly from down (+0.8) to up (-0.8) and back to down (+0.8) without crossing 0.
+	var down := InputEventJoypadMotion.new()
+	down.axis = JOY_AXIS_LEFT_Y
+	down.axis_value = 0.8
+	var up := InputEventJoypadMotion.new()
+	up.axis = JOY_AXIS_LEFT_Y
+	up.axis_value = -0.8
+	var x_zero := InputEventJoypadMotion.new()
+	x_zero.axis = JOY_AXIS_LEFT_X
+	x_zero.axis_value = 0.0
+
+	m.handle_event(down)
+	if m.cursor != 1:
+		return "stick down did not step cursor to 1, got %d" % m.cursor
+	m.handle_event(x_zero)
+	m.handle_event(down)
+	if m.cursor != 1:
+		return "unrelated X-axis zero cleared held Y-axis (cursor=%d)" % m.cursor
+	m.handle_event(up)
+	if m.cursor != 0:
+		return "stick flick up did not step cursor to 0, got %d" % m.cursor
+	m.handle_event(down)
+	if m.cursor != 1:
+		return "stick flick back down was swallowed (cursor=%d, held=%s)" % [m.cursor, str(m._held)]
+
+	m.handle_event(_m0_act(M0Loop.ACT_CANCEL))
+	return "ok" if not m.is_open else "M0Loop.ACT_CANCEL did not close SettingsMenu"

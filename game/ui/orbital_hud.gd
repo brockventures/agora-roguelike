@@ -120,6 +120,8 @@ func bind_controller(rc: RunController) -> void:
 			trading_overlay.bind_controller(rc)
 		if vector_orrery != null:
 			vector_orrery.bind_controller(rc)
+		if tactile_audio != null and rc.doomsday != null:
+			tactile_audio.update_doomsday_stage(rc.doomsday.stage)
 
 		_round_callable = Callable(self, "_on_controller_round_advanced")
 		_bankruptcy_callable = Callable(self, "_on_controller_bankruptcy_pending")

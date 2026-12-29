@@ -606,6 +606,7 @@ func test_resolution_focus_bar_visible_on_hearing_and_sovereign_decree() -> Stri
 		return "resolution_focus_bar must be visible on PHASE_HEARING"
 
 	loop._set_phase(M0Loop.PHASE_NONE)
+	loop._set_overlay(M0Loop.OVERLAY_NONE)
 	rc.attach_sovereign()
 	rc._trigger_sovereign_decree()
 	loop.show_sovereign_decree()
@@ -658,4 +659,71 @@ func test_start_next_run_clears_depart_focus_and_toasts() -> String:
 	)
 	scene.free()
 	return "ok" if ok else "start_next_run leaked state (depart=%s side=%d ladder=%d qty=%d toasts=%d)" % [loop.last_depart_reason, int(f2.active_side), f2.ladder_index, f2.order_qty, scene.toasts.toasts.size()]
+
+
+func test_sovereign_actions_guarded_and_modal_traps_other_actions() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	for action in M0Loop.SOVEREIGN_ACTIONS:
+		if loop.dispatch_action(action):
+			scene.free()
+			return "%s must return false outside OVERLAY_SOVEREIGN_DECREE" % action
+	if not loop.show_sovereign_decree() or loop.overlay_state != M0Loop.OVERLAY_SOVEREIGN_DECREE:
+		scene.free()
+		return "could not raise sovereign decree modal"
+	var snap: Array = _state(scene)
+	for action in [M0Loop.ACT_TAB_NEXT, M0Loop.ACT_SPEED, M0Loop.ACT_PAUSE, M0Loop.ACT_CREDIT, M0Loop.ACT_SHARES, M0Loop.ACT_CHAPTER_11]:
+		if loop.dispatch_action(action) or _state(scene) != snap:
+			scene.free()
+			return "%s leaked out of OVERLAY_SOVEREIGN_DECREE" % action
+	if not loop.execute_sovereign_option(3):
+		scene.free()
+		return "dismiss failed"
+	var pending_after: bool = loop._sovereign_decree_pending
+	scene.free()
+	return "ok" if not pending_after else "_sovereign_decree_pending must clear on dismiss"
+
+
+func test_show_sovereign_decree_guarded_and_bankruptcy_clears_pending() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	loop._set_overlay(M0Loop.OVERLAY_CRISIS)
+	if loop.show_sovereign_decree() or loop.overlay_state != M0Loop.OVERLAY_CRISIS:
+		scene.free()
+		return "show_sovereign_decree must not clobber active OVERLAY_CRISIS"
+	loop._set_overlay(M0Loop.OVERLAY_NONE)
+	rc.pending_bankruptcy = true
+	if loop.show_sovereign_decree():
+		scene.free()
+		return "show_sovereign_decree must return false while pending_bankruptcy"
+	loop._on_bankruptcy_filed({})
+	if loop._sovereign_decree_pending:
+		scene.free()
+		return "_on_bankruptcy_filed must clear _sovereign_decree_pending"
+	rc.pending_bankruptcy = false
+	rc._trigger_sovereign_decree()
+	rc.end_run("nationalized")
+	var blocked_after_end: bool = not loop.show_sovereign_decree()
+	scene.free()
+	return "ok" if blocked_after_end else "show_sovereign_decree must return false after run ends"
+
+
+func test_sovereign_nationalized_populates_broken_ids() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	for id in ["ares_heavy", "titan_cryo_hydro"]:
+		loop._post_baron_event(Takeover.take(rc.world, id, Takeover.PLAYER, rc))
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	loop._on_sovereign_nationalized()
+	var ok: bool = loop._broken_ids.size() == 2 and loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and loop.collapse_phase == M0Loop.PHASE_SUMMARY
+	scene.free()
+	return "ok" if ok else "expected 2 _broken_ids on nationalized, got %s (overlay=%s)" % [str(loop._broken_ids), loop.overlay_state]
 

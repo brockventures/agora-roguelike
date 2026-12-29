@@ -554,3 +554,55 @@ func test_zero_qty_rejected_before_sol_central_auction_queue() -> String:
 	if not SolCentral.buffer(rc.world, "sol_central").is_empty():
 		return "0-qty order queued a ghost order into Sol Central buffer: %s" % str(SolCentral.buffer(rc.world, "sol_central"))
 	return "ok"
+
+func test_m0_loop_stick_flick_and_reanchor_clears_held() -> String:
+	var rc := RunController.new(null, 22, DoomsdayClock.new(36000, 0, 0, 0))
+	var hud := OrbitalHUD.new(rc, "mars", "ORE")
+	var lp := M0Loop.new(hud)
+	lp.set_tab(M0Loop.Tab.MARKET)
+	var focus := hud.gamepad_focus
+	focus.set_order_side(GamepadFocus.OrderSide.BUY)
+	focus.ladder_index = 0
+
+	var up := InputEventJoypadMotion.new()
+	up.axis = JOY_AXIS_LEFT_Y
+	up.axis_value = -0.8
+	var down := InputEventJoypadMotion.new()
+	down.axis = JOY_AXIS_LEFT_Y
+	down.axis_value = 0.8
+
+	lp.handle_input(up)
+	if focus.ladder_index != 1:
+		return "first stick up should step ask index to 1, got %d" % focus.ladder_index
+	# Holding up fires once.
+	lp.handle_input(up)
+	if focus.ladder_index != 1:
+		return "held stick up should not double-step, got %d" % focus.ladder_index
+	# Flick directly to down without passing through 0.0: must clear m0_up and step down.
+	lp.handle_input(down)
+	if focus.ladder_index != 0:
+		return "stick flick down should step index back to 0, got %d" % focus.ladder_index
+	# Flick directly back to up: must NOT be swallowed by stale _held["m0_up"].
+	lp.handle_input(up)
+	if focus.ladder_index != 1:
+		return "stick flick back up was swallowed (index=%d, held=%s)" % [focus.ladder_index, str(lp._held)]
+	# reanchor_focus() must clear _held.
+	lp.reanchor_focus()
+	if not lp._held.is_empty():
+		return "reanchor_focus did not clear _held: %s" % str(lp._held)
+	return "ok"
+
+func test_orbital_hud_bind_controller_syncs_tactile_audio_stage() -> String:
+	var d1 := DoomsdayClock.new(36000, 0, 0, 0)
+	d1.stage = DoomsdayClock.Stage.CRITICAL
+	var rc1 := RunController.new(null, 1, d1)
+	var hud := OrbitalHUD.new(rc1)
+	if hud.tactile_audio.current_doomsday_stage != DoomsdayClock.Stage.CRITICAL:
+		return "OrbitalHUD init bind did not sync CRITICAL stage, got %d" % hud.tactile_audio.current_doomsday_stage
+	var d2 := DoomsdayClock.new(36000, 0, 0, 0)
+	d2.stage = DoomsdayClock.Stage.IMMINENT
+	var rc2 := RunController.new(null, 2, d2)
+	hud.bind_controller(rc2)
+	if hud.tactile_audio.current_doomsday_stage != DoomsdayClock.Stage.IMMINENT:
+		return "OrbitalHUD bind_controller did not sync IMMINENT stage, got %d" % hud.tactile_audio.current_doomsday_stage
+	return "ok"
