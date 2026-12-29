@@ -36,7 +36,6 @@ const FIGHT_DELAY: Array[int] = [1, 2]
 const PRIV_ROUNDS: int = 20
 const PRIV_COST: int = 750
 const PRIV_ADD: float = 0.15
-const PRIV_SHARE: float = 1.0
 const PRIV_TRACE: float = 0.10
 const PRIV_FINE: int = 2
 const FENCE_STATION: String = "ceres"
@@ -50,37 +49,6 @@ const REF_PRICE: Dictionary = {
 	"ORE": 19.25,
 	"MACHINERY": 21.2,
 }
-
-## Helper to safely validate and parse numeric float values, returning null on invalid input.
-## Mirrors Python's try: float(x) except (TypeError, ValueError).
-static func _to_valid_float(v: Variant) -> Variant:
-	if typeof(v) == TYPE_FLOAT or typeof(v) == TYPE_INT:
-		return float(v)
-	if typeof(v) == TYPE_STRING:
-		var s := str(v).strip_edges()
-		if s.is_valid_float():
-			return float(s)
-	return null
-
-## Python round-half-to-even (banker's rounding) to 4 decimal places matching Python round(x, 4).
-## Uses Dekker's TwoProduct to decide half-integer ties on the exact product x * 10000.0 without floating-point error.
-static func py_round4(x: float) -> float:
-	var s := x * 10000.0
-	var c := 134217729.0 * x
-	var xh := c - (c - x)
-	var xl := x - xh
-	var c2 := 134217729.0 * 10000.0
-	var yh := c2 - (c2 - 10000.0)
-	var yl := 10000.0 - yh
-	var e := ((xh * yh - s) + xh * yl + xl * yh) + xl * yl
-	var fl := floorf(s)
-	var k: float
-	if s - fl == 0.5:
-		k = fl + 1.0 if e > 0.0 else (fl if e < 0.0 else (fl if fmod(fl, 2.0) == 0.0 else fl + 1.0))
-	else:
-		k = fl if s - fl < 0.5 else fl + 1.0
-	return k / 10000.0
-
 
 ## Parses piracy odds configuration from various representations.
 ## Matches agora/piracy.py:parse_piracy.
@@ -129,8 +97,8 @@ static func parse_piracy(v: Variant) -> Variant:
 	else:
 		return null
 
-	var b_num = _to_valid_float(b_val)
-	var i_num = _to_valid_float(i_val)
+	var b_num = CoreUtils.to_valid_float(b_val)
+	var i_num = CoreUtils.to_valid_float(i_val)
 	if b_num == null or i_num == null:
 		return null
 
@@ -193,11 +161,6 @@ static func raid_key(vessel_id: String, c: Dictionary) -> String:
 	return "%s|%s|%s|%s|%s|a%d|s%d%s|%s" % [
 		vessel_id, tolled_str, hot_str, vm_str, priv_str, a_tier, s_tier, surge_tag, escort_str
 	]
-
-## Calculates the round when the current hot station window ends.
-## Matches agora/piracy.py:PiracyDesk.hot_until.
-static func hot_until(round_num: int) -> int:
-	return (round_num / HOT_EVERY + 1) * HOT_EVERY
 
 # ==============================================================================
 # PiracyDesk Instance Implementation
@@ -347,7 +310,7 @@ func chance(
 			p = minf(1.0, p * 2.0)
 
 	var exact_p: float = minf(1.0, p)
-	var final_odds: float = py_round4(exact_p)
+	var final_odds: float = CoreUtils.py_round4(exact_p)
 
 	var out: Dictionary = {
 		"odds": final_odds,

@@ -372,15 +372,15 @@ static func from_dict(d: Dictionary, p_data: Dictionary = {}) -> RescueProject:
 	if not RescueProject.validate(src).is_empty():
 		return null
 	var p := RescueProject.new(src)
-	p.phase = clampi(_int_or(d.get("phase", 0)), 0, p.phase_count())
-	p.opened_round = maxi(0, _int_or(d.get("opened_round", 0)))
+	p.phase = clampi(CoreUtils.int_or(d.get("phase", 0)), 0, p.phase_count())
+	p.opened_round = maxi(0, CoreUtils.int_or(d.get("opened_round", 0)))
 	var raw_done = d.get("completed", [])
 	if raw_done is Array:
 		for e in raw_done:
 			if e is Array and (e as Array).size() == 2 and e[0] is String:
-				p.completed.append([str(e[0]), maxi(0, _int_or(e[1]))])
+				p.completed.append([str(e[0]), maxi(0, CoreUtils.int_or(e[1]))])
 	var kb = d.get("keep_bps", null)
-	p.keep_bps = clampi(_int_or(kb), 0, FULL_SPEED_BPS) if (kb is int or kb is float) else FULL_SPEED_BPS
+	p.keep_bps = clampi(CoreUtils.int_or(kb, FULL_SPEED_BPS), 0, FULL_SPEED_BPS)
 	if p.is_open():
 		var ph: Dictionary = p.current()
 		var needs: Dictionary = ph.get("needs", {})
@@ -390,46 +390,32 @@ static func from_dict(d: Dictionary, p_data: Dictionary = {}) -> RescueProject:
 			keys.sort()
 			for c in keys:
 				if needs.has(c):
-					var n: int = clampi(_int_or(raw_dep[c]), 0, int(needs[c]))
+					var n: int = clampi(CoreUtils.int_or(raw_dep[c]), 0, int(needs[c]))
 					if n > 0:
 						p.deposits[c] = n
-		p.fee_paid = clampi(_int_or(d.get("fee_paid", 0)), 0, int(ph.get("cr", 0)))
+		p.fee_paid = clampi(CoreUtils.int_or(d.get("fee_paid", 0)), 0, int(ph.get("cr", 0)))
 	return p
 
 
-static func _int_or(v: Variant, fallback: int = 0) -> int:
-	if typeof(v) == TYPE_INT:
-		return v
-	if typeof(v) == TYPE_FLOAT and is_finite(v):
-		return int(v)
-	return fallback
-
-
 # --- Validation ---
-
-static func _is_int(v: Variant) -> bool:
-	if typeof(v) == TYPE_INT:
-		return true
-	return typeof(v) == TYPE_FLOAT and is_finite(v) and v == floorf(v)
-
 
 ## Every problem with a parsed rescue.json, as readable lines; empty = valid.
 static func validate(d: Dictionary) -> Array:
 	var errs: Array = []
 	if d.is_empty():
 		return ["empty or unreadable rescue data"]
-	if not _is_int(d.get("version", null)) or int(d["version"]) != VERSION:
+	if not CoreUtils.is_int(d.get("version", null)) or int(d["version"]) != VERSION:
 		errs.append("version must be %d" % VERSION)
 	if str(d.get("unlock", "")) != "monopoly":
 		errs.append("unlock must be \"monopoly\"")
-	if not _is_int(d.get("rent_multiplier_bps", null)) or int(d["rent_multiplier_bps"]) < 10000:
+	if not CoreUtils.is_int(d.get("rent_multiplier_bps", null)) or int(d["rent_multiplier_bps"]) < 10000:
 		errs.append("rent_multiplier_bps must be a whole number >= 10000")
 	var win = d.get("win", null)
 	if not (win is Dictionary):
 		errs.append("win must be an object")
 	else:
 		for k in ["severance_base", "severance_per_round_left", "phase_consolation"]:
-			if not _is_int(win.get(k, null)) or int(win[k]) < 0:
+			if not CoreUtils.is_int(win.get(k, null)) or int(win[k]) < 0:
 				errs.append("win.%s must be a whole number >= 0" % k)
 	var phs = d.get("phases", null)
 	if not (phs is Array) or (phs as Array).is_empty():
@@ -462,7 +448,7 @@ static func validate(d: Dictionary) -> Array:
 			for c in needs:
 				if not Transit.COMMODITIES.has(str(c)):
 					errs.append("%s: needs.%s is not a commodity" % [where, str(c)])
-				elif not _is_int(needs[c]) or int(needs[c]) <= 0:
+				elif not CoreUtils.is_int(needs[c]) or int(needs[c]) <= 0:
 					errs.append("%s: needs.%s must be a positive whole number" % [where, str(c)])
 		if ph.has("embargo_exempt"):
 			var ex = ph.get("embargo_exempt", null)
@@ -472,10 +458,10 @@ static func validate(d: Dictionary) -> Array:
 				for ec in ex:
 					if not Transit.COMMODITIES.has(str(ec)):
 						errs.append("%s: embargo_exempt.%s is not a commodity" % [where, str(ec)])
-		if not _is_int(ph.get("cr", null)) or int(ph["cr"]) < 0:
+		if not CoreUtils.is_int(ph.get("cr", null)) or int(ph["cr"]) < 0:
 			errs.append("%s: cr must be a whole number >= 0" % where)
 		var kb = ph.get("keep_bps", null)
-		if not _is_int(kb) or int(kb) < 0 or int(kb) > 10000:
+		if not CoreUtils.is_int(kb) or int(kb) < 0 or int(kb) > 10000:
 			errs.append("%s: keep_bps must be 0..10000" % where)
 		elif int(kb) > prev_keep:
 			errs.append("%s: keep_bps must not rise from the phase before" % where)

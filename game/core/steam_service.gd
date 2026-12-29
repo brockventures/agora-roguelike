@@ -23,8 +23,6 @@ extends RefCounted
 ## It is 480 (Spacewar) until #30, Steamworks onboarding, gives us a real one.
 ## Not named `Steam`: that is the GodotSteam singleton's own name.
 
-signal achievement_unlocked(id: String)
-
 const DEFAULT_APP_ID: int = 480
 const CONFIG_PATH: String = "res://data/steam.json"
 const ACHIEVEMENTS_PATH: String = "res://data/achievements.json"
@@ -256,7 +254,6 @@ func unlock(id: String) -> bool:
 	else:
 		_noop("setAchievement(%s)" % id)
 	_persist()
-	achievement_unlocked.emit(id)
 	return true
 
 

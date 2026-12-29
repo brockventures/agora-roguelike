@@ -24,11 +24,7 @@ extends RefCounted
 
 signal sub_ticked(total_ticks: int)
 signal paused_changed(is_paused: bool)
-signal auto_paused(reason: String)
 signal speed_changed(new_speed: int)
-## Emitted on every wake (raw delta over SUSPEND_THRESHOLD), whether or not the
-## clock was already paused, so audio and focus can be re-armed.
-signal suspend_detected()
 
 const DEFAULT_TICK_DELTA: float = 1.0 / 60.0
 const MIN_TICK_DELTA: float = 1.0 / 240.0
@@ -90,9 +86,6 @@ func register_interrupt_hook(hook: Callable) -> void:
 func unregister_interrupt_hook(hook: Callable) -> void:
 	interrupt_hooks.erase(hook)
 
-func clear_interrupt_hooks() -> void:
-	interrupt_hooks.clear()
-
 func get_interpolation_alpha() -> float:
 	if tick_delta <= 0.0:
 		return 0.0
@@ -109,9 +102,7 @@ func handle_suspend_wake(reason: String = "system_suspend") -> void:
 	if not paused:
 		paused = true
 		auto_paused_reason = reason
-		auto_paused.emit(reason)
 		paused_changed.emit(true)
-	suspend_detected.emit()
 
 func step(delta: float) -> int:
 	# 1. Suspend/Wake Detection on the RAW delta, BEFORE the pause gate and the lag
@@ -151,7 +142,6 @@ func step(delta: float) -> int:
 					auto_paused_reason = "interrupt"
 					# Zero accumulator on interrupt to prevent post-resume bursts
 					accumulator = 0.0
-					auto_paused.emit("interrupt")
 					paused_changed.emit(true)
 					interrupted = true
 					break

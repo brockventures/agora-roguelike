@@ -105,10 +105,6 @@ func has_pick(id: String) -> bool:
 	return picks.has(id)
 
 
-func has_policy(id: String) -> bool:
-	return picks.has(id)
-
-
 ## A filing rescinds every policy (section 7). Call after the filing is settled. The picks and
 ## the earned count go, the takeover pick is available to the new corp; milestones_done stays.
 func reset_for_new_corp() -> void:
@@ -133,8 +129,8 @@ static func from_dict(d: Dictionary, p_tree: Parachutes = null) -> PolicyState:
 	var s := PolicyState.new(p_tree)
 	var t: Parachutes = s._tree
 	var max_earned: int = t.milestones.size() + (1 if t.takeover_pick else 0)
-	s.earned = clampi(_int_or(d.get("earned", 0)), 0, max_earned)
-	s.milestones_done = clampi(_int_or(d.get("milestones_done", 0)), 0, t.milestones.size())
+	s.earned = clampi(CoreUtils.int_or(d.get("earned", 0)), 0, max_earned)
+	s.milestones_done = clampi(CoreUtils.int_or(d.get("milestones_done", 0)), 0, t.milestones.size())
 	var tg = d.get("takeover_granted", false)
 	s.takeover_granted = (tg is bool and tg) and t.takeover_pick
 	var raw = d.get("picks", [])
@@ -181,7 +177,3 @@ func _can_take(id: String, held: Array[String]) -> bool:
 		if _tree.perks.has(owned) and (_tree.perks[owned]["excludes"] as Array).has(id):
 			return false
 	return true
-
-
-static func _int_or(v) -> int:
-	return int(v) if (v is int or v is float) else 0

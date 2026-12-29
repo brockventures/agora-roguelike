@@ -21,17 +21,6 @@ const CME_RELAY_CORRIDORS: Array = [
 ]
 const CME_STATIONS: Array[String] = ["earth", "luna", "mars"]
 
-## Helper to safely validate and parse numeric float values, returning null on invalid input.
-## Mirrors Python's try: float(x) except (TypeError, ValueError).
-static func _to_valid_float(v: Variant) -> Variant:
-	if typeof(v) == TYPE_FLOAT or typeof(v) == TYPE_INT:
-		return float(v)
-	if typeof(v) == TYPE_STRING:
-		var s := str(v).strip_edges()
-		if s.is_valid_float():
-			return float(s)
-	return null
-
 ## Parses hazard configuration from various input representations.
 ## Matches agora/hazards.py:parse_hazards.
 ## Supported inputs:
@@ -78,8 +67,8 @@ static func parse_hazards(v: Variant) -> Variant:
 	else:
 		return null
 
-	var d_num = _to_valid_float(d_val)
-	var l_num = _to_valid_float(l_val)
+	var d_num = CoreUtils.to_valid_float(d_val)
+	var l_num = CoreUtils.to_valid_float(l_val)
 	if d_num == null or l_num == null:
 		return null
 
@@ -137,25 +126,6 @@ static func check_cme_relay_interference(
 		}
 
 	return {"active": true, "interfered": false, "reason": "outside_corridor"}
-
-## Python round-half-to-even (banker's rounding) to 4 decimal places matching Python round(x, 4).
-## Uses Dekker's TwoProduct to decide half-integer ties on the exact product x * 10000.0 without floating-point error.
-static func py_round4(x: float) -> float:
-	var s := x * 10000.0
-	var c := 134217729.0 * x
-	var xh := c - (c - x)
-	var xl := x - xh
-	var c2 := 134217729.0 * 10000.0
-	var yh := c2 - (c2 - 10000.0)
-	var yl := 10000.0 - yh
-	var e := ((xh * yh - s) + xh * yl + xl * yh) + xl * yl
-	var fl := floorf(s)
-	var k: float
-	if s - fl == 0.5:
-		k = fl + 1.0 if e > 0.0 else (fl if e < 0.0 else (fl if fmod(fl, 2.0) == 0.0 else fl + 1.0))
-	else:
-		k = fl if s - fl < 0.5 else fl + 1.0
-	return k / 10000.0
 
 
 # ==============================================================================
@@ -225,8 +195,8 @@ func quote(
 		}
 	var p_delay: float = float(odds[0])
 	var p_loss: float = float(odds[1])
-	var p_delay_adj: float = py_round4(clampf(p_delay * delay_factor * _bps_factor(odds_bps), 0.0, 1.0))
-	var p_loss_adj: float = py_round4(clampf(p_loss * loss_factor * _bps_factor(odds_bps), 0.0, 1.0))
+	var p_delay_adj: float = CoreUtils.py_round4(clampf(p_delay * delay_factor * _bps_factor(odds_bps), 0.0, 1.0))
+	var p_loss_adj: float = CoreUtils.py_round4(clampf(p_loss * loss_factor * _bps_factor(odds_bps), 0.0, 1.0))
 	var effective_qty: int = maxi(0, int(total_qty)) if total_qty != null else 0
 	var min_loss: int = int(float(effective_qty) * LOSS_FRACTION[0] * loss_size_factor) if effective_qty > 0 else 0
 	var max_loss: int = int(float(effective_qty) * LOSS_FRACTION[1] * loss_size_factor) if effective_qty > 0 else 0
@@ -274,19 +244,6 @@ func roll(
 		"lost": lost,
 		"note": "; ".join(notes)
 	}
-
-## Tuple helper matching Python (delay, lost, note) return format.
-func roll_tuple(
-	cargo_qty: int,
-	delay_factor: float = 1.0,
-	loss_factor: float = 1.0,
-	loss_size_factor: float = 1.0,
-	agent_id: String = "",
-	total_qty: Variant = null,
-	odds_bps: int = 10000
-) -> Array:
-	var res := roll(cargo_qty, delay_factor, loss_factor, loss_size_factor, agent_id, total_qty, odds_bps)
-	return [res["delay"], res["lost"], res["note"]]
 
 ## Records an in-flight hazard event into in-memory ledger storage.
 func record(transit_id: String, agent_id: String, round_num: int, delay: int, lost: int, commodity: String, note: String) -> void:

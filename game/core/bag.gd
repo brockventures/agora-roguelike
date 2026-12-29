@@ -19,7 +19,6 @@ extends RefCounted
 
 const MAX_N: int = 200
 const EPS: float = 1e-9
-const SEED_EVENT: String = "__seed__"
 
 var ns: String = ""
 var seed: int = 0

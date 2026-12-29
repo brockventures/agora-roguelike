@@ -331,24 +331,6 @@ static func catalog_for(current_round: int = 0, current_tiers: Dictionary = {}) 
 	return items
 
 
-## Tiers newly unlocked on `round_num` (round_num > 0; round-0 tiers are open from the start).
-static func unlocked_at_round(round_num: int) -> Array[Dictionary]:
-	var unlocked: Array[Dictionary] = []
-	if round_num <= 0:
-		return unlocked
-	for canon in ids():
-		var max_t: int = max_tier(canon)
-		for t_num in range(1, max_t + 1):
-			if unlock_round(canon, t_num) == round_num:
-				unlocked.append({
-					"id": canon,
-					"tier": t_num,
-					"name": tier_name(canon, t_num),
-					"price": price_for_tier(canon, t_num),
-				})
-	return unlocked
-
-
 static func cargo_bonus_for_tier(tier_num: int) -> int:
 	return _tier_int(_raw_entry(ID_CARGO_HOLD), "cargo_bonus", tier_num, 0)
 
@@ -366,13 +348,6 @@ func tier(kind: String) -> int:
 	if canon == "":
 		return 0
 	return clampi(int(tiers.get(canon, 0)), 0, max_tier(canon))
-
-
-func purchased_round(kind: String) -> int:
-	var canon: String = canonical_id(kind)
-	if canon == "" or not tiers.has(canon):
-		return -1
-	return int(purchased_rounds.get(canon, 0))
 
 
 func holdings() -> Dictionary:
@@ -490,11 +465,6 @@ func total_spent() -> int:
 		for i in range(1, t + 1):
 			spent += price_for_tier(canon, i)
 	return spent
-
-
-## Capitalized asset book value in CR (50% of total_spent() at default capital_bps = 5000).
-func book_value() -> int:
-	return total_spent() * capital_bps() / BPS
 
 
 func can_buy(

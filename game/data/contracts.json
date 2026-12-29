@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "_placeholder": "Station-to-station timed delivery contracts for the 120-round roguelike arc (#216, ported from agora/contracts.py).",
   "post_every_rounds": 4,
   "max_active": 2,
   "max_offers": 3,
@@ -25,10 +24,7 @@
       "destination": "earth",
       "lot_type": "standard",
       "qty": 50,
-      "qty_range": [35, 75],
       "deadline_rounds": 8,
-      "lead_rounds": [7, 10],
-      "premium_bps": [13000, 15500],
       "reward_cr": 1950,
       "penalty_cr": 487
     },
@@ -43,10 +39,7 @@
       "destination": "ceres",
       "lot_type": "standard",
       "qty": 45,
-      "qty_range": [30, 65],
       "deadline_rounds": 9,
-      "lead_rounds": [7, 11],
-      "premium_bps": [14000, 16500],
       "reward_cr": 1890,
       "penalty_cr": 472
     },
@@ -61,10 +54,7 @@
       "destination": "ceres",
       "lot_type": "standard",
       "qty": 50,
-      "qty_range": [35, 70],
       "deadline_rounds": 8,
-      "lead_rounds": [7, 10],
-      "premium_bps": [13500, 16000],
       "reward_cr": 1800,
       "penalty_cr": 450
     },
@@ -79,10 +69,7 @@
       "destination": "ceres",
       "lot_type": "standard",
       "qty": 40,
-      "qty_range": [25, 60],
       "deadline_rounds": 7,
-      "lead_rounds": [6, 9],
-      "premium_bps": [13000, 16000],
       "reward_cr": 1720,
       "penalty_cr": 430
     },
@@ -97,10 +84,7 @@
       "destination": "earth",
       "lot_type": "standard",
       "qty": 55,
-      "qty_range": [35, 75],
       "deadline_rounds": 8,
-      "lead_rounds": [7, 10],
-      "premium_bps": [13500, 16000],
       "reward_cr": 1650,
       "penalty_cr": 412
     },
@@ -115,10 +99,7 @@
       "destination": "mars",
       "lot_type": "standard",
       "qty": 45,
-      "qty_range": [30, 65],
       "deadline_rounds": 7,
-      "lead_rounds": [6, 9],
-      "premium_bps": [13000, 15500],
       "reward_cr": 1080,
       "penalty_cr": 270
     },
@@ -133,10 +114,7 @@
       "destination": "luna",
       "lot_type": "standard",
       "qty": 45,
-      "qty_range": [30, 60],
       "deadline_rounds": 6,
-      "lead_rounds": [6, 8],
-      "premium_bps": [13000, 15000],
       "reward_cr": 1395,
       "penalty_cr": 348
     },
@@ -151,10 +129,7 @@
       "destination": "luna",
       "lot_type": "oversized",
       "qty": 130,
-      "qty_range": [100, 160],
       "deadline_rounds": 12,
-      "lead_rounds": [10, 15],
-      "premium_bps": [15000, 18500],
       "reward_cr": 4940,
       "penalty_cr": 1235
     },
@@ -169,10 +144,7 @@
       "destination": "luna",
       "lot_type": "oversized",
       "qty": 140,
-      "qty_range": [100, 180],
       "deadline_rounds": 13,
-      "lead_rounds": [10, 16],
-      "premium_bps": [15000, 18500],
       "reward_cr": 5040,
       "penalty_cr": 1260
     }

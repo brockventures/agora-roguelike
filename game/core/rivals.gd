@@ -519,23 +519,6 @@ static func moves_on(w: Barons, station: String, commodity: String, round_num: i
 
 # --- Front-running (Epic 3 task 11, design doc 6.1) ---
 
-## The player's most valuable commodity aboard and the whole hold's value (Piracy.cargo_value),
-## commodities in sorted order, the first of equal value winning.
-static func _hold_value(rc: RunController) -> Dictionary:
-	var keys: Array = rc.cargo.keys()
-	keys.sort()
-	var best: String = ""
-	var best_v: int = 0
-	var total: int = 0
-	for c in keys:
-		var v: int = Piracy.cargo_value(str(c), int(rc.cargo[c]))
-		total += v
-		if v > best_v:
-			best_v = v
-			best = str(c)
-	return {"commodity": best, "value": total}
-
-
 ## A front_runner reacts to the player's DEPARTURE only (never a resting order: the
 ## player has none). It qualifies when the hold is worth `front_run_min_value`, it can reach
 ## the destination in no more rounds than the player's trip, and it keeps `front_run_min_cr`
@@ -546,7 +529,7 @@ static func _hold_value(rc: RunController) -> Dictionary:
 static func _try_front_run(w: Barons, f: RivalFleet, rc: RunController, market: StationMarket, info: Dictionary, cfg: Dictionary, round_num: int, events: Array) -> bool:
 	if market == null or not f.front.is_empty():
 		return false
-	var hold: Dictionary = _hold_value(rc)
+	var hold: Dictionary = Corridors.hold_value(rc)
 	var com: String = str(hold["commodity"])
 	var dest: String = str(info.get("destination", ""))
 	if com == "" or int(hold["value"]) < int(cfg["front_run_min_value"]) or not market.has_book(dest, com):
@@ -643,7 +626,7 @@ static func _try_bounty(w: Barons, rc: RunController, info: Dictionary, cfg: Dic
 	var key: String = Transit.route_key(str(info.get("origin", "")), str(info.get("destination", "")))
 	if not (key in Transit.BELT_ROUTES):
 		return
-	var value: int = int(_hold_value(rc)["value"])
+	var value: int = int(Corridors.hold_value(rc)["value"])
 	var floor_cr: int = maxi(0, int(cfg["bounty_min_value"]) - Heat.total(w) * int(cfg["bounty_heat_value_step"]))
 	if value <= 0 or value < floor_cr:
 		return

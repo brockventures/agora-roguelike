@@ -1,11 +1,11 @@
 {
 	"stats": [
-		{"id": "peak_net_worth", "type": "int", "display": "Peak net worth (CR)"},
-		{"id": "crises_survived", "type": "int", "display": "Crises survived"},
-		{"id": "bankruptcies_filed", "type": "int", "display": "Chapter 11 filings"},
-		{"id": "runs_completed", "type": "int", "display": "Corps completed"},
-		{"id": "rescues_completed", "type": "int", "display": "Sol System rescues"},
-		{"id": "onboarding_step", "type": "int", "display": "Orientation step reached (0-5)"}
+		{"id": "peak_net_worth"},
+		{"id": "crises_survived"},
+		{"id": "bankruptcies_filed"},
+		{"id": "runs_completed"},
+		{"id": "rescues_completed"},
+		{"id": "onboarding_step"}
 	],
 	"achievements": [
 		{"id": "FIRST_CHAPTER_11", "name": "Creditors Beware", "desc": "File Chapter 11 for the first time.", "hook": "bankruptcy_filed"},

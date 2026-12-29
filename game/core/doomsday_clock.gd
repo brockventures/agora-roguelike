@@ -28,11 +28,7 @@ extends RefCounted
 ##    from_dict() strictly recomputes stage via _compute_stage() to guarantee state validity.
 
 signal stage_changed(old_stage: int, new_stage: int)
-signal ticks_updated(ticks_remaining: int, total_ticks: int)
 signal collapsed()
-signal debt_burn_accrued(burn_cr: int, interest_cr: int, total_debt: int)
-signal debt_serviced(amount: int, remaining_debt: int)
-signal tribute_paid(amount: int, ticks_added: int)
 
 enum Stage {
 	NORMAL = 0,
@@ -69,7 +65,6 @@ const BPS: int = 10000
 const UNSTABLE_RATIO_BPS: int = 7500   # <= 75% ticks remaining -> UNSTABLE
 const CRITICAL_RATIO_BPS: int = 4000   # <= 40% ticks remaining -> CRITICAL
 const IMMINENT_RATIO_BPS: int = 1500   # <= 15% ticks remaining -> IMMINENT
-const COLLAPSED_RATIO_BPS: int = 0     # <= 0 ticks remaining -> COLLAPSED
 
 # Commission favour Enforcement (#149) lowers this per run; derived from the profile, not saved.
 var unstable_ratio_bps: int = UNSTABLE_RATIO_BPS
@@ -160,25 +155,11 @@ func set_burn_scaled(p_base: int, p_add: int, p_mul_bps: int) -> void:
 func get_stage_multiplier_tenths(p_stage: Stage) -> int:
 	return STAGE_BURN_MULTIPLIER_TENTHS.get(p_stage, 10)
 
-func get_current_burn_rate_cr_per_sec() -> float:
-	return float(effective_burn_bps() * get_stage_multiplier_tenths(stage)) / float(BPS * 10)
-
 func get_total_debt() -> int:
 	return _sat_add(_sat_add(principal_debt, accrued_burn), accrued_interest)
 
 func get_compounding_debt_base() -> int:
 	return _compounding_base
-
-func get_time_remaining_seconds() -> float:
-	return float(ticks_remaining) / float(ticks_per_second)
-
-func get_total_time_seconds() -> float:
-	return float(total_ticks) / float(ticks_per_second)
-
-func get_time_ratio() -> float:
-	if total_ticks <= 0:
-		return 0.0
-	return clampf(float(ticks_remaining) / float(total_ticks), 0.0, 1.0)
 
 func _compute_stage(rem: int, tot: int) -> Stage:
 	if rem <= 0 or tot <= 0:
@@ -230,9 +211,6 @@ func step_ticks(ticks: int = 1) -> void:
 	var burn_bps := effective_burn_bps()
 	var interest_divisor := 10000 * ticks_per_minute if ticks_per_minute > 0 else 1
 
-	var total_burn_cr_this_step := 0
-	var total_interest_cr_this_step := 0
-
 	while rem_ticks > 0 and ticks_remaining > 0 and stage != Stage.COLLAPSED:
 		# Calculate chunk size bounded by:
 		# 1. Remaining ticks in caller request
@@ -270,7 +248,6 @@ func step_ticks(ticks: int = 1) -> void:
 
 		accrued_burn = _sat_add(accrued_burn, burn_cr)
 		total_burn_accrued = _sat_add(total_burn_accrued, burn_cr)
-		total_burn_cr_this_step += burn_cr
 
 		# Accrue interest for this chunk
 		var interest_cr := 0
@@ -288,7 +265,6 @@ func step_ticks(ticks: int = 1) -> void:
 
 			accrued_interest = _sat_add(accrued_interest, interest_cr)
 			total_interest_accrued = _sat_add(total_interest_accrued, interest_cr)
-			total_interest_cr_this_step += interest_cr
 
 		# Advance minute counter and re-snapshot compounding base at boundary
 		if ticks_per_minute > 0:
@@ -310,10 +286,6 @@ func step_ticks(ticks: int = 1) -> void:
 			if stage == Stage.COLLAPSED:
 				collapsed.emit()
 				break
-
-	ticks_updated.emit(ticks_remaining, total_ticks)
-	if total_burn_cr_this_step > 0 or total_interest_cr_this_step > 0:
-		debt_burn_accrued.emit(total_burn_cr_this_step, total_interest_cr_this_step, get_total_debt())
 
 ## Alias for step_ticks(ticks) for compatibility
 func step(ticks: int = 1) -> void:
@@ -357,7 +329,6 @@ func service_debt(amount: int) -> int:
 	_compounding_base = mini(_compounding_base, _sat_add(principal_debt, accrued_interest))
 
 	total_debt_serviced += paid
-	debt_serviced.emit(paid, get_total_debt())
 	return paid
 
 ## Adds a fine to the principal (Epic 3 Ares Heavy default penalty). Saturates at
@@ -406,8 +377,6 @@ func apply_tribute(amount_cr: int, ticks_per_credit: int = 3) -> int:
 		stage_transition_pending_interrupt = true
 		stage_changed.emit(old_stage, new_stage)
 
-	ticks_updated.emit(ticks_remaining, total_ticks)
-	tribute_paid.emit(amount_cr, ticks_added)
 	return ticks_added
 
 func to_dict() -> Dictionary:

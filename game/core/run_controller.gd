@@ -619,10 +619,6 @@ func delay_odds_bps() -> int:
 		base = base * upgrades.delay_odds_bps() / Parachutes.BPS
 	return base
 
-## Hull-breach cargo loss size factor in bps (10000 = x1.0; 7000 at Bulkheads tier 2+).
-func hazard_loss_size_bps() -> int:
-	return upgrades.loss_size_bps() if (upgrades != null and upgrades.has_any()) else Parachutes.BPS
-
 ## Float hull-breach cargo loss size factor for Hazards.quote/roll.
 func hazard_loss_size_factor() -> float:
 	return upgrades.loss_size_factor() if (upgrades != null and upgrades.has_any()) else 1.0
@@ -1653,7 +1649,7 @@ static func from_dict(d: Dictionary) -> RunController:
 	var pd = d.get("profile", {})
 	rc.profile = MetaProfile.from_dict(pd if pd is Dictionary else {})
 	rc.run_seed = int(d.get("run_seed", 0))
-	rc.cr = clampi(_int_or(d.get("cr", Chapter11.FRESH_START_CR), Chapter11.FRESH_START_CR), 0, MAX_LOADED_CR)
+	rc.cr = clampi(CoreUtils.int_or(d.get("cr", Chapter11.FRESH_START_CR), Chapter11.FRESH_START_CR), 0, MAX_LOADED_CR)
 	var sh = d.get("ships", [])
 	rc.ships = sh.duplicate(true) if sh is Array else []
 	rc.pending_bankruptcy = bool(d.get("pending_bankruptcy", false))
@@ -1708,7 +1704,7 @@ static func from_dict(d: Dictionary) -> RunController:
 		rc.docked_at = ""
 	elif not (rc.docked_at in Transit.STATIONS):
 		rc.docked_at = "earth"
-	rc.cargo_capacity = clampi(_int_or(d.get("cargo_capacity", DEFAULT_CARGO_CAPACITY), DEFAULT_CARGO_CAPACITY), 1, MAX_LOADED_CARGO_CAPACITY)
+	rc.cargo_capacity = clampi(CoreUtils.int_or(d.get("cargo_capacity", DEFAULT_CARGO_CAPACITY), DEFAULT_CARGO_CAPACITY), 1, MAX_LOADED_CARGO_CAPACITY)
 	rc.cargo = _sanitise_cargo(d.get("cargo", {}), rc.cargo_capacity)
 	# Perks must agree with the profile (D12): drop modifiers for unknown or
 	# unowned perks by re-deriving them from the profile's unlocks. A run that
@@ -1726,9 +1722,6 @@ static func from_dict(d: Dictionary) -> RunController:
 	rc._wire()
 	return rc
 
-static func _int_or(v, fallback: int) -> int:
-	return int(v) if (v is int or v is float) else fallback
-
 ## Known commodities only, positive integer quantities, total within capacity
 ## (trimmed in sorted commodity order so the result is deterministic).
 static func _sanitise_cargo(raw, capacity: int) -> Dictionary:
@@ -1742,7 +1735,7 @@ static func _sanitise_cargo(raw, capacity: int) -> Dictionary:
 	keys.sort()
 	var room: int = capacity
 	for k in keys:
-		var q: int = _int_or(raw[k], 0)
+		var q: int = CoreUtils.int_or(raw[k], 0)
 		q = mini(maxi(0, q), room)
 		if q > 0:
 			out[k] = q

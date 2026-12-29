@@ -1,6 +1,5 @@
 {
   "version": 1,
-  "_placeholder": "Tier prices, unlock rounds and bps factors for the 120-round roguelike arc (#214, ported from agora/upgrades.py).",
   "capital_bps": 5000,
   "upgrades": [
     {

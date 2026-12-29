@@ -421,10 +421,6 @@ func round_pulse_count() -> int:
 	return _round_pulse_count
 
 
-func last_pulse_round() -> int:
-	return _last_pulse_round
-
-
 func _record_buy_cost(event: Dictionary) -> void:
 	var com: String = str(event.get("commodity", "")).to_upper()
 	if com == "":

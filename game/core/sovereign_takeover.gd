@@ -110,10 +110,6 @@ func is_active() -> bool:
 	return status == STATUS_ACTIVE
 
 
-func is_resolved() -> bool:
-	return status in [STATUS_BRIBED, STATUS_DEBT_CHOKED, STATUS_PRIVATIZED]
-
-
 func is_expired() -> bool:
 	return status == STATUS_EXPIRED
 

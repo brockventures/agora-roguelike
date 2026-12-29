@@ -444,8 +444,8 @@ static func sanitize_contract(raw, prior_lapses: int = 0) -> Dictionary:
 	else:
 		pen = penalty_for_reward(reward, prior_lapses)
 
-	var posted: int = clampi(_int_or(d.get("posted_round", 0), 0), 0, deadline)
-	var accepted: int = clampi(_int_or(d.get("accepted_round", 0), 0), 0, MAX_LOADED_ROUND)
+	var posted: int = clampi(CoreUtils.int_or(d.get("posted_round", 0), 0), 0, deadline)
+	var accepted: int = clampi(CoreUtils.int_or(d.get("accepted_round", 0), 0), 0, MAX_LOADED_ROUND)
 	var lot_raw: String = str(d.get("lot_type", "")).strip_edges().to_lower()
 	var lot: String = LOT_STANDARD
 	if lot_raw == LOT_OVERSIZED:
@@ -485,15 +485,11 @@ static func sanitize_contract(raw, prior_lapses: int = 0) -> Dictionary:
 	return norm
 
 
-static func _int_or(v, fallback: int = 0) -> int:
-	return int(v) if (v is int or v is float) else fallback
-
-
 static func _pair_bounds(data: Dictionary, key: String, fallback_lo: int, fallback_hi: int) -> Vector2i:
 	var raw = data.get(key, [])
 	if raw is Array and (raw as Array).size() >= 2:
-		var a: int = _int_or((raw as Array)[0], fallback_lo)
-		var b: int = _int_or((raw as Array)[1], fallback_hi)
+		var a: int = CoreUtils.int_or((raw as Array)[0], fallback_lo)
+		var b: int = CoreUtils.int_or((raw as Array)[1], fallback_hi)
 		return Vector2i(mini(a, b), maxi(a, b))
 	return Vector2i(fallback_lo, fallback_hi)
 
@@ -512,14 +508,6 @@ func has_any() -> bool:
 
 func has_active() -> bool:
 	return not active.is_empty()
-
-
-func has_offers() -> bool:
-	return not available.is_empty()
-
-
-func penalty_rate_bps() -> int:
-	return penalty_bps_for_lapses(expired_count)
 
 
 func active_contracts() -> Array[Dictionary]:
@@ -543,16 +531,6 @@ func get_active(contract_id: String) -> Dictionary:
 	for c in active:
 		if str(c.get("id", "")) == target:
 			return c.duplicate(true)
-	return {}
-
-
-func get_offer(contract_id: String) -> Dictionary:
-	var target: String = contract_id.strip_edges()
-	if target == "":
-		return {}
-	for o in available:
-		if str(o.get("id", "")) == target:
-			return o.duplicate(true)
 	return {}
 
 
@@ -582,15 +560,15 @@ func post_from_template(template_id: String, current_round: int = 0) -> Dictiona
 	if row.is_empty():
 		return {}
 	var rnd: int = clampi(current_round, 0, MAX_LOADED_ROUND)
-	var lead: int = maxi(1, _int_or(row.get("deadline_rounds", 8), 8))
-	var reward: int = maxi(1, _int_or(row.get("reward_cr", 1000), 1000))
+	var lead: int = maxi(1, CoreUtils.int_or(row.get("deadline_rounds", 8), 8))
+	var reward: int = maxi(1, CoreUtils.int_or(row.get("reward_cr", 1000), 1000))
 	var pen: int = penalty_for_reward(reward, expired_count)
 	var cid: String = _alloc_id("k_%s_r%d" % [canon, rnd])
 	var offer: Dictionary = sanitize_contract({
 		"id": cid,
 		"template_id": canon,
 		"commodity": str(row.get("commodity", "")),
-		"qty": _int_or(row.get("qty", 40), 40),
+		"qty": CoreUtils.int_or(row.get("qty", 40), 40),
 		"origin": str(row.get("origin", "")),
 		"destination": str(row.get("destination", "")),
 		"reward_cr": reward,
@@ -908,7 +886,7 @@ func fulfill_at_station(
 			remaining_active.append(c)
 			continue
 		var comm: String = str(c["commodity"])
-		var have: int = maxi(0, _int_or(cargo.get(comm, 0), 0))
+		var have: int = maxi(0, CoreUtils.int_or(cargo.get(comm, 0), 0))
 		var rem: int = maxi(0, int(c["qty_remaining"]))
 		if rem <= 0:
 			continue
@@ -1059,9 +1037,9 @@ static func from_dict(raw) -> Contracts:
 	if not (raw is Dictionary):
 		return inst
 	var d: Dictionary = raw
-	inst.fulfilled_count = clampi(_int_or(d.get("fulfilled_count", 0), 0), 0, MAX_LOADED_ROUND)
-	inst.expired_count = clampi(_int_or(d.get("expired_count", 0), 0), 0, MAX_LOADED_ROUND)
-	inst.next_seq = clampi(_int_or(d.get("next_seq", 1), 1), 1, MAX_LOADED_ROUND)
+	inst.fulfilled_count = clampi(CoreUtils.int_or(d.get("fulfilled_count", 0), 0), 0, MAX_LOADED_ROUND)
+	inst.expired_count = clampi(CoreUtils.int_or(d.get("expired_count", 0), 0), 0, MAX_LOADED_ROUND)
+	inst.next_seq = clampi(CoreUtils.int_or(d.get("next_seq", 1), 1), 1, MAX_LOADED_ROUND)
 	var ap = d.get("auto_post_offers", false)
 	inst.auto_post_offers = (ap is bool) and ap
 

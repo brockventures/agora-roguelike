@@ -31,7 +31,6 @@ extends RefCounted
 ## Every scratch read goes through int() (JSON numbers come back as floats).
 
 const SIDE_BUY: String = "BUY"
-const SIDE_SELL: String = "SELL"
 const PLAYER: String = "player"
 
 

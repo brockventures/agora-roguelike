@@ -184,19 +184,6 @@ static func is_pressed(w: Barons, id: String) -> bool:
 	return s.treasury_cr * 10000 <= opening * int(settings(w)["credit"]["accept_below_bps"])
 
 
-## The sell pressure and forced-sale crash mods for `commodity` at the anchor, as
-## the book's price_bps; used by the board tag.
-static func price_bps_on(w: Barons, id: String, commodity: String) -> int:
-	var s: BaronState = _s(w, id)
-	if s == null:
-		return 0
-	var cfg: Dictionary = settings(w)["margin"]
-	var out: int = -int(s.pressure_bps.get(commodity, 0))
-	if crashes(w, id).has(commodity):
-		out -= int(cfg["crash_bps"])
-	return out
-
-
 # --- Book mods (read-only; appended after the baron's own mods) ---
 
 static func mods(w: Barons, id: String) -> Array:
