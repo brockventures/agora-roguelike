@@ -389,3 +389,86 @@ func test_target_app_id_and_partner_config() -> String:
 	if str(cfg.get("partner_account", "")) != "mcarmody":
 		return "expected partner_account 'mcarmody', got '%s'" % str(cfg.get("partner_account", ""))
 	return "ok"
+
+
+class BadReadFake extends SteamFake:
+	var read_ret: bool = true
+	var read_buf: PackedByteArray = PackedByteArray()
+
+	func fileRead(_name: String, _length: int) -> Dictionary:
+		return {"ret": read_ret, "buf": read_buf}
+
+
+func test_attach_store_pushes_merged_mirror_when_already_available() -> String:
+	var store := SaveStore.new(_dir())
+	var offline := SteamService.new()
+	offline.attach_store(store)
+	offline.unlock("FIRST_CHAPTER_11")
+	offline.set_stat("runs_completed", 3)
+
+	var fake := SteamFake.new()
+	var online := SteamService.new()
+	online.initialize(fake)
+	var before_store_calls: int = fake.store_calls
+	online.attach_store(store)
+	var ok: bool = (
+		fake.achievements.has("FIRST_CHAPTER_11")
+		and int(fake.stat_values.get("runs_completed", 0)) == 3
+		and fake.store_calls > before_store_calls
+	)
+	_rm_rf(store.dir)
+	return "ok" if ok else "attach_store did not push merged mirror: ach=%s stats=%s calls=%d->%d" % [
+		str(fake.achievements), str(fake.stat_values), before_store_calls, fake.store_calls
+	]
+
+
+func test_cloud_restore_rejects_failed_ret_or_empty_buffer() -> String:
+	var fake := BadReadFake.new()
+	var svc := SteamService.new()
+	svc.initialize(fake)
+	var store := SaveStore.new(_dir())
+	var p := MetaProfile.new()
+	p.severance_points = 5
+	store.save_profile(p)
+	store.cloud = svc
+
+	fake.files["profile.json"] = "newer cloud payload".to_utf8_buffer()
+	fake.file_times["profile.json"] = 4102444800
+
+	fake.read_ret = false
+	fake.read_buf = "ignored bytes".to_utf8_buffer()
+	var r_false: bool = svc.cloud_restore(store.profile_path())
+
+	fake.read_ret = true
+	fake.read_buf = PackedByteArray()
+	var r_empty: bool = svc.cloud_restore(store.profile_path())
+
+	var loaded := store.load_profile()
+	_rm_rf(store.dir)
+	if r_false or r_empty:
+		return "cloud_restore accepted bad read (ret=false: %s, empty buf: %s)" % [str(r_false), str(r_empty)]
+	if loaded == null or loaded.severance_points != 5:
+		return "local save was overwritten after rejected cloud_restore"
+	return "ok"
+
+
+func test_poll_input_disconnect_flushes_held_actions_as_released() -> String:
+	var o := _online()
+	var svc: SteamService = o[0]
+	var fake: SteamFake = o[1]
+	svc.input_init("/depot/game_actions_480.vdf")
+	fake.digital["m0_submit".hash()] = true
+	fake.digital["m0_up".hash()] = true
+	var e1 := svc.poll_input()
+	if not e1["pressed"].has("m0_submit") or not e1["pressed"].has("m0_up"):
+		return "setup failed: expected m0_submit and m0_up pressed, got %s" % str(e1)
+	fake.pads = []
+	var e2 := svc.poll_input()
+	if not e2["pressed"].is_empty():
+		return "disconnect emitted pressed edges: %s" % str(e2)
+	if e2["released"].size() != 2 or not e2["released"].has("m0_submit") or not e2["released"].has("m0_up"):
+		return "disconnect did not flush held actions: %s" % str(e2)
+	var e3 := svc.poll_input()
+	if not e3["released"].is_empty():
+		return "second poll after disconnect re-emitted released: %s" % str(e3)
+	return "ok"

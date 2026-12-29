@@ -23,6 +23,7 @@ const ACT_SETTINGS: String = "m0_settings"
 const JOY_NAMES: Dictionary = {
 	0: "A", 1: "B", 2: "X", 3: "Y", 4: "View", 5: "Guide", 6: "Start",
 	7: "L3", 8: "R3", 9: "LB", 10: "RB", 11: "D-up", 12: "D-down", 13: "D-left", 14: "D-right",
+	16: "Paddle 1", 17: "Paddle 2", 18: "Paddle 3", 19: "Paddle 4",
 }
 
 const AXIS_NAMES: Dictionary = {
@@ -102,14 +103,34 @@ static func _ints(v) -> Array:
 	return out
 
 
-## A binding set cleaned for storage / use: known actions only, ints only, and
-## actions the file lacks filled from the defaults.
+## A binding set cleaned for storage / use: known actions only, ints only,
+## leaked reserved codes stripped from non-settings actions (preserving any
+## shipped default such as Escape on m0_cancel), and missing actions filled
+## from the defaults.
 static func sanitize(raw) -> Dictionary:
 	var out: Dictionary = defaults()
 	if raw is Dictionary:
 		for a in actions():
 			if raw.has(a) and raw[a] is Dictionary:
-				out[a] = {SLOT_JOY: _ints(raw[a].get(SLOT_JOY, [])), SLOT_KEY: _ints(raw[a].get(SLOT_KEY, []))}
+				var def_entry: Dictionary = out[a]
+				out[a] = {
+					SLOT_JOY: _strip_leaked_reserved(SLOT_JOY, _ints(raw[a].get(SLOT_JOY, [])), def_entry.get(SLOT_JOY, [])),
+					SLOT_KEY: _strip_leaked_reserved(SLOT_KEY, _ints(raw[a].get(SLOT_KEY, [])), def_entry.get(SLOT_KEY, [])),
+				}
+	return out
+
+
+static func _is_reserved_code(slot: String, code: int) -> bool:
+	return RESERVED_JOY.has(code) if slot == SLOT_JOY else RESERVED_KEYS.has(code)
+
+
+static func _strip_leaked_reserved(slot: String, codes: Array, shipped: Array) -> Array:
+	var out: Array = []
+	for c in codes:
+		var code: int = int(c)
+		if _is_reserved_code(slot, code) and not shipped.has(code):
+			continue
+		out.append(code)
 	return out
 
 
@@ -157,11 +178,15 @@ static func rebind(bindings: Dictionary, action: String, event: InputEvent) -> D
 			other = a
 			break
 	if other != "":
-		if mine.is_empty():
+		var give: Array = []
+		for m in mine:
+			if not _is_reserved_code(slot, int(m)):
+				give.append(m)
+		if give.is_empty():
 			return fail.call(["SET_MSG_REFUSED", describe(event), action_label(other)])
 		var theirs: Array = b[other][slot].duplicate()
 		theirs.erase(code)
-		for m in mine:
+		for m in give:
 			if not theirs.has(m):
 				theirs.append(m)
 		b[other][slot] = theirs

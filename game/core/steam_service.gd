@@ -206,6 +206,8 @@ func attach_store(store: SaveStore) -> void:
 	var r: Dictionary = store.read(store.steam_path(), SaveStore.KIND_STEAM)
 	if bool(r["ok"]):
 		merge_dict(r["data"])
+		if available:
+			_push_mirror_to_backend()
 
 
 func to_dict() -> Dictionary:
@@ -352,15 +354,19 @@ func cloud_restore(path: String) -> bool:
 	if size <= 0:
 		return false
 	var r = backend.call("fileRead", name, size)
-	if not (r is Dictionary) or not (r.get("buf") is PackedByteArray):
+	if not (r is Dictionary) or not bool(r.get("ret", false)) or not (r.get("buf") is PackedByteArray):
 		_log("cloud read of %s failed" % name)
+		return false
+	var buf: PackedByteArray = r["buf"]
+	if buf.size() <= 0:
+		_log("cloud read of %s returned empty buffer" % name)
 		return false
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var tmp: String = path + SaveStore.TMP_SUFFIX
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return false
-	f.store_buffer(r["buf"])
+	f.store_buffer(buf)
 	f.close()
 	if DirAccess.rename_absolute(tmp, path) != OK:
 		DirAccess.remove_absolute(tmp)
@@ -397,6 +403,10 @@ func poll_input() -> Dictionary:
 		return out
 	var pads = backend.call("getConnectedControllers") if backend.has_method("getConnectedControllers") else []
 	if not (pads is Array) or pads.is_empty():
+		for action in _input_down:
+			if bool(_input_down[action]):
+				out["released"].append(action)
+				_input_down[action] = false
 		return out
 	_input_controller = int(pads[0])
 	if _action_set == 0 and backend.has_method("getActionSetHandle"):

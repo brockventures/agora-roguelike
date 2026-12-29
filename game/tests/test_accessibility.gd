@@ -670,3 +670,52 @@ func test_modal_art_clip_map_label_visibility_and_ticket_130_clearance() -> Stri
 	if stock_bottom > min_prompt_y or hold_bottom > min_prompt_y:
 		return "Ticket stock/hold (%.1f / %.1f) collide with bottom prompts (%.1f)" % [stock_bottom, hold_bottom, min_prompt_y]
 	return "ok"
+
+
+func test_rebind_swap_never_leaks_reserved_escape_to_other_action() -> String:
+	var s := AccessibilitySettings.new()
+	var ch11_key: int = int(s.bindings["m0_chapter11"]["key"][0])
+	var r: Dictionary = s.rebind("m0_cancel", _key(ch11_key))
+	var ch11_keys_after: Array = s.bindings["m0_chapter11"]["key"].duplicate()
+	var cancel_keys_after: Array = s.bindings["m0_cancel"]["key"].duplicate()
+	var ch11_has_esc_in_map: bool = InputMap.action_has_event("m0_chapter11", _key(KEY_ESCAPE))
+
+	# If m0_cancel only held KEY_ESCAPE, swapping onto a bound key must be refused.
+	var only_esc: Dictionary = InputRemap.defaults()
+	only_esc["m0_cancel"]["key"] = [KEY_ESCAPE]
+	var r_refused: Dictionary = InputRemap.rebind(only_esc, "m0_cancel", _key(KEY_X))
+	var refused_unchanged: bool = r_refused["bindings"] == only_esc
+	_reset_globals()
+
+	if not bool(r["ok"]) or str(r["swapped_with"]) != "m0_chapter11":
+		return "expected swap with m0_chapter11, got %s" % str(r)
+	if ch11_keys_after.has(KEY_ESCAPE) or ch11_has_esc_in_map:
+		return "KEY_ESCAPE leaked onto m0_chapter11: %s (in InputMap: %s)" % [str(ch11_keys_after), str(ch11_has_esc_in_map)]
+	if cancel_keys_after != [ch11_key] or not ch11_keys_after.has(KEY_BACKSPACE):
+		return "unexpected swap result: cancel=%s ch11=%s" % [str(cancel_keys_after), str(ch11_keys_after)]
+	if bool(r_refused["ok"]) or str(r_refused["message"][0]) != "SET_MSG_REFUSED" or not refused_unchanged:
+		return "escape-only swap should have been refused without changes: %s" % str(r_refused)
+	return "ok"
+
+
+func test_sanitize_strips_leaked_reserved_codes_from_non_settings_actions() -> String:
+	var raw := {
+		"m0_chapter11": {"joy": [JOY_BUTTON_BACK, JOY_BUTTON_X], "key": [KEY_ESCAPE, KEY_F1, KEY_X]},
+		"m0_cancel": {"joy": [JOY_BUTTON_BACK, JOY_BUTTON_B], "key": [KEY_ESCAPE, KEY_F1, KEY_BACKSPACE]},
+	}
+	var clean: Dictionary = InputRemap.sanitize(raw)
+	if clean["m0_chapter11"]["joy"] != [JOY_BUTTON_X] or clean["m0_chapter11"]["key"] != [KEY_X]:
+		return "m0_chapter11 kept leaked reserved codes: %s" % str(clean["m0_chapter11"])
+	if clean["m0_cancel"]["joy"] != [JOY_BUTTON_B] or clean["m0_cancel"]["key"] != [KEY_ESCAPE, KEY_BACKSPACE]:
+		return "m0_cancel sanitized wrong: %s" % str(clean["m0_cancel"])
+	return "ok"
+
+
+func test_project_action_has_readable_joy_name() -> String:
+	if not InputRemap.JOY_NAMES.has(16):
+		return "InputRemap.JOY_NAMES missing button 16 (m0_project)"
+	var label: String = InputRemap.code_label(InputRemap.SLOT_JOY, 16)
+	var txt: String = InputRemap.binding_text(InputRemap.defaults()[M0Loop.ACT_PROJECT], M0Loop.ACT_PROJECT)
+	if label == "Btn16" or txt.contains("Btn16") or not txt.contains(label):
+		return "m0_project joy name not readable: label='%s' text='%s'" % [label, txt]
+	return "ok"
