@@ -5,16 +5,6 @@ extends RefCounted
 ## sim state, saves or hashes.
 
 
-static func _maker_name(id: String, world: Barons = null) -> String:
-	var english: String = ""
-	if world != null:
-		var d: Dictionary = world.def(id)
-		if d.is_empty():
-			d = world.rival_def(id)
-		english = str(d.get("name", "")).to_upper()
-	return Loc.maker(id, english)
-
-
 ## The monopoly / Baron takeover summary state (Epic 3 task 9, design doc 5.4): every baron held.
 static func takeover_model(loop: M0Loop, _controller: RunController = null) -> Dictionary:
 	var r: Dictionary = loop.monopoly_summary() if loop != null else {}
@@ -40,7 +30,7 @@ static func distress_model(loop: M0Loop, controller: RunController = null, stati
 	var st: String = station if station != "" else (rc.docked_at if rc != null else "")
 	var w: Barons = rc.world if rc != null else null
 	var id: String = w.baron_at(st) if (w != null and st != "") else ""
-	var title: String = _maker_name(id, w) if id != "" else Loc.t("MONO_TITLE")
+	var title: String = Loc.maker_name(id, w) if id != "" else Loc.t("MONO_TITLE")
 	var state: String = loop.takeover_state(st) if (loop != null and st != "") else ""
 	var lines: Array = loop.takeover_lines(st) if (loop != null and st != "") else []
 	var eyebrow: String = str(lines[0]) if not lines.is_empty() else Loc.t("SIDE_DISTRESS_NONE")

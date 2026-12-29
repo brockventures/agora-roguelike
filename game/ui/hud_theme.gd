@@ -158,6 +158,11 @@ static func contrast(a: Color, b: Color) -> float:
 	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
 
 
+## Text colour for a label sitting on `fill`: ink or bone, whichever contrasts more.
+static func ink_on(fill: Color) -> Color:
+	return INK if contrast(INK, fill) >= contrast(BONE, fill) else BONE
+
+
 ## A focus highlight bar: a flat fill with a heavy outline drawn behind it. `fill` and
 ## `outline` are the two colours; the outline is a child so the bar keeps one rect.
 static func make_focus_bar(parent: Control, fill: Color, outline: Color) -> ColorRect:

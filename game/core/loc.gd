@@ -76,6 +76,18 @@ static func maker_tag(id: String, fallback: String = "") -> String:
 	return data_text("MAKERTAG_" + slug(id), fallback if fallback != "" else maker(id))
 
 
+## A book maker's display name, through Loc: the default Ares Heavy or a baron/rival
+## from the attached world's registry.
+static func maker_name(id: String, world: Barons = null) -> String:
+	var english: String = ""
+	if world != null:
+		var d: Dictionary = world.def(id)
+		if d.is_empty():
+			d = world.rival_def(id)
+		english = str(d.get("name", "")).to_upper()
+	return maker(id, english)
+
+
 static func stage(stage_name: String) -> String:
 	return data_text("STAGE_" + slug(stage_name), stage_name)
 
@@ -162,6 +174,11 @@ static func group_digits(n: int) -> String:
 	return ("-" if n < 0 else "") + s + out
 
 
+## "1 round" / "N rounds".
+static func rounds_text(n: int) -> String:
+	return t("ROUNDS_ONE") if n == 1 else t("ROUNDS_MANY") % n
+
+
 ## A Rescue Project phase's name: its `RESCUE_PHASE_<ID>_NAME` row, else the data's own name.
 static func rescue_phase_name(ph: Dictionary) -> String:
 	return data_text("RESCUE_PHASE_%s_NAME" % slug(str(ph.get("id", ""))), str(ph.get("name", "")))
@@ -191,11 +208,8 @@ static func key_arg(key: String) -> Dictionary:
 	return {"loc": "key", "id": key}
 
 
-## format(key, args): translate key, resolve deferred args, apply the % operator.
-static func format(key: String, args: Array = []) -> String:
-	var tpl: String = TranslationServer.translate(key)
-	if args.is_empty():
-		return tpl
+## Resolves deferred localization dictionary args into display strings.
+static func resolve_args(args: Array) -> Array:
 	var out: Array = []
 	for a in args:
 		if a is Dictionary and a.has("loc"):
@@ -212,7 +226,44 @@ static func format(key: String, args: Array = []) -> String:
 			out.append(s.to_upper() if bool(a.get("upper", false)) else s)
 		else:
 			out.append(a)
-	return tpl % out
+	return out
+
+
+## Checks whether every String arg slot in `tpl` already uses `%s` (vs `%d`).
+## Returns [all_string_compatible: bool, patched_template: String].
+static func patch_grouped_template(tpl: String, args: Array) -> Array:
+	var compat: bool = true
+	var patched: String = tpl
+	var pos: int = 0
+	for a in args:
+		var idx: int = patched.find("%", pos)
+		while idx >= 0 and idx + 1 < patched.length() and patched[idx + 1] == "%":
+			idx = patched.find("%", idx + 2)
+		if idx < 0 or idx + 1 >= patched.length():
+			break
+		if patched[idx + 1] == "d" and a is String:
+			compat = false
+			patched = patched.substr(0, idx) + "%s" + patched.substr(idx + 2)
+		pos = idx + 2
+	return [compat, patched]
+
+
+## Formats a localized string while safely upgrading `%d` to `%s` for any
+## grouped-digit String argument (compatible with both `%d` and `%s` CSV rows).
+static func format_grouped(key: String, args: Array = []) -> String:
+	var tpl: String = t(key)
+	if args.is_empty():
+		return tpl
+	var m: Array = patch_grouped_template(tpl, args)
+	return str(m[1]) % resolve_args(args)
+
+
+## format(key, args): translate key, resolve deferred args, apply the % operator.
+static func format(key: String, args: Array = []) -> String:
+	var tpl: String = TranslationServer.translate(key)
+	if args.is_empty():
+		return tpl
+	return tpl % resolve_args(args)
 
 
 # --- Locale selection (hot swap) ---

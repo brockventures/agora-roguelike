@@ -113,10 +113,6 @@ static func meter_color(pct: int, base: Color) -> Color:
 	return Palette.ask_color() if pct < 35 else base
 
 
-static func _rounds_text(n: int) -> String:
-	return Loc.t("ROUNDS_ONE") if n == 1 else Loc.t("ROUNDS_MANY") % n
-
-
 func _changed(value: Variant) -> bool:
 	var s: String = var_to_str(value)
 	if _sig == s:
@@ -406,7 +402,7 @@ func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, m
 	_kit.set_tag(ds, tr("FLEET_DOCKED") % Loc.station(str(status["station"])) if docked_now else tr("FLEET_TRANSIT") % Loc.station(str(status["destination"])), HudTheme.TEAL_DARK if docked_now else HudTheme.OCHRE, HudTheme.BONE if docked_now else HudTheme.INK, rw)
 	de.visible = not docked_now
 	if not docked_now:
-		_kit.set_tag(de, tr("FLEET_ETA") % _rounds_text(int(status["eta_rounds"])), HudTheme.INK, HudTheme.BONE, 230.0)
+		_kit.set_tag(de, tr("FLEET_ETA") % Loc.rounds_text(int(status["eta_rounds"])), HudTheme.INK, HudTheme.BONE, 230.0)
 	var lh: float = HudKit.line_height(dn)
 	dt.position = Vector2(rx + dnw + 6.0, ry + (lh - dt.size.y) * 0.5)
 	ry += lh + (3.0 if tight else 6.0)

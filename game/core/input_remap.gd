@@ -20,6 +20,9 @@ const RESERVED_KEYS: Array[int] = [KEY_ESCAPE, KEY_F1]
 ## Action fired by View / F1 to open the settings screen. Not remappable.
 const ACT_SETTINGS: String = "m0_settings"
 
+const STICK_PRESS: float = 0.55
+const STICK_RELEASE: float = 0.25
+
 const JOY_NAMES: Dictionary = {
 	0: "A", 1: "B", 2: "X", 3: "Y", 4: "View", 5: "Guide", 6: "Start",
 	7: "L3", 8: "R3", 9: "LB", 10: "RB", 11: "D-up", 12: "D-down", 13: "D-left", 14: "D-right",
@@ -92,6 +95,23 @@ static func apply(bindings: Dictionary) -> void:
 			var k := InputEventKey.new()
 			k.physical_keycode = code
 			InputMap.action_add_event(a, k)
+
+
+## Hysteresis step for one stick action on a joypad motion event.
+## Returns "pressed" on the rising edge past STICK_PRESS, "released" when
+## returning below STICK_RELEASE (clearing `held[action]`), or "" otherwise.
+static func step_stick_action(event: InputEventJoypadMotion, action: String, held: Dictionary, use_axis_release: bool = false) -> String:
+	if event.is_action_pressed(action) and absf(event.axis_value) >= STICK_PRESS:
+		if not bool(held.get(action, false)):
+			held[action] = true
+			return "pressed"
+		return ""
+	if event.is_action(action):
+		var mag: float = absf(event.axis_value) if use_axis_release else event.get_action_strength(action)
+		if mag < STICK_RELEASE:
+			held[action] = false
+			return "released"
+	return ""
 
 
 static func _ints(v) -> Array:

@@ -1222,7 +1222,7 @@ func _onb_on_corp_ended(summary: Dictionary) -> void:
 		_onb_on_run_ended()
 
 
-## A corridor raid or hazard is the lane's own GalNet headline (m0_loop _post_corridor_headline).
+## A corridor raid or hazard is the lane's own GalNet headline (GalnetFeed.post_corridor_headline).
 func _onb_on_headline(item: Dictionary) -> void:
 	var key: String = str(item.get("key", ""))
 	if ["HL_RAID_PAID", "HL_RAID_TAKEN", "HL_RAID_SPARED"].has(key):
@@ -1619,8 +1619,8 @@ func _refresh_header() -> void:
 	var secs: int = int(h["ticks_remaining"]) / DoomsdayClock.DEFAULT_TICKS_PER_SECOND
 	var stage: String = str(h["stage_name"])
 	var texts: Array = [
-		[tr("HUD_CHIP_CREDITS"), _fmt(int(h["cr"]))],
-		[tr("HUD_CHIP_DEBT"), _fmt(int(h["total_debt"]))],
+		[tr("HUD_CHIP_CREDITS"), Loc.group_digits(int(h["cr"]))],
+		[tr("HUD_CHIP_DEBT"), Loc.group_digits(int(h["total_debt"]))],
 		[tr("HUD_CHIP_SPEED"), tr("ONB_HELD") if _onb_hold != "" else str(h["speed_label"])],
 		[tr("HUD_CHIP_DOOMSDAY") % Loc.stage(stage), "%d:%02d" % [secs / 60, secs % 60] + (" " + tr("HUD_CLOCK_SPEED") % loop.rescue_clock_pct() if loop.rescue_clock_pct() < 100 else "")],
 	]
@@ -1875,7 +1875,7 @@ func _refresh_route_card() -> void:
 	var title: Label = _route_card["title"]
 	var title_w: float = kit.fit_text(title, tr("MAP_CARD_TITLE"), inner_max)
 	var caps: Dictionary = {"from": tr("MAP_CARD_FROM"), "to": tr("MAP_CARD_TO"), "eta": tr("MAP_CARD_ETA")}
-	var vals: Dictionary = {"from": Loc.station(origin).to_upper(), "to": Loc.station(dest).to_upper(), "eta": _rounds_text(int(plan["rounds"]))}
+	var vals: Dictionary = {"from": Loc.station(origin).to_upper(), "to": Loc.station(dest).to_upper(), "eta": Loc.rounds_text(int(plan["rounds"]))}
 	var has_fuel: bool = int(plan["fuel_units"]) > 0
 	if has_fuel:
 		caps["fuel"] = tr("MAP_CARD_FUEL")
@@ -2018,10 +2018,10 @@ func _route_card_spots(discs: Dictionary) -> Array:
 		var r: Rect2 = _route_card_rect_at(spot)
 		if not limit.encloses(r):
 			continue
-		var clear: bool = not _circle_hits(_map_center(), SolTacticalMap.SOL_NODE_RADIUS_PX + 4.0, r)
+		var clear: bool = not SolTacticalMap.circle_hits_rect(_map_center(), SolTacticalMap.SOL_NODE_RADIUS_PX + 4.0, r)
 		for st in discs:
 			# Discs only need air (the dashed ring may sit under the card in the worst, 130% pseudo case).
-			if _circle_hits(Vector2(discs[st]), SolTacticalMap.STATION_NODE_RADIUS_PX + 1.0, r):
+			if SolTacticalMap.circle_hits_rect(Vector2(discs[st]), SolTacticalMap.STATION_NODE_RADIUS_PX + 1.0, r):
 				clear = false
 		if clear:
 			# The status text grows a line per refusal (fuel, toll): prefer a corner off it,
@@ -2059,7 +2059,7 @@ func _map_text() -> String:
 	if controller.is_in_transit():
 		var info: Dictionary = controller.transit_info()
 		out.append(tr("MAP_TRANSIT") % [Loc.station(str(info["origin"])), Loc.station(str(info["destination"]))])
-		out.append(tr("MAP_TRANSIT_ETA") % _rounds_text(int(info["eta_rounds"])))
+		out.append(tr("MAP_TRANSIT_ETA") % Loc.rounds_text(int(info["eta_rounds"])))
 		return "\n".join(out)
 	out.append(tr("HUD_MAP_DOCKED") % Loc.station(controller.docked_at))
 	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
@@ -2070,11 +2070,11 @@ func _map_text() -> String:
 	elif int(plan["rounds"]) > 0:
 		if hud.active_lane != "":
 			var lane_name: String = Loc.data_text("LANE_%s_NAME" % hud.active_lane.to_upper(), str(Corridors.smuggle_lane(controller.docked_at, hud.active_station, hud.active_lane).get("name", "")))
-			out.append(tr("MAP_ROUTE_LANE") % [dest_name, lane_name, _rounds_text(int(plan["rounds"]))])
+			out.append(tr("MAP_ROUTE_LANE") % [dest_name, lane_name, Loc.rounds_text(int(plan["rounds"]))])
 		elif int(plan["toll"]) > 0:
-			out.append(tr("MAP_ROUTE_TOLL") % [dest_name, _rounds_text(int(plan["rounds"])), int(plan["toll"])])
+			out.append(tr("MAP_ROUTE_TOLL") % [dest_name, Loc.rounds_text(int(plan["rounds"])), int(plan["toll"])])
 		else:
-			out.append(tr("MAP_ROUTE") % [dest_name, _rounds_text(int(plan["rounds"]))])
+			out.append(tr("MAP_ROUTE") % [dest_name, Loc.rounds_text(int(plan["rounds"]))])
 	var refusal: String = loop.depart_message()
 	if refusal != "":
 		out.append(refusal)
@@ -2083,10 +2083,6 @@ func _map_text() -> String:
 		out.append(tr("MAP_CONTRACT") % [int(open["qty"]), Loc.commodity(str(open["commodity"])), Loc.station(str(controller.world.def(str(open["baron"])).get("anchor", ""))), int(open["due_round"])])
 	return "\n".join(out)
 
-
-## "1 round" / "N rounds".
-static func _rounds_text(n: int) -> String:
-	return Loc.t("ROUNDS_ONE") if n == 1 else Loc.t("ROUNDS_MANY") % n
 
 
 # --- Ticker: category chip + scrolling body, two lines along the map's foot ---
@@ -2289,10 +2285,6 @@ func _build_ladder() -> void:
 	_ladder["shape"] = [0, 0]
 
 
-## Text colour for a label sitting on `fill`: ink or bone, whichever contrasts more.
-static func _ink_on(fill: Color) -> Color:
-	return HudTheme.INK if HudTheme.contrast(HudTheme.INK, fill) >= HudTheme.contrast(HudTheme.BONE, fill) else HudTheme.BONE
-
 
 ## High-contrast track colour behind a bid/ask depth bar (WCAG 1.4.11 >= 3.0:1).
 ## Uses SLATE for bright Okabe-Ito colorblind fills (5.42..9.46:1) and PAPER for
@@ -2301,17 +2293,6 @@ static func _depth_bar_track(fill: Color) -> Color:
 	return HudTheme.SLATE if HudTheme.contrast(fill, HudTheme.SLATE) >= HudTheme.contrast(fill, HudTheme.PAPER) else HudTheme.PAPER
 
 
-## A book maker's display name, through Loc: the default Ares Heavy or a baron
-## from the attached world's registry.
-func _maker_name(id: String) -> String:
-	var english: String = ""
-	if loop.market.world != null:
-		var d: Dictionary = loop.market.world.def(id)
-		if d.is_empty():
-			d = loop.market.world.rival_def(id)
-		english = str(d.get("name", "")).to_upper()
-	return Loc.maker(id, english)
-
 
 ## Ladder row chip naming the level's maker (e.g. "TITAN"). Only with a world
 ## attached: without one every level is Ares Heavy's and the tag is noise.
@@ -2319,7 +2300,7 @@ func _maker_chip(row: Dictionary) -> String:
 	var id: String = str(row.get("maker", ""))
 	if id == "" or loop.market.world == null:
 		return ""
-	return Loc.maker_tag(id, _maker_name(id))
+	return Loc.maker_tag(id, Loc.maker_name(id, loop.market.world))
 
 
 func _ladder_fast_key() -> Array:
@@ -2365,7 +2346,7 @@ func _refresh_ladder() -> void:
 		makers.append(_maker_chip(r))
 	for r in bids:
 		makers.append(_maker_chip(r))
-	var maker_name: String = _maker_name(loop.market.maker_for(hud.active_station))
+	var maker_name: String = Loc.maker_name(loop.market.maker_for(hud.active_station), loop.market.world)
 	if not _changed("ladder", [ladder, buying, f.ladder_index, on_ladder, makers, hud.active_station, hud.active_commodity, maker_name, Palette.current(), Loc.current()]):
 		return
 	var rows: Array = _ladder["rows"]
@@ -2461,7 +2442,7 @@ func _refresh_ladder() -> void:
 		x += w_mark + gap
 		var tag: HudKit.Plate = row["tag"]
 		var side_text: String = (Palette.ASK_GLYPH + " " + tr("HUD_SIDE_ASK")) if is_ask else (Palette.BID_GLYPH + " " + tr("HUD_SIDE_BID"))
-		kit.set_tag(tag, side_text, col, _ink_on(col), w_tag, w_tag)
+		kit.set_tag(tag, side_text, col, HudTheme.ink_on(col), w_tag, w_tag)
 		tag.position = Vector2(x, y + (row_h - tag.size.y) * 0.5)
 		x += w_tag + gap
 		var pr: Label = row["price"]
@@ -2689,7 +2670,7 @@ func _refresh_ticket() -> void:
 	if in_transit:
 		# Under way there is no station to pick: the row shows the voyage instead.
 		var voyage: Dictionary = controller.transit_info()
-		station_text = tr("HUD_TRANSIT") % [Loc.station(str(voyage["destination"])), _rounds_text(int(voyage["eta_rounds"]))]
+		station_text = tr("HUD_TRANSIT") % [Loc.station(str(voyage["destination"])), Loc.rounds_text(int(voyage["eta_rounds"]))]
 	var stock_qty: int = int(metrics["station_stock"]) if not in_transit else 0
 	var stock_text: String = "—" if in_transit else (tr("HUD_TICKET_STOCK_VALUE") % stock_qty)
 	var held_qty: int = int(controller.cargo.get(hud.active_commodity, 0))
@@ -2772,7 +2753,7 @@ func _refresh_ticket() -> void:
 	qty_l.text = tr("HUD_TICKET_QTY")
 	qty_v.text = tr("HUD_TICKET_QTY_VALUE") % f.order_qty
 	tot_l.text = tr("HUD_TICKET_TOTAL")
-	tot_v.text = tr("HUD_TICKET_TOTAL_VALUE") % [_fmt(total)]
+	tot_v.text = tr("HUD_TICKET_TOTAL_VALUE") % [Loc.group_digits(total)]
 	var half: float = inner_w * 0.42
 	var lh_l: float = HudKit.line_height(qty_l)
 	var lh_v: float = HudKit.line_height(qty_v)
@@ -2880,7 +2861,7 @@ func _card_notes() -> Array:
 		out.append({"kind": "line", "text": tr("SIDE_REJECTED") % f.get_rejection_message(), "color": HudTheme.RUST_DARK})
 	elif not f.last_executed_order.is_empty():
 		var o: Dictionary = f.last_executed_order
-		var who: String = _maker_name(str(o.get("counterparty_id", ""))) if str(o.get("counterparty_id", "")) != "" else str(o.get("counterparty", ""))
+		var who: String = Loc.maker_name(str(o.get("counterparty_id", "")), loop.market.world) if str(o.get("counterparty_id", "")) != "" else str(o.get("counterparty", ""))
 		out.append({"kind": "line", "text": tr("SIDE_FILLED") % [tr("ORDER_" + str(o["side"]).to_upper()), o["qty"], o["price"], tr("SIDE_FILLED_VS") % who if who != "" else "", tr("SIDE_FILLED_FEE") % int(o["fee"]) if int(o.get("fee", 0)) > 0 else ""], "color": HudTheme.INK})
 	out.append_array(_onb_notes())
 	out.append_array(get_flight_checklist_notes())
@@ -2939,7 +2920,7 @@ func _card_notes() -> Array:
 	if out.is_empty() and loop != null and loop.overlay_state == M0Loop.OVERLAY_CHAPTER_11 and controller != null:
 		var a_ch11: Dictionary = controller.assess()
 		out.append({"kind": "chip", "text": tr("CH11_EYEBROW"), "bg": HudTheme.RUST_DARK, "fg": HudTheme.BONE})
-		out.append({"kind": "line", "text": tr("CH11_INSOLVENT") % [_fmt(int(a_ch11["total_debt"])), _fmt(int(a_ch11["liquidation_value"]))], "color": HudTheme.INK})
+		out.append({"kind": "line", "text": tr("CH11_INSOLVENT") % [Loc.group_digits(int(a_ch11["total_debt"])), Loc.group_digits(int(a_ch11["liquidation_value"]))], "color": HudTheme.INK})
 	return out
 
 
@@ -3248,7 +3229,7 @@ func _refresh_board() -> void:
 			e["tag"] = tr("BOARD_BASE") % float(Transit.BASE_PRICES[st][c])
 			e["tag_tone"] = "base"
 		entries.append(e)
-	var maker: String = _maker_name(loop.market.maker_for(st))
+	var maker: String = Loc.maker_name(loop.market.maker_for(st), loop.market.world)
 	if not _changed("board", [entries, st, hud.active_commodity, maker, Palette.current(), Loc.current()]):
 		_park_below_map_status(market_modal)
 		_update_market_highlight()
@@ -3614,7 +3595,7 @@ func _resolution_model() -> Dictionary:
 	if loop.overlay_state == M0Loop.OVERLAY_CHAPTER_11:
 		var a: Dictionary = controller.assess()
 		return {"eyebrow": tr("CH11_EYEBROW"), "title": tr("CH11_TITLE"), "band": "alert", "wide": false,
-			"rows": [{"kind": "text", "text": tr("CH11_INSOLVENT") % [_fmt(int(a["total_debt"])), _fmt(int(a["liquidation_value"]))]}, {"kind": "muted", "text": tr("HUD_CLOCK_HALTED")}],
+			"rows": [{"kind": "text", "text": tr("CH11_INSOLVENT") % [Loc.group_digits(int(a["total_debt"])), Loc.group_digits(int(a["liquidation_value"]))]}, {"kind": "muted", "text": tr("HUD_CLOCK_HALTED")}],
 			"actions": [[tr("HUD_PAD_X"), tr("HUD_ACT_FILE")]]}
 	if loop.collapse_phase == M0Loop.PHASE_HEARING:
 		return _hearing_model()
@@ -3736,7 +3717,7 @@ func _contract_model() -> Dictionary:
 	var com: String = Loc.commodity(str(o["commodity"]))
 	var qty: int = int(o["qty"])
 	var value: int = qty * int(o["unit_px"])
-	return {"eyebrow": tr("CONTRACT_EYEBROW"), "title": _maker_name(id), "band": "ochre", "wide": true,
+	return {"eyebrow": tr("CONTRACT_EYEBROW"), "title": Loc.maker_name(id, loop.market.world), "band": "ochre", "wide": true,
 		"rows": [
 			{"kind": "text", "text": tr("CONTRACT_BODY") % [qty, com, Loc.station(str(w.def(id).get("anchor", ""))), int(o["due_round"])]},
 			{"kind": "text", "text": tr("CONTRACT_PAY") % [int(o["unit_px"]), value]},
@@ -3806,8 +3787,8 @@ func _summary_model() -> Dictionary:
 	var r: Dictionary = loop.run_summary()
 	var rows: Array = [
 		{"kind": "kv", "key": tr("SUM_CAUSE"), "value": _cause_text(str(r["reason"]))},
-		{"kind": "kv", "key": tr("SUM_NET_WORTH"), "value": tr("HUD_CR_VALUE") % _fmt(int(r["net_worth"]))},
-		{"kind": "kv", "key": tr("SUM_PEAK"), "value": tr("HUD_CR_VALUE") % _fmt(int(r["peak_net_worth"]))},
+		{"kind": "kv", "key": tr("SUM_NET_WORTH"), "value": tr("HUD_CR_VALUE") % Loc.group_digits(int(r["net_worth"]))},
+		{"kind": "kv", "key": tr("SUM_PEAK"), "value": tr("HUD_CR_VALUE") % Loc.group_digits(int(r["peak_net_worth"]))},
 		{"kind": "kv", "key": tr("SUM_ROUNDS"), "value": str(int(r["rounds_survived"]))}]
 	# The Rescue Project's own numbers (#32): the win's stats, or how far a lost run got.
 	rows.append_array(_rescue_summary_rows(r))
@@ -3820,7 +3801,7 @@ func _summary_model() -> Dictionary:
 	var is_win: bool = str(r["reason"]) == "rescued"
 	var broken_ids: Array = [] if is_win else r["broken_ids"]
 	for id in broken_ids:
-		rows.append({"kind": "kv", "key": tr("SUM_SEV_BARON") % [_maker_name(str(id)), Parachutes.SEVERANCE_PER_BARON], "value": tr("SUM_SEV_VALUE") % Parachutes.SEVERANCE_PER_BARON})
+		rows.append({"kind": "kv", "key": tr("SUM_SEV_BARON") % [Loc.maker_name(str(id), loop.market.world), Parachutes.SEVERANCE_PER_BARON], "value": tr("SUM_SEV_VALUE") % Parachutes.SEVERANCE_PER_BARON})
 	if broken_ids.is_empty() and int(r["barons_broken"]) > 0:
 		rows.append({"kind": "kv", "key": tr("SUM_SEV_BARONS") % [int(r["barons_broken"]), Parachutes.SEVERANCE_PER_BARON], "value": tr("SUM_SEV_VALUE") % int(r["barons_severance"])})
 	# The Rescue Project's Severance (#32): the win bonus, or the per-phase consolation of a lost run.
@@ -3848,13 +3829,6 @@ func _takeover_model() -> Dictionary:
 	return TakeoverModal.takeover_model(loop, controller)
 
 
-func _monopoly_model() -> Dictionary:
-	return _takeover_model()
-
-
-func _distress_model(station: String = "") -> Dictionary:
-	return TakeoverModal.distress_model(loop, controller, station)
-
 
 ## The rescue rows of the run summary: a win's round, clock left and counter (the phases, units
 ## hauled and CR paid are on the rescued modal: the summary is already the tallest screen), or on a lost run
@@ -3872,8 +3846,8 @@ func _demo_complete_model() -> Dictionary:
 	var rows: Array = [
 		{"kind": "text", "text": tr("DEMO_COMPLETE_BODY")},
 		{"kind": "kv", "key": tr("SUM_ROUNDS"), "value": str(int(r.get("rounds_survived", 90)))},
-		{"kind": "kv", "key": tr("SUM_NET_WORTH"), "value": tr("HUD_CR_VALUE") % _fmt(int(r.get("net_worth", 0)))},
-		{"kind": "kv", "key": tr("SUM_PEAK"), "value": tr("HUD_CR_VALUE") % _fmt(int(r.get("peak_net_worth", 0)))},
+		{"kind": "kv", "key": tr("SUM_NET_WORTH"), "value": tr("HUD_CR_VALUE") % Loc.group_digits(int(r.get("net_worth", 0)))},
+		{"kind": "kv", "key": tr("SUM_PEAK"), "value": tr("HUD_CR_VALUE") % Loc.group_digits(int(r.get("peak_net_worth", 0)))},
 		{"kind": "muted", "text": tr("DEMO_WISHLIST_PROMPT")}
 	]
 	return {"eyebrow": tr("DEMO_SUM_EYEBROW"), "title": tr("DEMO_SUM_TITLE"), "band": "teal", "wide": true,
@@ -4806,19 +4780,15 @@ func _map_label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array, 
 		return false
 	var r_node: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 1.0
 	for st in discs:
-		if _circle_hits(Vector2(discs[st]), r_node if st != own else SolTacticalMap.STATION_NODE_RADIUS_PX, box):
+		if SolTacticalMap.circle_hits_rect(Vector2(discs[st]), r_node if st != own else SolTacticalMap.STATION_NODE_RADIUS_PX, box):
 			return false
-	if _circle_hits(_map_center(), SolTacticalMap.SOL_NODE_RADIUS_PX + 1.0, box):
+	if SolTacticalMap.circle_hits_rect(_map_center(), SolTacticalMap.SOL_NODE_RADIUS_PX + 1.0, box):
 		return false
 	for other in placed:
 		if box.intersects(other):
 			return false
 	return true
 
-
-static func _circle_hits(center: Vector2, radius: float, rect: Rect2) -> bool:
-	var nearest := Vector2(clampf(center.x, rect.position.x, rect.end.x), clampf(center.y, rect.position.y, rect.end.y))
-	return nearest.distance_squared_to(center) < radius * radius
 
 
 ## Everything the map prints on one frame, placed and ready to draw (and to test): the
@@ -5106,7 +5076,7 @@ func _free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictiona
 			Vector2(far, -far), Vector2(-far - w, -far), Vector2(far, far + height), Vector2(-far - w, far + height)])
 	for off in spots:
 		var box := Rect2(hull + off + Vector2(0.0, -ascent), Vector2(w, height)).grow(4.0)  # 4 px air: tags never touch the SOL tag
-		if _map_label_fits(box, "", discs, placed, bounds) and not _circle_hits(hull, 8.0, box):
+		if _map_label_fits(box, "", discs, placed, bounds) and not SolTacticalMap.circle_hits_rect(hull, 8.0, box):
 			placed.append(box)
 			return hull + off
 	return null
@@ -5229,11 +5199,3 @@ static func _cause_text(reason: String) -> String:
 			return Loc.t("SUM_CAUSE_SOVEREIGN_BUYOUT")
 	return Loc.t("SUM_CAUSE_COLLAPSE")
 
-
-static func _fmt(n: int) -> String:
-	var s: String = str(absi(n))
-	var out: String = ""
-	while s.length() > 3:
-		out = "," + s.substr(s.length() - 3) + out
-		s = s.substr(0, s.length() - 3)
-	return ("-" if n < 0 else "") + s + out

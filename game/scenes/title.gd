@@ -201,12 +201,8 @@ func _input(event: InputEvent) -> void:
 
 func _stick(event: InputEventJoypadMotion) -> void:
 	for a in ["ui_up", "ui_down"]:
-		if event.is_action_pressed(a) and absf(event.axis_value) >= SettingsMenu.STICK_PRESS:
-			if not _held.get(a, false):
-				_held[a] = true
-				_move_focus(-1 if a == "ui_up" else 1)
-		elif event.is_action(a) and absf(event.axis_value) < SettingsMenu.STICK_RELEASE:
-			_held[a] = false
+		if InputRemap.step_stick_action(event, a, _held, true) == "pressed":
+			_move_focus(-1 if a == "ui_up" else 1)
 
 
 func _build_stage() -> void:

@@ -716,14 +716,6 @@ func _post_baron_headline(e: Dictionary) -> void:
 	GalnetFeed.post_baron_headline(hud, controller, e)
 
 
-func _post_rival_headline(e: Dictionary) -> void:
-	GalnetFeed.post_rival_headline(hud, controller, e)
-
-
-func _post_corridor_headline(e: Dictionary) -> void:
-	GalnetFeed.post_corridor_headline(hud, e)
-
-
 ## An order queued into Sol Central's call auction (nothing has traded yet).
 func _on_auction_queued(p: Dictionary) -> void:
 	GalnetFeed.post_auction_queued(hud, p)
@@ -787,10 +779,6 @@ func rescue_first_site() -> String:
 
 func rescue_need_rows() -> Array:
 	return DeskNotesView.rescue_need_rows(controller)
-
-
-func _rescue_units_text(units: Dictionary) -> String:
-	return DeskNotesView.rescue_units_text(units)
 
 
 func rescue_lines(station: String) -> Array:
@@ -1599,18 +1587,13 @@ func handle_input(event: InputEvent) -> bool:
 		if not event.is_action(action):
 			continue
 		if event is InputEventJoypadMotion:
-			var motion := event as InputEventJoypadMotion
-			# is_action() ignores the stick direction, so check each action's
-			# own pressed state and track held axes per action with hysteresis.
-			if event.is_action_pressed(action) and absf(motion.axis_value) >= SettingsMenu.STICK_PRESS:
-				if not _held.get(action, false):
-					_held[action] = true
-					var ok_motion: bool = dispatch_action(action)
-					if ok_motion and (action == ACT_LEFT or action == ACT_RIGHT) and tab == Tab.MARKET and overlay_state == OVERLAY_NONE and not sleep_trap_active() and hud != null and hud.gamepad_focus != null:
-						hud.gamepad_focus.begin_qty_hold(-1 if action == ACT_LEFT else 1)
-					handled = ok_motion or handled
-			elif event.get_action_strength(action) < SettingsMenu.STICK_RELEASE:
-				_held[action] = false
+			var step: String = InputRemap.step_stick_action(event as InputEventJoypadMotion, action, _held)
+			if step == "pressed":
+				var ok_motion: bool = dispatch_action(action)
+				if ok_motion and (action == ACT_LEFT or action == ACT_RIGHT) and tab == Tab.MARKET and overlay_state == OVERLAY_NONE and not sleep_trap_active() and hud != null and hud.gamepad_focus != null:
+					hud.gamepad_focus.begin_qty_hold(-1 if action == ACT_LEFT else 1)
+				handled = ok_motion or handled
+			elif step == "released":
 				if (action == ACT_LEFT or action == ACT_RIGHT) and hud != null and hud.gamepad_focus != null:
 					hud.gamepad_focus.end_qty_hold(-1 if action == ACT_LEFT else 1)
 		elif not event.is_echo() and event.is_action_pressed(action):

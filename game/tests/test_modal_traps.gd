@@ -499,17 +499,16 @@ func test_takeover_modal_controller_builders_and_delegation() -> String:
 	var bs: BaronState = rc.world.state(id)
 	bs.strain = 1
 	var d_direct: Dictionary = TakeoverModal.distress_model(loop, rc, "mars")
-	var d_delegated: Dictionary = scene._distress_model("mars")
-	if d_direct != d_delegated or str(d_direct.get("state", "")) != "distress":
+	if str(d_direct.get("state", "")) != "distress":
 		scene.free()
-		return "distress_model mismatch: %s vs %s" % [str(d_direct), str(d_delegated)]
+		return "distress_model unexpected state: %s" % str(d_direct)
 
 	if not _raise(scene, "monopoly"):
 		scene.free()
 		return "could not raise monopoly"
 	var t_direct: Dictionary = TakeoverModal.takeover_model(loop, rc)
 	var t_delegated: Dictionary = scene._takeover_model()
-	if t_direct != t_delegated or scene._monopoly_model() != t_direct:
+	if t_direct != t_delegated:
 		scene.free()
 		return "takeover_model mismatch: %s vs %s" % [str(t_direct), str(t_delegated)]
 

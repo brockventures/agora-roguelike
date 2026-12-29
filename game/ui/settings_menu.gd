@@ -17,8 +17,8 @@ signal closed
 
 enum Row { SCALE, PALETTE, LANGUAGE, CRT, ALERT_VOLUME, ALERT_MUTE, REDUCED_MOTION, TUTORIAL, ACTION, RESET, CLOSE }
 
-const STICK_PRESS: float = 0.55
-const STICK_RELEASE: float = 0.25
+const STICK_PRESS: float = InputRemap.STICK_PRESS
+const STICK_RELEASE: float = InputRemap.STICK_RELEASE
 
 var settings: AccessibilitySettings = null
 var audio: TactileAudio = null
@@ -275,16 +275,12 @@ static func _is_cancel(event: InputEvent) -> bool:
 ## A held stick steps once per push with hysteresis.
 func _stick(event: InputEventJoypadMotion) -> void:
 	for a in ["ui_up", "ui_down", "ui_left", "ui_right"]:
-		if event.is_action_pressed(a) and absf(event.axis_value) >= STICK_PRESS:
-			if not _held.get(a, false):
-				_held[a] = true
-				match a:
-					"ui_up": move(-1)
-					"ui_down": move(1)
-					"ui_left": _change(-1)
-					"ui_right": _change(1)
-		elif event.is_action(a) and event.get_action_strength(a) < STICK_RELEASE:
-			_held[a] = false
+		if InputRemap.step_stick_action(event, a, _held) == "pressed":
+			match a:
+				"ui_up": move(-1)
+				"ui_down": move(1)
+				"ui_left": _change(-1)
+				"ui_right": _change(1)
 
 
 func _change(dir: int) -> void:

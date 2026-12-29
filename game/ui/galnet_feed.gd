@@ -5,56 +5,15 @@ extends RefCounted
 ## state, saves or hashes.
 
 
-## Formats a localized string with String (grouped-digit) args safely even when
-## the CSV template still specifies `%d` for those CR/credit/penalty slots.
-static func _resolve_args(args: Array) -> Array:
-	var out: Array = []
-	for a in args:
-		if a is Dictionary and a.has("loc"):
-			var s: String
-			match a["loc"]:
-				"station":
-					s = Loc.station(str(a["id"]))
-				"commodity":
-					s = Loc.commodity(str(a["id"]))
-				"maker":
-					s = Loc.maker(str(a["id"]), str(a["id"]).replace("_", " ").to_upper())
-				_:
-					s = Loc.t(str(a["id"]))
-			out.append(s.to_upper() if bool(a.get("upper", false)) else s)
-		else:
-			out.append(a)
-	return out
-
-
-## Checks whether every String arg slot in `tpl` already uses `%s` (vs `%d`).
-## Returns [all_string_compatible: bool, patched_template: String].
-static func _match_grouped_template(tpl: String, args: Array) -> Array:
-	var compat: bool = true
-	var patched: String = tpl
-	var pos: int = 0
-	for a in args:
-		var idx: int = patched.find("%", pos)
-		while idx >= 0 and idx + 1 < patched.length() and patched[idx + 1] == "%":
-			idx = patched.find("%", idx + 2)
-		if idx < 0 or idx + 1 >= patched.length():
-			break
-		if patched[idx + 1] == "d" and a is String:
-			compat = false
-			patched = patched.substr(0, idx) + "%s" + patched.substr(idx + 2)
-		pos = idx + 2
-	return [compat, patched]
-
-
 static func _post_grouped(hud: OrbitalHUD, key: String, args: Array, category: String = "MARKET", severity: String = "INFO", raw_key_args: Array = []) -> void:
 	if hud == null:
 		return
 	var tpl: String = Loc.t(key)
-	var m: Array = _match_grouped_template(tpl, args)
+	var m: Array = Loc.patch_grouped_template(tpl, args)
 	if bool(m[0]):
 		hud.post_headline_tr(key, args, category, severity)
 		return
-	var text: String = str(m[1]) % _resolve_args(args)
+	var text: String = str(m[1]) % Loc.resolve_args(args)
 	if not raw_key_args.is_empty():
 		hud.post_headline(text, category, severity, key, raw_key_args)
 	else:

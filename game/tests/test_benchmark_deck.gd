@@ -7,10 +7,6 @@ extends RefCounted
 
 const BENCHMARK_SCRIPT_PATH := "res://tools/benchmark_deck.gd"
 const FRAME_BUDGET_MS: float = 16.6667
-const FRAME_DROP_THRESHOLD_MS: float = 18.0
-
-const DECK_MAX_POWER_BUDGET_W: float = 9.0
-const DECK_MIN_BATTERY_HOURS: float = 4.5
 
 
 func test_benchmark_deck_tool_exists_and_loads() -> String:

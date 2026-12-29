@@ -14,13 +14,6 @@ func _loop(p_seed: int = 7) -> Dictionary:
 	return {"rc": rc, "hud": hud, "loop": lp}
 
 
-func _press(action: String) -> InputEventAction:
-	var e := InputEventAction.new()
-	e.action = action
-	e.pressed = true
-	return e
-
-
 func test_market_seeded_for_mars_and_earth() -> String:
 	var ctx := _loop()
 	var lp: M0Loop = ctx["loop"]

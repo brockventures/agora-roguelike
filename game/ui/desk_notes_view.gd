@@ -5,21 +5,8 @@ extends RefCounted
 ## state, saves or hashes.
 
 
-## Formats a localized string while safely upgrading `%d` to `%s` for any
-## grouped-digit String argument (compatible with both `%d` and `%s` CSV rows).
 static func _fmt_grouped(key: String, args: Array) -> String:
-	var tpl: String = Loc.t(key)
-	var pos: int = 0
-	for a in args:
-		var idx: int = tpl.find("%", pos)
-		while idx >= 0 and idx + 1 < tpl.length() and tpl[idx + 1] == "%":
-			idx = tpl.find("%", idx + 2)
-		if idx < 0 or idx + 1 >= tpl.length():
-			break
-		if tpl[idx + 1] == "d" and a is String:
-			tpl = tpl.substr(0, idx) + "%s" + tpl.substr(idx + 2)
-		pos = idx + 2
-	return tpl % args
+	return Loc.format_grouped(key, args)
 
 
 ## Sidebar rows for the auction on the selected book: when it closes, the
@@ -35,16 +22,16 @@ static func auction_lines(controller: RunController, market: StationMarket, stat
 		return out
 	out.append(Loc.t("SIDE_AUCTION") % [Loc.commodity(commodity), int(ind["close_round"])])
 	if bool(ind["hidden"]):
-		out.append(_fmt_grouped("SIDE_AUCTION_HIDDEN", [Loc.group_digits(int(ind["ref"]))]))
+		out.append(Loc.format_grouped("SIDE_AUCTION_HIDDEN", [Loc.group_digits(int(ind["ref"]))]))
 	elif int(ind["price"]) < 0:
-		out.append(_fmt_grouped("SIDE_AUCTION_NONE", [Loc.group_digits(int(ind["ref"]))]))
+		out.append(Loc.format_grouped("SIDE_AUCTION_NONE", [Loc.group_digits(int(ind["ref"]))]))
 	else:
 		var ref: int = int(ind["ref"])
-		out.append(_fmt_grouped("SIDE_AUCTION_IND", [Loc.group_digits(int(ind["price"])), Loc.group_digits(ref), (int(ind["price"]) - ref) * 100 / maxi(1, ref)]))
+		out.append(Loc.format_grouped("SIDE_AUCTION_IND", [Loc.group_digits(int(ind["price"])), Loc.group_digits(ref), (int(ind["price"]) - ref) * 100 / maxi(1, ref)]))
 	for o in ind["orders"]:
 		# A queued order the printed price walks past is flagged before the close.
 		var misses: bool = int(ind["price"]) >= 0 and int((ind["fills"] as Dictionary).get(int(o["seq"]), 0)) <= 0
-		out.append(_fmt_grouped("SIDE_AUCTION_ORDER_MISS" if misses else "SIDE_AUCTION_ORDER", [Loc.t("ORDER_" + str(o["side"])), int(o["qty"]), Loc.group_digits(int(o["limit"]))]))
+		out.append(Loc.format_grouped("SIDE_AUCTION_ORDER_MISS" if misses else "SIDE_AUCTION_ORDER", [Loc.t("ORDER_" + str(o["side"])), int(o["qty"]), Loc.group_digits(int(o["limit"]))]))
 	if not (ind["orders"] as Array).is_empty():
 		out.append(Loc.t("SIDE_AUCTION_HINT"))
 	return out
@@ -99,18 +86,18 @@ static func rescue_lines(controller: RunController, station: String) -> Array:
 	out.append({"kind": "chip", "text": Loc.t("TAG_RESCUE_PHASE") % [rp.phase + 1, rp.phase_count(), Loc.rescue_phase_name(ph).to_upper(), Loc.station(site).to_upper()], "tone": "rescue"})
 	for r in rescue_need_rows(controller):
 		out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_NEED") % [Loc.commodity(str(r["commodity"])), int(r["have"]), int(r["need"])], "tone": "rescue"})
-	out.append({"kind": "line", "text": _fmt_grouped("SIDE_RESCUE_FEE", [Loc.group_digits(rp.fee_left())]), "tone": "rescue"})
+	out.append({"kind": "line", "text": Loc.format_grouped("SIDE_RESCUE_FEE", [Loc.group_digits(rp.fee_left())]), "tone": "rescue"})
 	if rp.keep_bps < RescueProject.FULL_SPEED_BPS:
 		out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_CLOCK") % (rp.keep_bps / 100), "tone": "rescue"})
 	var docked: bool = not controller.is_in_transit() and controller.docked_at == station.to_lower() and station.to_lower() == site
 	if docked:
 		var pv: Dictionary = rp.preview(controller, site)
 		if bool(pv["ok"]):
-			out.append({"kind": "line", "text": _fmt_grouped("SIDE_RESCUE_DELIVER", [rescue_units_text(pv["units"]), Loc.group_digits(int(pv["fee"]))]), "tone": "rescue"})
+			out.append({"kind": "line", "text": Loc.format_grouped("SIDE_RESCUE_DELIVER", [rescue_units_text(pv["units"]), Loc.group_digits(int(pv["fee"]))]), "tone": "rescue"})
 		elif str(pv["reason"]) == RescueProject.R_NO_CARGO:
 			out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_BRING"), "tone": "rescue"})
 		else:
-			out.append({"kind": "line", "text": _fmt_grouped("SIDE_RESCUE_BLOCKED", [Loc.t(RescueProject.reason_key(str(pv["reason"]))).to_upper(), Loc.group_digits(int(pv["fee"]))]), "tone": "bad"})
+			out.append({"kind": "line", "text": Loc.format_grouped("SIDE_RESCUE_BLOCKED", [Loc.t(RescueProject.reason_key(str(pv["reason"]))).to_upper(), Loc.group_digits(int(pv["fee"]))]), "tone": "bad"})
 	return out
 
 
@@ -176,11 +163,11 @@ static func takeover_lines(controller: RunController, station: String) -> Array:
 	if st == "held":
 		if s.holder == Takeover.PLAYER:
 			out.append(Loc.t("TAG_HELD"))
-			out.append(_fmt_grouped("SIDE_HELD_RENT", [Loc.group_digits(w.rent_of(id))]))
+			out.append(Loc.format_grouped("SIDE_HELD_RENT", [Loc.group_digits(w.rent_of(id))]))
 		else:
 			out.append(Loc.t("SIDE_HELD_BY") % (str(w.rival_def(s.holder).get("name", s.holder)).to_upper() if w.rival(s.holder) != null else s.holder.to_upper()))
 			if w.rival(s.holder) != null:
-				out.append(_fmt_grouped("SIDE_RECAPTURE", [Loc.group_digits(w.share_value(id, s.holder, controller))]))
+				out.append(Loc.format_grouped("SIDE_RECAPTURE", [Loc.group_digits(w.share_value(id, s.holder, controller))]))
 		return out
 	var o: Dictionary = w.distress_at(station)
 	if o.is_empty():
@@ -189,7 +176,7 @@ static func takeover_lines(controller: RunController, station: String) -> Array:
 	elif bool(o.get("forced", false)):
 		out.append(Loc.t("SIDE_FORCED") % int(o["qty"]))
 	else:
-		out.append(_fmt_grouped("SIDE_DISTRESS", [int(o["qty"]), Loc.group_digits(int(o["px"]))]))
+		out.append(Loc.format_grouped("SIDE_DISTRESS", [int(o["qty"]), Loc.group_digits(int(o["px"]))]))
 	if s.strain > 0:
 		out.append(Loc.t("SIDE_INSOLVENT") % [s.strain, int(t["bankrupt_rounds"])])
 	out.append(Loc.t("SIDE_SHARES_HELD") % [Takeover.shares_of(w, id, Takeover.PLAYER), Takeover.threshold_for(w, Takeover.PLAYER, controller)])
@@ -198,11 +185,11 @@ static func takeover_lines(controller: RunController, station: String) -> Array:
 	# the card is short, and the fleets' cash health rows below must not be pushed off it.
 	var mine: int = Takeover.shares_of(w, id, Takeover.PLAYER)
 	if info["your_bid"].is_empty():
-		out.append(_fmt_grouped("SIDE_YOUR_VALUE", [Loc.group_digits(int(info["your_value"]))]))
+		out.append(Loc.format_grouped("SIDE_YOUR_VALUE", [Loc.group_digits(int(info["your_value"]))]))
 	else:
-		out.append(_fmt_grouped("SIDE_YOUR_VALUE_BID", [Loc.group_digits(int(info["your_value"])), int(info["your_bid"]["qty"]), Loc.group_digits(int(info["your_bid"]["px"]))]))
+		out.append(Loc.format_grouped("SIDE_YOUR_VALUE_BID", [Loc.group_digits(int(info["your_value"])), int(info["your_bid"]["qty"]), Loc.group_digits(int(info["your_bid"]["px"]))]))
 	if not info["last_clear"].is_empty():
-		out.append(_fmt_grouped("SIDE_LAST_CLEAR", [Loc.group_digits(int(info["last_clear"]["px"])), int(info["last_clear"]["qty"])]))
+		out.append(Loc.format_grouped("SIDE_LAST_CLEAR", [Loc.group_digits(int(info["last_clear"]["px"])), int(info["last_clear"]["qty"])]))
 	for row in info["stakes"]:
 		if str(row["bidder"]) != Takeover.PLAYER and int(row["shares"]) > 0:
 			out.append(Loc.t("SIDE_STAKE") % [Loc.maker_tag(str(row["bidder"]), str(row["bidder"]).to_upper()), int(row["shares"]), int(row["stake_bps"]) / 100])
@@ -235,7 +222,7 @@ static func fleet_health_lines(controller: RunController, station: String = "") 
 			continue
 		var nm: String = str(w.rival_def(fid).get("name", fid)).to_upper()
 		if int(h["strain"]) > 0:
-			out.append(_fmt_grouped("SIDE_FLEET_STRAIN", [nm, Loc.group_digits(int(h["cr"])), Loc.group_digits(int(h["debt"])), int(h["rounds_left"])]))
+			out.append(Loc.format_grouped("SIDE_FLEET_STRAIN", [nm, Loc.group_digits(int(h["cr"])), Loc.group_digits(int(h["debt"])), int(h["rounds_left"])]))
 		else:
 			# Solvent fleets share one row (the card is short): first word of the name, CR / debt.
 			healthy.append("%s %s/%s" % [nm.split(" ")[0], Loc.group_digits(int(h["cr"])), Loc.group_digits(int(h["debt"]))])
@@ -265,7 +252,7 @@ static func lever_notes(controller: RunController, station: String) -> Array:
 	for c in corner_keys:
 		var cc: Dictionary = Levers.cover_cost(w, id, str(c))
 		out.append({"kind": "chip", "text": Loc.t("TAG_CORNER_NOTE") % Loc.commodity(str(c)), "tone": "bad"})
-		out.append({"kind": "line", "text": _fmt_grouped("SIDE_CORNER_COST", [int(cc["from_stock"]), Loc.group_digits(int(cc["cost"]))]), "tone": "bad"})
+		out.append({"kind": "line", "text": Loc.format_grouped("SIDE_CORNER_COST", [int(cc["from_stock"]), Loc.group_digits(int(cc["cost"]))]), "tone": "bad"})
 	if docked and corner_keys.is_empty():
 		var best: String = ""
 		for c in Levers.float_commodities(w, id):
@@ -287,17 +274,17 @@ static func lever_notes(controller: RunController, station: String) -> Array:
 	var cl: Dictionary = Levers.credit(w, id)
 	if not cl.is_empty():
 		out.append({"kind": "chip", "text": Loc.t("TAG_CREDIT"), "tone": "credit"})
-		out.append({"kind": "line", "text": _fmt_grouped("SIDE_CREDIT_OPEN", [Loc.group_digits(int(cl["due"])), int(cl["due_round"])]), "tone": "credit"})
+		out.append({"kind": "line", "text": Loc.format_grouped("SIDE_CREDIT_OPEN", [Loc.group_digits(int(cl["due"])), int(cl["due_round"])]), "tone": "credit"})
 	elif docked and Levers.is_pressed(w, id):
 		var rate_bps: int = Levers.credit_rate_bps(w, controller)
 		out.append({"kind": "chip", "text": Loc.t("TAG_CREDIT_OFFER"), "tone": "credit"})
-		out.append({"kind": "line", "text": _fmt_grouped("SIDE_CREDIT_OFFER", [Loc.group_digits(int(cfg["credit"]["line_cr"])), rate_bps / 100, int(cfg["credit"]["term_rounds"])]), "tone": "credit"})
+		out.append({"kind": "line", "text": Loc.format_grouped("SIDE_CREDIT_OFFER", [Loc.group_digits(int(cfg["credit"]["line_cr"])), rate_bps / 100, int(cfg["credit"]["term_rounds"])]), "tone": "credit"})
 		out.append({"kind": "line", "text": Loc.t("SIDE_CREDIT_HINT"), "tone": "credit"})
 	# tender (Hostile Buyout Line)
 	var to: Dictionary = Takeover.tender_offer(w, id, controller)
 	if not to.is_empty() and w.distress_at(station).is_empty():
 		out.append({"kind": "chip", "text": Loc.t("TAG_TENDER"), "tone": "tender"})
-		out.append({"kind": "line", "text": _fmt_grouped("SIDE_TENDER", [int(to["qty"]), Loc.group_digits(int(to["px"]))]), "tone": "tender"})
+		out.append({"kind": "line", "text": Loc.format_grouped("SIDE_TENDER", [int(to["qty"]), Loc.group_digits(int(to["px"]))]), "tone": "tender"})
 		out.append({"kind": "line", "text": Loc.t("SIDE_SHARES_HELD") % [Takeover.shares_of(w, id, Takeover.PLAYER), Takeover.threshold_for(w, Takeover.PLAYER, controller)], "tone": "tender"})
 		if docked:
 			out.append({"kind": "line", "text": Loc.t("SIDE_SHARES_HINT"), "tone": "tender"})
@@ -305,7 +292,7 @@ static func lever_notes(controller: RunController, station: String) -> Array:
 	var rq: Dictionary = Heat.queued(w, id)
 	if not rq.is_empty():
 		out.append({"kind": "chip", "text": Loc.t("TAG_RETALIATION"), "tone": "bad"})
-		out.append({"kind": "line", "text": _fmt_grouped("SIDE_RETALIATION", [Loc.group_digits(int(rq["due"]))]), "tone": "bad"})
+		out.append({"kind": "line", "text": Loc.format_grouped("SIDE_RETALIATION", [Loc.group_digits(int(rq["due"]))]), "tone": "bad"})
 	elif s.heat > 0:
 		out.append({"kind": "chip", "text": Loc.t("TAG_HEAT"), "tone": "bad"})
 		out.append({"kind": "line", "text": Loc.t("SIDE_HEAT") % [s.heat, int(Heat.settings(w)["retaliation_at"])], "tone": "bad"})
@@ -342,4 +329,4 @@ static func toll_line(controller: RunController, station: String) -> String:
 		return ""
 	if controller.world.is_insider(StationMarket.PLAYER_ID, id):
 		return Loc.t("TAG_TOLL_EXEMPT")
-	return _fmt_grouped("TAG_TOLL", [Loc.group_digits(fee)])
+	return Loc.format_grouped("TAG_TOLL", [Loc.group_digits(fee)])

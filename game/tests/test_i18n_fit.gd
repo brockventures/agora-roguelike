@@ -8,7 +8,6 @@ extends RefCounted
 ## line wider than the strip scrolls as a marquee (OrbitalHUD.marquee_offset), so
 ## it is checked for being scrollable, not for fitting.
 
-const SKIP_NOTE := "ticker"
 ## Least clear px between the ladder title's right edge and its hint (it used to be 6).
 const MIN_TITLE_HINT_GAP := 16.0
 

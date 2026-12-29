@@ -289,9 +289,9 @@ func _label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array) -> b
 		var r: float = STATION_NODE_RADIUS_PX + LABEL_PAD_PX
 		if st == own:
 			r = STATION_NODE_RADIUS_PX
-		if _circle_hits_rect(discs[st], r, box):
+		if circle_hits_rect(discs[st], r, box):
 			return false
-	if _circle_hits_rect(MAP_CENTER, SOL_NODE_RADIUS_PX + LABEL_PAD_PX, box):
+	if circle_hits_rect(MAP_CENTER, SOL_NODE_RADIUS_PX + LABEL_PAD_PX, box):
 		return false
 	for other in placed:
 		if box.intersects(other):
@@ -318,7 +318,7 @@ static func overlay_exclusion_rect(panel_rect: Rect2, map_origin: Vector2 = Vect
 	return Rect2(panel_rect.position - map_origin, panel_rect.size)
 
 
-static func _circle_hits_rect(center: Vector2, radius: float, rect: Rect2) -> bool:
+static func circle_hits_rect(center: Vector2, radius: float, rect: Rect2) -> bool:
 	var nearest := Vector2(clampf(center.x, rect.position.x, rect.end.x), clampf(center.y, rect.position.y, rect.end.y))
 	return nearest.distance_squared_to(center) < radius * radius
 

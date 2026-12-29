@@ -40,10 +40,10 @@ func _problems(scene: Node, layout: Dictionary, tag: String) -> Array:
 		var box: Rect2 = boxes[a]
 		if not bounds.encloses(box):
 			out.append("%s: label %s leaves the map: %s" % [tag, a, str(box)])
-		if scene._circle_hits(sun, SolTacticalMap.SOL_NODE_RADIUS_PX, box):
+		if SolTacticalMap.circle_hits_rect(sun, SolTacticalMap.SOL_NODE_RADIUS_PX, box):
 			out.append("%s: label %s covers the Sun" % [tag, a])
 		for st in layout["discs"]:
-			if scene._circle_hits(Vector2(layout["discs"][st]), SolTacticalMap.STATION_NODE_RADIUS_PX, box):
+			if SolTacticalMap.circle_hits_rect(Vector2(layout["discs"][st]), SolTacticalMap.STATION_NODE_RADIUS_PX, box):
 				out.append("%s: label %s covers the %s disc" % [tag, a, st])
 		for b in keys:
 			if str(a) < str(b) and (boxes[a] as Rect2).intersects(boxes[b]):
