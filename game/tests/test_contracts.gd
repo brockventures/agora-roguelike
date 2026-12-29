@@ -869,3 +869,73 @@ func test_run_contracts_module_delegation_parity() -> String:
 	if rc.cr != 0 or rc.doomsday.principal_debt != 400 or expired.size() != 1:
 		return "expiry cash/debt/signal mismatch: cr=%d debt=%d exp=%s" % [rc.cr, rc.doomsday.principal_debt, str(expired)]
 	return "ok"
+
+
+func test_generate_flash_offer_profitable_corridors_and_reachable_deadlines() -> String:
+	var checked: int = 0
+	for w in Transit.ALIGNMENT_WINDOWS:
+		var corr_id: String = str(w.get("corridor_id", ""))
+		var offsets: Array = w.get("window_offsets", [])
+		var win_len: int = offsets.size()
+		var open_rnd: int = int(offsets[0]) if not offsets.is_empty() else 4
+		for sd in range(1, 31):
+			var desk_a := Contracts.new()
+			var desk_b := Contracts.new()
+			var off: Dictionary = desk_a.generate_flash_offer(w, sd, open_rnd)
+			var off_b: Dictionary = desk_b.generate_flash_offer(w, sd, open_rnd)
+			if off.is_empty():
+				return "corridor %s seed %d returned empty flash offer" % [corr_id, sd]
+			if RunSave.canonical(off) != RunSave.canonical(off_b):
+				return "corridor %s seed %d flash offer not deterministic" % [corr_id, sd]
+			var orig: String = str(off["origin"])
+			var dest: String = str(off["destination"])
+			var comm: String = str(off["commodity"])
+			var qty: int = int(off["qty"])
+			var reward: int = int(off["reward_cr"])
+			var orig_px: float = float(Transit.BASE_PRICES[orig][comm])
+			var dest_px: float = float(Transit.BASE_PRICES[dest][comm])
+			var unit_px: int = maxi(1, Transit.py_round(dest_px * float(Contracts.FLASH_PREMIUM_BPS) / float(Contracts.BPS)))
+			if reward != qty * unit_px:
+				return "corridor %s seed %d reward mismatch: %s" % [corr_id, sd, str(off)]
+			if float(unit_px) <= orig_px:
+				return "corridor %s seed %d emitted non-positive spread %s->%s %s: unit=%d orig=%.1f" % [corr_id, sd, orig, dest, comm, unit_px, orig_px]
+			var rt = Transit.get_route(orig, dest, 0)
+			if rt == null:
+				return "corridor %s seed %d invalid route %s->%s" % [corr_id, sd, orig, dest]
+			var base_rounds: int = int(rt["rounds"])
+			var fuel_cost: int = int(ceil(float(Transit.BASE_PRICES[orig]["FUEL"]) * float(rt["fuel"])))
+			var toll_cr: int = Transit.calculate_toll(orig, dest)
+			var min_gross_spread: float = (float(unit_px) - orig_px) * float(Contracts.FLASH_QTY_LO)
+			if min_gross_spread <= float(fuel_cost + toll_cr):
+				return "corridor %s seed %d flash spread %.1f did not clear fuel+toll %d (%s->%s %s)" % [corr_id, sd, min_gross_spread, fuel_cost + toll_cr, orig, dest, comm]
+			var expected_lead: int = maxi(4, win_len + 3) if base_rounds >= 3 else maxi(3, win_len + 2)
+			var actual_lead: int = int(off["deadline_round"]) - int(off["posted_round"])
+			if actual_lead != expected_lead:
+				return "corridor %s seed %d lead_rounds expected %d got %d (base_rounds=%d win_len=%d)" % [corr_id, sd, expected_lead, actual_lead, base_rounds, win_len]
+			if int(off["deadline_round"]) < open_rnd + base_rounds + 2:
+				return "corridor %s seed %d deadline %d unreachable for off-origin %d-round route" % [corr_id, sd, int(off["deadline_round"]), base_rounds]
+			checked += 1
+	if checked != Transit.ALIGNMENT_WINDOWS.size() * 30:
+		return "expected %d flash offers checked, got %d" % [Transit.ALIGNMENT_WINDOWS.size() * 30, checked]
+
+	# Verify minimum deadline floors for short window_offsets on both corridor tiers.
+	var d_short := Contracts.new()
+	var short_deep: Dictionary = d_short.generate_flash_offer(
+		{"corridor_id": "deep_test", "routes": [["earth", "ceres"]], "window_offsets": [0]},
+		1, 6
+	)
+	if int(short_deep["deadline_round"]) - int(short_deep["posted_round"]) != 4:
+		return "expected 3-round corridor with 1-round window to get lead_rounds=4, got %s" % str(short_deep)
+	var short_inner: Dictionary = d_short.generate_flash_offer(
+		{"corridor_id": "inner_test", "routes": [["earth", "mars"]], "window_offsets": [0]},
+		1, 4
+	)
+	if int(short_inner["deadline_round"]) - int(short_inner["posted_round"]) != 3:
+		return "expected 2-round corridor with 1-round window to get lead_rounds=3, got %s" % str(short_inner)
+
+	# Empty or invalid-only routes must return {} without crashing.
+	if not d_short.generate_flash_offer({"corridor_id": "empty", "routes": []}, 1, 4).is_empty():
+		return "empty routes must return {}"
+	if not d_short.generate_flash_offer({"corridor_id": "bad", "routes": [["earth", "earth"], ["pluto", "earth"]]}, 1, 4).is_empty():
+		return "invalid-only routes must return {}"
+	return "ok"

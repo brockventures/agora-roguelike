@@ -374,21 +374,56 @@ func generate_flash_offer(corridor_window: Dictionary, run_seed: int, current_ro
 	var routes = corridor_window.get("routes", [])
 	if not (routes is Array) or (routes as Array).is_empty():
 		return {}
+	var profitable_candidates: Array[Dictionary] = []
+	var positive_candidates: Array[Dictionary] = []
+	for pair in (routes as Array):
+		if not (pair is Array) or (pair as Array).size() < 2:
+			continue
+		var orig: String = str(pair[0]).strip_edges().to_lower()
+		var dest: String = str(pair[1]).strip_edges().to_lower()
+		if orig == dest or not Transit.STATIONS.has(orig) or not Transit.STATIONS.has(dest):
+			continue
+		var rt = Transit.get_route(orig, dest, 0)
+		if rt == null:
+			continue
+		var base_rounds: int = int(rt.get("base_rounds", rt["rounds"]))
+		var base_fuel: int = int(rt.get("base_fuel", rt["fuel"]))
+		var fuel_px: float = float(Transit.BASE_PRICES.get(orig, {}).get("FUEL", 15.0))
+		var fuel_cost: int = int(ceil(fuel_px * float(base_fuel)))
+		var toll_cr: int = Transit.calculate_toll(orig, dest)
+		var est_route_cost: float = float(fuel_cost + toll_cr)
+		for comm in Transit.COMMODITIES:
+			var orig_base_px: float = float(Transit.BASE_PRICES.get(orig, {}).get(comm, 10.0))
+			var dest_base_px: float = float(Transit.BASE_PRICES.get(dest, {}).get(comm, 10.0))
+			var unit_px: int = maxi(1, Transit.py_round(dest_base_px * float(FLASH_PREMIUM_BPS) / float(BPS)))
+			if float(unit_px) <= orig_base_px:
+				continue
+			var cand: Dictionary = {
+				"orig": orig,
+				"dest": dest,
+				"comm": comm,
+				"unit_px": unit_px,
+				"base_rounds": base_rounds,
+			}
+			positive_candidates.append(cand)
+			if (float(unit_px) - orig_base_px) * float(FLASH_QTY_LO) > est_route_cost:
+				profitable_candidates.append(cand)
+	var candidates: Array[Dictionary] = profitable_candidates if not profitable_candidates.is_empty() else positive_candidates
+	if candidates.is_empty():
+		return {}
 	var corr_id: String = str(corridor_window.get("corridor_id", "corridor")).strip_edges().to_lower()
 	var rnd: int = clampi(current_round, 0, MAX_LOADED_ROUND)
 	var draw := NativeDrawSource.new(StableHash.hash32("flash-contract-%d-%d-%s" % [run_seed, rnd, corr_id]))
-	var pair = draw.choice(routes)
-	if not (pair is Array) or (pair as Array).size() < 2:
-		return {}
-	var orig: String = str(pair[0]).strip_edges().to_lower()
-	var dest: String = str(pair[1]).strip_edges().to_lower()
-	var comm: String = str(draw.choice(Transit.COMMODITIES))
+	var pick: Dictionary = draw.choice(candidates)
+	var orig: String = str(pick["orig"])
+	var dest: String = str(pick["dest"])
+	var comm: String = str(pick["comm"])
+	var unit_px: int = int(pick["unit_px"])
+	var base_rounds: int = int(pick["base_rounds"])
 	var qty: int = draw.randint(FLASH_QTY_LO, FLASH_QTY_HI)
 	var offsets = corridor_window.get("window_offsets", [])
 	var win_len: int = (offsets as Array).size() if offsets is Array else 2
-	var lead_rounds: int = maxi(2, win_len + FLASH_DEADLINE_BUFFER_ROUNDS)
-	var base_px: float = float(Transit.BASE_PRICES.get(dest, {}).get(comm, 10.0))
-	var unit_px: int = maxi(1, Transit.py_round(base_px * float(FLASH_PREMIUM_BPS) / float(BPS)))
+	var lead_rounds: int = maxi(4, win_len + 3) if base_rounds >= 3 else maxi(3, win_len + 2)
 	var reward: int = qty * unit_px
 	var pen: int = penalty_for_reward(reward, expired_count)
 	var cid: String = _alloc_id("kf_r%d_%s" % [rnd, corr_id])
