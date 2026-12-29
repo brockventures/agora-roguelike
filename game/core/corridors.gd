@@ -148,7 +148,12 @@ static func quote(rc: RunController, origin: String, dest: String, lane_id: Stri
 		piracy_bps = int(roundf(float(c["odds"]) * float(BPS)))
 	var hz: Hazards = _hazards(rc, round_num)
 	var f: float = float(hazard_factor_bps(origin, dest, lane_id, round_num)) / float(BPS)
-	var hq: Dictionary = hz.quote(f, f, 1.0, "", null, rc.hazard_odds_bps())
+	var d_odds_bps: int = rc.delay_odds_bps()
+	var l_odds_bps: int = rc.hazard_odds_bps()
+	var d_factor: float = f if d_odds_bps == l_odds_bps else f * (float(d_odds_bps) / float(BPS))
+	var l_factor: float = f if d_odds_bps == l_odds_bps else f * (float(l_odds_bps) / float(BPS))
+	var shared_odds_bps: int = l_odds_bps if d_odds_bps == l_odds_bps else BPS
+	var hq: Dictionary = hz.quote(d_factor, l_factor, rc.hazard_loss_size_factor(), "", null, shared_odds_bps)
 	var r = Transit.get_route(origin, dest, round_num)
 	var delay_bps: int = int(roundf(float(hq["p_delay"]) * float(BPS)))
 	var loss_bps: int = int(roundf(float(hq["p_loss"]) * float(BPS)))
@@ -282,8 +287,13 @@ static func hazard(w: Barons, rc: RunController, info: Dictionary, round_num: in
 	var lane_id: String = str(info.get("lane", ""))
 	var hz: Hazards = _hazards(rc, round_num)
 	var f: float = float(hazard_factor_bps(origin, dest, lane_id, round_num)) / float(BPS)
+	var d_odds_bps: int = rc.delay_odds_bps()
+	var l_odds_bps: int = rc.hazard_odds_bps()
+	var d_factor: float = f if d_odds_bps == l_odds_bps else f * (float(d_odds_bps) / float(BPS))
+	var l_factor: float = f if d_odds_bps == l_odds_bps else f * (float(l_odds_bps) / float(BPS))
+	var shared_odds_bps: int = l_odds_bps if d_odds_bps == l_odds_bps else BPS
 	var hold: Dictionary = hold_value(rc)
-	var res: Dictionary = hz.roll(rc.get_total_cargo(), f, f, 1.0, StationMarket.PLAYER_ID, null, rc.hazard_odds_bps())
+	var res: Dictionary = hz.roll(rc.get_total_cargo(), d_factor, l_factor, rc.hazard_loss_size_factor(), StationMarket.PLAYER_ID, null, shared_odds_bps)
 	var delay: int = int(res["delay"])
 	var lost: int = int(res["lost"])
 	if delay <= 0 and lost <= 0:

@@ -691,3 +691,59 @@ func test_a_run_with_auctions_actually_trades() -> String:
 	if held <= 0:
 		return "no auction ever filled a bid"
 	return "ok"
+
+
+func test_full_auction_sell_erases_zero_cargo_key() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var com: String = str(_auction(c, 5)["commodity"])
+	rc.cargo = {com: 5}
+	(c["world"] as Barons).state(SOL).inventory[com] = 0
+	var bid: int = int((c["market"] as StationMarket).ladder("earth", com, 1)["best_bid"])
+	var q: Dictionary = _queue(c, 5, "SELL", 5, maxi(1, bid - 12))
+	if not bool(q.get("ok", false)):
+		return "failed to queue full auction sell: %s" % str(q)
+	var ev: Array = _boundary(c, 6)
+	if not _kinds(ev).has("auction_clear"):
+		return "expected auction_clear event: %s" % str(_kinds(ev))
+	if rc.cargo.has(com):
+		return "full auction sell left zero-qty %s key in rc.cargo: %s" % [com, str(rc.cargo)]
+	var bags := Bags.new("t", null, 21)
+	var h_before: String = RunSave.state_hash(rc, c["market"], bags)
+	var restored: Dictionary = RunSave.restore(_json(RunSave.capture(rc, c["market"], bags)))
+	if not bool(restored.get("ok", false)) or RunSave.state_hash(restored["controller"], restored["market"], restored["bags"]) != h_before:
+		return "state_hash drifted across save/load after full auction sell"
+	return "ok"
+
+
+func test_auction_buy_clamps_under_antitrust_audit_fee_never_negative_cr() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var com: String = str(_auction(c, 5)["commodity"])
+	rc.crisis_deck = CrisisDeck.new(21)
+	rc.crisis_deck.inject(
+		{"id": "audit_fee_au", "kind": "audit", "tier": "early", "name": "Audit", "duration_rounds": [5, 5], "effects": {}},
+		5, "earth", SOL, CrisisDeck.ORIGIN_RANDOM, {"fee_bps": 1000}
+	)
+	var limit: int = _best_ask(c, com) + 12
+	var cr0: int = 8 * limit
+	rc.cr = cr0
+	var q: Dictionary = _queue(c, 5, "BUY", 8, limit)
+	if not bool(q.get("ok", false)):
+		return "failed to queue auction buy: %s" % str(q)
+	var ev: Array = _boundary(c, 6)
+	if rc.cr < 0:
+		return "antitrust audit fee drove rc.cr negative: %d" % rc.cr
+	var clears: Array = ev.filter(func(e): return str(e["kind"]) == "auction_clear")
+	if clears.is_empty():
+		return "expected partial auction_clear under audit fee, got %s" % str(ev)
+	var filled: int = int(clears[0]["qty"])
+	var price: int = int(clears[0]["price"])
+	if filled <= 0 or filled >= 8:
+		return "expected fee-clamped fill in (0, 8), got %d (price=%d limit=%d cr0=%d)" % [filled, price, limit, cr0]
+	var expected_cr: int = cr0 - (filled * price + rc.trade_fee(filled * price))
+	if rc.cr != expected_cr:
+		return "audit-fee auction settlement wrong: cr=%d expected=%d" % [rc.cr, expected_cr]
+	if rc.cr < 0:
+		return "expected non-negative CR after auction clear"
+	return "ok"

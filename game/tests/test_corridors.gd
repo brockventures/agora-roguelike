@@ -566,3 +566,57 @@ func test_raid_and_hazard_outcomes_post_ticker_lines() -> String:
 		if not joined.contains(want):
 			return "ticker lacks '%s': %s" % [want, joined]
 	return "ok"
+
+
+# --- Bulkheads T2+ loss size factor & separate delay odds ---
+
+func test_bulkheads_applies_loss_size_factor_and_separate_delay_odds_bps() -> String:
+	var base := _ctx(17, [], "mars", 20000, 0)
+	var t1 := _ctx(17, [], "mars", 20000, 0)
+	var t2 := _ctx(17, [], "mars", 20000, 0)
+	t1["rc"].upgrades = Upgrades.new()
+	t1["rc"].upgrades.record_purchase(Upgrades.ID_BULKHEADS, 0)
+	t2["rc"].upgrades = Upgrades.new()
+	t2["rc"].upgrades.record_purchase(Upgrades.ID_BULKHEADS, 0)
+	t2["rc"].upgrades.record_purchase(Upgrades.ID_BULKHEADS, 35)
+
+	if int(base["rc"].delay_odds_bps()) != 10000:
+		return "expected default delay_odds_bps 10000, got %d" % base["rc"].delay_odds_bps()
+	if int(t1["rc"].delay_odds_bps()) != 8500 or int(t1["rc"].hazard_odds_bps()) != 7500:
+		return "T1 odds mismatch: delay=%d loss=%d" % [t1["rc"].delay_odds_bps(), t1["rc"].hazard_odds_bps()]
+	if int(t2["rc"].delay_odds_bps()) != 6000 or int(t2["rc"].hazard_odds_bps()) != 4500:
+		return "T2 odds mismatch: delay=%d loss=%d" % [t2["rc"].delay_odds_bps(), t2["rc"].hazard_odds_bps()]
+
+	var q0: Dictionary = Corridors.quote(base["rc"], "mars", "ceres")
+	var q1: Dictionary = Corridors.quote(t1["rc"], "mars", "ceres")
+	var q2: Dictionary = Corridors.quote(t2["rc"], "mars", "ceres")
+	if int(q1["delay_bps"]) >= int(q0["delay_bps"]) or int(q2["delay_bps"]) >= int(q1["delay_bps"]):
+		return "delay_bps did not step down with Bulkheads tiers: %s / %s / %s" % [str(q0), str(q1), str(q2)]
+	var ratio_delay: float = float(q1["delay_bps"]) / float(q0["delay_bps"])
+	var ratio_loss: float = float(q1["loss_bps"]) / float(q0["loss_bps"])
+	if absf(ratio_delay - 0.85) > 0.02 or absf(ratio_loss - 0.75) > 0.02:
+		return "T1 quote did not separate delay_odds_bps (0.85) and hazard_odds_bps (0.75): delay=%s loss=%s" % [str(ratio_delay), str(ratio_loss)]
+
+	# Force 100% hull breach (0% delay) and verify T2 reduces lost cargo via hazard_loss_size_factor() = 0.7.
+	var problem: Variant = _with_data(_forced(0, 0, 10000), func():
+		var c0 := _ctx(17, [], "mars", 20000, 0)
+		var c2 := _ctx(17, [], "mars", 20000, 0)
+		c2["rc"].upgrades = Upgrades.new()
+		c2["rc"].upgrades.record_purchase(Upgrades.ID_BULKHEADS, 0)
+		c2["rc"].upgrades.record_purchase(Upgrades.ID_BULKHEADS, 35)
+		c0["rc"].cargo = {"ORE": 60}
+		c2["rc"].cargo = {"ORE": 60}
+		c0["rc"].depart("ceres")
+		c2["rc"].depart("ceres")
+		var ev0: Array = []
+		var ev2: Array = []
+		Corridors.hazard(c0["w"], c0["rc"], c0["rc"].transit_info(), 0, ev0)
+		Corridors.hazard(c2["w"], c2["rc"], c2["rc"].transit_info(), 0, ev2)
+		if ev0.is_empty() or ev2.is_empty():
+			return "forced breach did not fire: ev0=%s ev2=%s" % [str(ev0), str(ev2)]
+		var lost0: int = int(ev0[0]["lost"])
+		var lost2: int = int(ev2[0]["lost"])
+		if lost0 <= 0 or lost2 <= 0 or lost2 >= lost0:
+			return "Bulkheads T2 did not reduce hull-breach cargo loss: base=%d t2=%d" % [lost0, lost2]
+		return "")
+	return "ok" if str(problem) == "" else str(problem)

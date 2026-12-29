@@ -867,9 +867,13 @@ func expire_overdue(current_round: int) -> Dictionary:
 	for c in active:
 		if int(c["deadline_round"]) < rnd:
 			var pen: int = maxi(0, int(c["penalty_cr"]))
+			var escalated_pen: int = penalty_for_reward(int(c.get("reward_cr", 0)), expired_count)
+			if expired_count > 0 and escalated_pen > pen:
+				pen = escalated_pen
 			total_penalty += pen
 			expired_count += 1
 			var exp_copy: Dictionary = c.duplicate(true)
+			exp_copy["penalty_cr"] = pen
 			exp_copy["status"] = STATUS_EXPIRED
 			exp_copy["expired_round"] = rnd
 			expired_list.append(exp_copy)

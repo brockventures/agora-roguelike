@@ -442,3 +442,115 @@ func test_order_ticket_clamping_and_station_stock() -> String:
 		return "can_submit_order must be false when order_qty is 0"
 
 	return "ok"
+
+func test_full_sell_erases_zero_cargo_key_and_preserves_state_hash() -> String:
+	var rc := RunController.new(null, 42, DoomsdayClock.new(36000, 0, 0, 0))
+	rc.docked_at = "ceres"
+	rc.cr = 1000
+	rc.cargo = {"ORE": 3}
+	var hud := OrbitalHUD.new(rc, "ceres", "ORE")
+	var focus := hud.gamepad_focus
+	focus.set_order_side(GamepadFocus.OrderSide.SELL)
+	focus.snap_depth_level(0)
+	focus.set_quantity(3)
+	var res: Dictionary = focus.execute_focused_order()
+	if not bool(res.get("ok", false)):
+		return "full sell failed: %s" % str(res)
+	if rc.cargo.has("ORE"):
+		return "full sell left zero-qty ORE key in rc.cargo: %s" % str(rc.cargo)
+	var bags := Bags.new("t", null, 42)
+	var h_before: String = RunSave.state_hash(rc, StationMarket.new(), bags)
+	var cap: Dictionary = RunSave.capture(rc, StationMarket.new(), bags)
+	var restored: Dictionary = RunSave.restore(JSON.parse_string(JSON.stringify(cap)))
+	if not bool(restored.get("ok", false)):
+		return "restore failed after full sell: %s" % str(restored.get("error", ""))
+	if RunSave.state_hash(restored["controller"], restored["market"], restored["bags"]) != h_before:
+		return "state_hash drifted across save/load after full sell"
+	return "ok"
+
+func test_max_buy_accounts_for_audit_fee_and_empty_bid_book_clamps_sell_to_zero() -> String:
+	# 1. Non-book ladder: 10% audit fee reduces max affordable BUY from 3 -> 2.
+	var rc := RunController.new(null, 43, DoomsdayClock.new(36000, 0, 0, 0))
+	rc.docked_at = "ceres"
+	rc.cargo_capacity = 50
+	rc.crisis_deck = CrisisDeck.new(43)
+	rc.crisis_deck.inject(
+		{"id": "audit_fee_test", "kind": "audit", "tier": "early", "name": "Audit", "duration_rounds": [5, 5], "effects": {}},
+		0, "ceres", "", CrisisDeck.ORIGIN_RANDOM, {"fee_bps": 1000}
+	)
+	var hud := OrbitalHUD.new(rc, "ceres", "ORE")
+	var focus := hud.gamepad_focus
+	focus.set_order_side(GamepadFocus.OrderSide.BUY)
+	focus.snap_depth_level(0)
+	var ask_px: float = float(focus.get_focused_quote().get("price", 10.0))
+	# Exactly enough CR for 3 units without fee, insufficient with 10% fee.
+	rc.cr = int(round(ask_px * 3.0))
+	var max_no_book: int = focus.get_max_allowed_quantity()
+	if max_no_book != 2:
+		return "expected max_buy 2 with 10%% audit fee (no book), got %d (ask=%s cr=%d)" % [max_no_book, str(ask_px), rc.cr]
+	focus.set_quantity(max_no_book)
+	var buy_res: Dictionary = focus.execute_focused_order()
+	if not bool(buy_res.get("ok", false)) or rc.cr < 0:
+		return "max-BUY with audit fee failed: %s cr=%d" % [str(buy_res), rc.cr]
+
+	# 2. Live book: 10% audit fee clamps BUY and empty bid book clamps SELL to 0.
+	var rc2 := RunController.new(null, 44, DoomsdayClock.new(36000, 0, 0, 0))
+	rc2.docked_at = "earth"
+	rc2.cargo_capacity = 50
+	rc2.cargo = {"ORE": 10}
+	rc2.crisis_deck = CrisisDeck.new(44)
+	rc2.crisis_deck.inject(
+		{"id": "audit_fee_test", "kind": "audit", "tier": "early", "name": "Audit", "duration_rounds": [5, 5], "effects": {}},
+		0, "earth", "", CrisisDeck.ORIGIN_RANDOM, {"fee_bps": 1000}
+	)
+	var mkt := StationMarket.new()
+	var hud2 := OrbitalHUD.new(rc2, "earth", "ORE")
+	hud2.set_market(mkt)
+	var focus2 := hud2.gamepad_focus
+	focus2.set_order_side(GamepadFocus.OrderSide.BUY)
+	focus2.snap_depth_level(0)
+	var q3: Dictionary = mkt.sweep_quote("earth", "ORE", "BUY", 3, float(focus2.get_focused_quote().get("price", 0.0)))
+	rc2.cr = int(q3["cost"])
+	var max_book: int = focus2.get_max_allowed_quantity()
+	if max_book != 2:
+		return "expected max_buy 2 with 10%% audit fee (live book), got %d" % max_book
+	focus2.set_quantity(max_book)
+	var buy_book_res: Dictionary = focus2.execute_focused_order()
+	if not bool(buy_book_res.get("ok", false)) or rc2.cr < 0:
+		return "live-book max-BUY with audit fee failed: %s cr=%d" % [str(buy_book_res), rc2.cr]
+
+	# Clear all resting bids on earth:ORE -> SELL max_allowed must be 0 even with cargo held.
+	var book: OrderBook = mkt.get_book("earth", "ORE")
+	book.bids.clear()
+	focus2.set_order_side(GamepadFocus.OrderSide.SELL)
+	focus2.snap_depth_level(0)
+	var max_sell_empty: int = focus2.get_max_allowed_quantity()
+	if max_sell_empty != 0:
+		return "expected max_sell 0 on empty live bid book, got %d" % max_sell_empty
+	return "ok"
+
+func test_zero_qty_rejected_before_sol_central_auction_queue() -> String:
+	var rc := RunController.new(null, 21, DoomsdayClock.new(36000, 0, 0, 0), {}, 30)
+	rc.world = Barons.for_new_run()
+	rc.sim_clock.total_ticks = 5 * 30  # round 5: Sol Central call auction open
+	rc.docked_at = "earth"
+	var au: Dictionary = rc.world.auction_at("earth", 5, rc.run_seed)
+	if au.is_empty():
+		return "expected open Sol Central auction at round 5"
+	var com: String = str(au["commodity"])
+	var hud := OrbitalHUD.new(rc, "earth", com)
+	var lp := M0Loop.new(hud)
+	lp.dock_at("earth")
+	hud.set_station("earth")
+	hud.set_commodity(com)
+	# Drive max_allowed_quantity to 0 so the early (order_qty <= 0 and max > 0) guard is skipped.
+	rc.cr = 0
+	var focus := hud.gamepad_focus
+	focus.set_order_side(GamepadFocus.OrderSide.BUY)
+	focus.set_quantity(0)
+	var res: Dictionary = focus.execute_focused_order()
+	if bool(res.get("ok", true)) or str(res.get("reason", "")) != "INVALID_QUANTITY":
+		return "expected INVALID_QUANTITY for 0-qty in auction round, got %s" % str(res)
+	if not SolCentral.buffer(rc.world, "sol_central").is_empty():
+		return "0-qty order queued a ghost order into Sol Central buffer: %s" % str(SolCentral.buffer(rc.world, "sol_central"))
+	return "ok"

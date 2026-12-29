@@ -140,8 +140,9 @@ func get_max_allowed_quantity() -> int:
 	var is_buy: bool = (active_side == OrderSide.BUY)
 
 	var mkt: StationMarket = hud.market
+	var use_book: bool = mkt != null and mkt.has_book(station, commodity)
 	var station_avail: int = 0
-	if mkt != null and mkt.has_book(station, commodity):
+	if use_book:
 		var sweep: Dictionary = mkt.sweep_quote(station, commodity, "BUY" if is_buy else "SELL", MAX_ORDER_QTY, px if px > 0.0 else 999999.0)
 		station_avail = int(sweep.get("filled", 0))
 	else:
@@ -151,16 +152,28 @@ func get_max_allowed_quantity() -> int:
 		var max_buy: int = station_avail
 		var remaining_capacity: int = rc.get_remaining_cargo_capacity()
 		max_buy = mini(max_buy, remaining_capacity)
-		if px > 0.0:
-			var max_affordable: int = int(rc.cr / px)
-			max_buy = mini(max_buy, max_affordable)
 		if rc.trade_cap_qty() > 0:
 			max_buy = mini(max_buy, rc.audit_units_remaining())
+		if px > 0.0 and max_buy > 0:
+			var hi: int = max_buy if use_book else mini(max_buy, int(rc.cr / px))
+			var hi_cost: int = int(mkt.sweep_quote(station, commodity, "BUY", hi, px)["cost"]) if use_book else int(round(px * float(hi)))
+			if hi > 0 and hi_cost + rc.trade_fee(hi_cost) <= rc.cr:
+				max_buy = hi
+			else:
+				var lo: int = 0
+				while lo < hi:
+					var mid: int = (lo + hi + 1) >> 1
+					var mid_cost: int = int(mkt.sweep_quote(station, commodity, "BUY", mid, px)["cost"]) if use_book else int(round(px * float(mid)))
+					if mid_cost + rc.trade_fee(mid_cost) <= rc.cr:
+						lo = mid
+					else:
+						hi = mid - 1
+				max_buy = lo
 		return maxi(0, max_buy)
 	else:
 		var held: int = int(rc.cargo.get(commodity, 0))
 		var max_sell: int = held
-		if station_avail > 0:
+		if use_book or station_avail > 0:
 			max_sell = mini(max_sell, station_avail)
 		if rc.trade_cap_qty() > 0:
 			max_sell = mini(max_sell, rc.audit_units_remaining())
@@ -334,6 +347,12 @@ func execute_focused_order() -> Dictionary:
 			_note_rejection(rej_cargo_early)
 			return rej_cargo_early
 
+	if order_qty <= 0:
+		last_rejection_reason = "INVALID_QUANTITY"
+		var rej_zero_pre: Dictionary = {"ok": false, "reason": last_rejection_reason, "order_qty": order_qty}
+		_note_rejection(rej_zero_pre)
+		return rej_zero_pre
+
 	# Sol Central's call auction (Epic 3 task 6): at Earth, in an auction round, the
 	# commodity being auctioned takes limit orders into a buffer instead of sweeping
 	# the book. The focused level's price is the limit; the clear settles it.
@@ -457,7 +476,11 @@ func execute_focused_order() -> Dictionary:
 				_note_rejection(rej_zero_sell)
 				return rej_zero_sell
 			## Deduct cargo and credit CR
-			rc.cargo[commodity] = current_cargo - order_qty
+			var remaining_cargo: int = current_cargo - order_qty
+			if remaining_cargo <= 0:
+				rc.cargo.erase(commodity)
+			else:
+				rc.cargo[commodity] = remaining_cargo
 			rc.cr += maxi(0, total_cost - fee)
 	elif order_qty <= 0:
 		last_rejection_reason = "INVALID_QUANTITY"

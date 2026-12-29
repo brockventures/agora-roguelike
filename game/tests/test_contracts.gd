@@ -470,3 +470,31 @@ func test_orbital_hud_contract_deadline_telemetry_across_accept_fulfill_and_expi
 	if JSON.stringify(hud.to_dict()) == "":
 		return "hud.to_dict() failed JSON serialization"
 	return "ok"
+
+
+func test_same_round_dual_lapse_escalates_second_penalty_to_50_percent() -> String:
+	var desk := Contracts.new()
+	var c1: Dictionary = Contracts.make_contract("ORE", 40, "ceres", "earth", 1000, 250, 5, "lapse_1")
+	var c2: Dictionary = Contracts.make_contract("FOOD", 30, "earth", "luna", 1000, 250, 5, "lapse_2")
+	if not bool(desk.accept_contract(c1, 1)["ok"]) or not bool(desk.accept_contract(c2, 1)["ok"]):
+		return "failed to accept dual contracts"
+	var res: Dictionary = desk.expire_overdue(6)
+	if int(res["count"]) != 2 or desk.expired_count != 2:
+		return "expected 2 expired contracts and expired_count=2, got %s count=%d" % [str(res), desk.expired_count]
+	var exp_list: Array = res["expired"]
+	if int(exp_list[0]["penalty_cr"]) != 250 or int(exp_list[1]["penalty_cr"]) != 500 or int(res["penalty_cr"]) != 750:
+		return "expected 1st lapse 250 (25%%), 2nd lapse 500 (50%%), total 750; got %s" % str(res)
+
+	# Verify RunController charges and emits the escalated penalties too.
+	var rc := RunController.new(null, 223, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.cr = 2000
+	var events: Array = []
+	rc.contract_expired.connect(func(c: Dictionary, pen: int): events.append({"id": c["id"], "pen": pen}))
+	rc.accept_contract(Contracts.make_contract("ORE", 40, "ceres", "earth", 1000, 250, 5, "rc_l1"))
+	rc.accept_contract(Contracts.make_contract("FOOD", 30, "earth", "luna", 1000, 250, 5, "rc_l2"))
+	var rc_res: Dictionary = rc.expire_overdue_contracts(6)
+	if int(rc_res["penalty_cr"]) != 750 or rc.cr != 1250:
+		return "RunController dual lapse penalty mismatch: res=%s cr=%d" % [str(rc_res), rc.cr]
+	if events.size() != 2 or int(events[0]["pen"]) != 250 or int(events[1]["pen"]) != 500:
+		return "contract_expired signal penalties mismatch: %s" % str(events)
+	return "ok"

@@ -444,6 +444,14 @@ func hazard_odds_bps() -> int:
 		base = base * upgrades.hazard_odds_bps() / Parachutes.BPS
 	return base
 
+## Storm-delay odds factor in bps (10000 = x1.0). Combines hazard_odds_bps modifiers
+## with Bulkheads' separate delay_odds_bps() factor (matching Python shielding).
+func delay_odds_bps() -> int:
+	var base: int = maxi(0, Parachutes.apply_stat(modifiers, "hazard_odds_bps", Parachutes.BPS))
+	if upgrades != null and upgrades.has_any():
+		base = base * upgrades.delay_odds_bps() / Parachutes.BPS
+	return base
+
 ## Hull-breach cargo loss size factor in bps (10000 = x1.0; 7000 at Bulkheads tier 2+).
 func hazard_loss_size_bps() -> int:
 	return upgrades.loss_size_bps() if (upgrades != null and upgrades.has_any()) else Parachutes.BPS

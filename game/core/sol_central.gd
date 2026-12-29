@@ -393,6 +393,25 @@ static func advance(w: Barons, id: String, round_num: int, rc: RunController, ma
 	return events
 
 
+static func _affordable_qty(rc: RunController, unit_price: int, budget: int, upper: int) -> int:
+	if unit_price <= 0 or budget <= 0 or upper <= 0:
+		return 0
+	var hi: int = mini(upper, budget / unit_price)
+	if hi <= 0:
+		return 0
+	if hi * unit_price + rc.trade_fee(hi * unit_price) <= budget:
+		return hi
+	var lo: int = 0
+	while lo < hi:
+		var mid: int = (lo + hi + 1) >> 1
+		var cost: int = mid * unit_price
+		if cost + rc.trade_fee(cost) <= budget:
+			lo = mid
+		else:
+			hi = mid - 1
+	return lo
+
+
 ## Closes one auction: re-validates what the player can still pay for, crosses,
 ## settles and clears the buffer.
 static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, market: StationMarket) -> Array:
@@ -407,7 +426,7 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 	s.scratch.erase("buffer")
 	if queued.is_empty():
 		return events
-	# Re-validate before pricing: only trades the player can still afford count.
+	# Re-validate before pricing: only trades the player can still afford (fee included) count.
 	var valid: Array = []
 	if rc.docked_at == anchor and not rc.is_in_transit():
 		var cr_left: int = rc.cr
@@ -416,9 +435,11 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 		for o in queued:
 			var q: int = int(o["qty"])
 			if str(o["side"]) == SIDE_BUY:
-				q = mini(q, mini(cap_left, cr_left / maxi(1, int(o["limit"]))))
+				var lim: int = maxi(1, int(o["limit"]))
+				q = _affordable_qty(rc, lim, cr_left, mini(q, cap_left))
 				cap_left -= q
-				cr_left -= q * int(o["limit"])
+				var lim_cost: int = q * lim
+				cr_left -= lim_cost + rc.trade_fee(lim_cost)
 			else:
 				q = mini(q, held)
 				held -= q
@@ -437,6 +458,10 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 		var f: int = mini(int(fills.get(int(o["seq"]), 0)), int(o["qty"]))
 		if f <= 0:
 			continue
+		if str(o["side"]) == SIDE_BUY:
+			f = _affordable_qty(rc, price, rc.cr, f)
+			if f <= 0:
+				continue
 		var cost: int = f * price
 		var fee: int = rc.trade_fee(cost)
 		if str(o["side"]) == SIDE_BUY:
@@ -446,7 +471,11 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 			s.treasury_cr += cost
 			side_bought += f
 		else:
-			rc.cargo[c] = int(rc.cargo.get(c, 0)) - f
+			var rem_cargo: int = int(rc.cargo.get(c, 0)) - f
+			if rem_cargo <= 0:
+				rc.cargo.erase(c)
+			else:
+				rc.cargo[c] = rem_cargo
 			rc.cr += maxi(0, cost - fee)
 			s.inventory[c] = int(s.inventory.get(c, 0)) + f
 			s.treasury_cr = maxi(0, s.treasury_cr - cost)
