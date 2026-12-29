@@ -9,6 +9,24 @@ extends RefCounted
 
 const FIXTURE_PATH := "res://tests/golden/transit_hazards/transit_hazards_golden.json"
 
+## Explicit Godot roguelike economy rebalance overrides (#228/#250/#252) on top of
+## the Python referee snapshot at 587b07f (agora/spatial.py stays at 587b07f so
+## check_drift.py and the Python sandbox goldens stay zero-drift).
+const ROGUELIKE_BASE_PRICES: Dictionary = {
+	"earth": {"FRAG": 23.0, "FUEL": 14.5, "FOOD": 11.5, "ORE": 31.0, "MACHINERY": 18.0},
+	"luna":  {"FRAG": 18.0, "FUEL": 8.5,  "FOOD": 19.0, "ORE": 24.5, "MACHINERY": 23.0},
+	"mars":  {"FRAG": 13.0, "FUEL": 16.5, "FOOD": 18.5, "ORE": 15.0, "MACHINERY": 13.0},
+	"ceres": {"FRAG": 10.0, "FUEL": 24.5, "FOOD": 30.0, "ORE": 9.5,  "MACHINERY": 31.0},
+}
+const ROGUELIKE_CERES_BASE_FUEL: Dictionary = {
+	"mars:ceres": 12,
+	"ceres:mars": 12,
+	"earth:ceres": 18,
+	"ceres:earth": 18,
+	"luna:ceres": 18,
+	"ceres:luna": 18,
+}
+
 func _load_fixture() -> Dictionary:
 	if not FileAccess.file_exists(FIXTURE_PATH):
 		return {}
@@ -50,11 +68,11 @@ func test_spatial_constants_and_routes_parity() -> String:
 		if not Transit.is_perishable(str(p)):
 			return "is_perishable('%s') should be true" % p
 
-	# Base prices
+	# Base prices (verified against ROGUELIKE_BASE_PRICES override where #228/#250/#252 rebalanced)
 	var base_prices: Dictionary = spatial.get("base_prices", {})
 	for st in base_prices:
 		for comm in base_prices[st]:
-			var exp_price: float = float(base_prices[st][comm])
+			var exp_price: float = float(ROGUELIKE_BASE_PRICES.get(st, {}).get(comm, base_prices[st][comm]))
 			var act_price: float = float(Transit.BASE_PRICES[st][comm])
 			if absf(act_price - exp_price) > 1e-6:
 				return "BASE_PRICES[%s][%s] mismatch: act=%f exp=%f" % [st, comm, act_price, exp_price]
@@ -81,9 +99,18 @@ func test_spatial_route_cases_parity() -> String:
 			return "rounds mismatch for %s->%s at r%d: act=%d exp=%d" % [
 				origin, dest, r_num, act_route["rounds"], exp_route["rounds"]
 			]
-		if int(act_route["fuel"]) != int(exp_route["fuel"]):
+		var r_key := "%s:%s" % [origin, dest]
+		var exp_fuel: int = int(exp_route["fuel"])
+		if ROGUELIKE_CERES_BASE_FUEL.has(r_key):
+			var new_base: int = int(ROGUELIKE_CERES_BASE_FUEL[r_key])
+			if bool(exp_route["is_aligned"]):
+				var win_info = c.get("active_window")
+				exp_fuel = maxi(1, int(float(new_base) * (1.0 - float(win_info["fuel_reduction_pct"]))))
+			else:
+				exp_fuel = new_base
+		if int(act_route["fuel"]) != exp_fuel:
 			return "fuel mismatch for %s->%s at r%d: act=%d exp=%d" % [
-				origin, dest, r_num, act_route["fuel"], exp_route["fuel"]
+				origin, dest, r_num, act_route["fuel"], exp_fuel
 			]
 		if bool(act_route["is_aligned"]) != bool(exp_route["is_aligned"]):
 			return "is_aligned mismatch for %s->%s at r%d" % [origin, dest, r_num]
@@ -134,7 +161,20 @@ func test_spatial_fuel_burn_parity() -> String:
 		var engine_tier: int = int(fc["engine_tier"])
 		var r_loop: bool = bool(fc["has_refinery_loop"])
 		var corp_discount: float = float(fc["corp_fuel_discount"])
+		var r_key := "%s:%s" % [orig, dest]
 		var exp_fuel: int = int(fc["expected_fuel"])
+		if ROGUELIKE_CERES_BASE_FUEL.has(r_key):
+			var new_base: int = int(ROGUELIKE_CERES_BASE_FUEL[r_key])
+			var rt_fuel: int = new_base
+			var win_info = Transit.get_active_window_for_route(orig, dest, r_num)
+			if win_info != null and bool(win_info.get("is_active", false)):
+				rt_fuel = maxi(1, int(float(new_base) * (1.0 - float(win_info["fuel_reduction_pct"]))))
+			var burn: float = float(rt_fuel) * (1.0 - Transit.engine_fuel_discount(engine_tier))
+			if r_loop:
+				burn *= 0.80
+			exp_fuel = maxi(1, Transit.py_round(burn))
+			if corp_discount > 0.0:
+				exp_fuel = maxi(1, int(float(exp_fuel) * (1.0 - corp_discount)))
 
 		var act_fuel := Transit.calculate_fuel_burn(orig, dest, r_num, engine_tier, r_loop, corp_discount)
 		if act_fuel != exp_fuel:

@@ -53,7 +53,7 @@ const DEFAULT_RUN_ROUNDS: int = 120
 const TICKS_PER_ROUND: int = 900
 const DEFAULT_TOTAL_TICKS: int = DEFAULT_RUN_ROUNDS * TICKS_PER_ROUND   # 108000 = 1800s (30 min) at 60 tps
 const DEFAULT_DEBT: int = 0                     # no opening debt: debt accrues only from burn and interest
-const DEFAULT_BASE_BURN_PER_SECOND: int = 8     # was 25 over 40 rounds; /3 for the 3x run (8.33 rounded down)
+const DEFAULT_BASE_BURN_PER_SECOND: int = 5     # tuned (#228/#250/#252): 75/r NORMAL -> 375/r IMMINENT (total ~19,350 over 120r)
 const DEFAULT_INTEREST_RATE_BPS_PER_MINUTE: int = 100 # was 300 bps (3.0%/min); /3 for the 3x run
 
 ## Saturation ceiling for every CR bucket (2^60). Debt, interest and burn accrual

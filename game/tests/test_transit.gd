@@ -30,11 +30,11 @@ func test_base_routes_at_round_zero() -> String:
 		return "earth->mars wrong: %s" % [var_to_str(r_em)]
 
 	var r_mc = Transit.get_route("mars", "ceres", 0)
-	if r_mc["rounds"] != 2 or r_mc["fuel"] != 20 or r_mc["is_aligned"] or not r_mc["is_belt_route"]:
+	if r_mc["rounds"] != 2 or r_mc["fuel"] != 12 or r_mc["is_aligned"] or not r_mc["is_belt_route"]:
 		return "mars->ceres wrong: %s" % [var_to_str(r_mc)]
 
 	var r_ec = Transit.get_route("earth", "ceres", 0)
-	if r_ec["rounds"] != 3 or r_ec["fuel"] != 30 or r_ec["is_aligned"] or not r_ec["is_belt_route"]:
+	if r_ec["rounds"] != 3 or r_ec["fuel"] != 18 or r_ec["is_aligned"] or not r_ec["is_belt_route"]:
 		return "earth->ceres wrong: %s" % [var_to_str(r_ec)]
 
 	var r_same = Transit.get_route("mars", "mars", 0)
@@ -79,12 +79,12 @@ func test_orbital_windows_lifecycle() -> String:
 		return "earth-mars route at round 5 wrong: %s" % [var_to_str(r_em_5)]
 
 	var r_mc_5 = Transit.get_route("mars", "ceres", 5)
-	if not r_mc_5["is_aligned"] or r_mc_5["rounds"] != 1 or r_mc_5["fuel"] != 12:
+	if not r_mc_5["is_aligned"] or r_mc_5["rounds"] != 1 or r_mc_5["fuel"] != 7:
 		return "mars-ceres route at round 5 wrong: %s" % [var_to_str(r_mc_5)]
 
-	# Round 6: Earth-Ceres active (3 -> 2 rounds, 30 -> 18 fuel)
+	# Round 6: Earth-Ceres active (3 -> 2 rounds, 18 -> 10 fuel)
 	var r_ec_6 = Transit.get_route("earth", "ceres", 6)
-	if not r_ec_6["is_aligned"] or r_ec_6["rounds"] != 2 or r_ec_6["fuel"] != 18:
+	if not r_ec_6["is_aligned"] or r_ec_6["rounds"] != 2 or r_ec_6["fuel"] != 10:
 		return "earth-ceres route at round 6 wrong: %s" % [var_to_str(r_ec_6)]
 
 	# Round 12: Earth-Mars synodic period 8 repeats (12 % 8 = 4)
@@ -213,33 +213,40 @@ func test_py_round_half_to_even() -> String:
 	return "ok"
 
 func test_fuel_burn_rounding_and_refinery_loop() -> String:
-	# Amos review catch: Sol Direct corridor (Earth-Ceres, round 6) with engines tier 2
-	# Route base fuel = 18. Engines tier 2 cut = 40%.
-	# 18 * 0.6 = 10.8 -> roundi(10.8) must be 11 FUEL (not truncated 10)
+	# Sol Direct corridor (Earth-Ceres, round 6) with engines tier 2
+	# Route base fuel = 10 (int(18 * 0.6)). Engines tier 2 cut = 40%.
+	# 10 * 0.6 = 6.0 -> 6 FUEL
 	var fuel_sol_direct = Transit.calculate_fuel_burn("earth", "ceres", 6, 2, false, 0.0)
-	if fuel_sol_direct != 11:
-		return "Sol Direct corridor with engines tier 2 expected 11 fuel (18*0.6=10.8 -> 11), got %d" % fuel_sol_direct
+	if fuel_sol_direct != 6:
+		return "Sol Direct corridor with engines tier 2 expected 6 fuel, got %d" % fuel_sol_direct
 
 	# With refinery_loop: extra 20% cut before rounding
-	# 18 * 0.6 * 0.8 = 8.64 -> roundi(8.64) = 9 FUEL
+	# 10 * 0.6 * 0.8 = 4.8 -> round(4.8) = 5 FUEL
 	var fuel_refinery = Transit.calculate_fuel_burn("earth", "ceres", 6, 2, true, 0.0)
-	if fuel_refinery != 9:
-		return "Sol Direct corridor with refinery_loop expected 9 fuel (8.64 -> 9), got %d" % fuel_refinery
+	if fuel_refinery != 5:
+		return "Sol Direct corridor with refinery_loop expected 5 fuel (4.8 -> 5), got %d" % fuel_refinery
 
 	# With 10% corporate discount on top of refinery:
-	# int(9 * 0.90) = 8 FUEL
+	# int(5 * 0.90) = 4 FUEL
 	var fuel_corp = Transit.calculate_fuel_burn("earth", "ceres", 6, 2, true, 0.10)
-	if fuel_corp != 8:
-		return "Sol Direct corridor with corp discount expected 8 fuel, got %d" % fuel_corp
+	if fuel_corp != 4:
+		return "Sol Direct corridor with corp discount expected 4 fuel, got %d" % fuel_corp
+
+	# Half-to-even rounding check on unaligned earth->ceres (base 18):
+	# Tier 2: 18 * 0.6 = 10.8 -> 11 FUEL. Tier 3: 18 * 0.45 = 8.1 -> 8 FUEL.
+	if Transit.calculate_fuel_burn("earth", "ceres", 0, 2, false, 0.0) != 11:
+		return "unaligned earth->ceres tier 2 expected 11 fuel (18*0.6=10.8 -> 11)"
+	if Transit.calculate_fuel_burn("earth", "ceres", 0, 3, false, 0.0) != 8:
+		return "unaligned earth->ceres tier 3 expected 8 fuel (18*0.45=8.1 -> 8)"
 	return "ok"
 
 func test_speed_multipliers_and_engine_upgrades() -> String:
 	# Base 3-round route: Earth -> Ceres
-	# Tier 0: 3 rounds, 30 fuel
+	# Tier 0: 3 rounds, 18 fuel
 	var t0_rounds = Transit.calculate_trip_rounds("earth", "ceres", 0, 0)
 	var t0_fuel = Transit.calculate_fuel_burn("earth", "ceres", 0, 0)
-	if t0_rounds != 3 or t0_fuel != 30:
-		return "tier 0 should be 3 rounds, 30 fuel; got %d, %d" % [t0_rounds, t0_fuel]
+	if t0_rounds != 3 or t0_fuel != 18:
+		return "tier 0 should be 3 rounds, 18 fuel; got %d, %d" % [t0_rounds, t0_fuel]
 
 	# Tier 1: 3+ round trips cut 1 round -> 2 rounds
 	var t1_rounds = Transit.calculate_trip_rounds("earth", "ceres", 0, 1)
@@ -251,20 +258,53 @@ func test_speed_multipliers_and_engine_upgrades() -> String:
 	if t1_em_rounds != 2:
 		return "tier 1 on 2-round trip should stay 2 rounds, got %d" % t1_em_rounds
 
-	# Tier 2: 40% fuel cut on all trips (30 * 0.6 = 18 fuel)
+	# Tier 2: 40% fuel cut on all trips (18 * 0.6 = 10.8 -> 11 fuel)
 	var t2_fuel = Transit.calculate_fuel_burn("earth", "ceres", 0, 2)
-	if t2_fuel != 18:
-		return "tier 2 should cut 30 fuel to 18, got %d" % t2_fuel
+	if t2_fuel != 11:
+		return "tier 2 should cut 18 fuel to 11, got %d" % t2_fuel
 
-	# Corporate fuel discount on top of engine tier (18 * 0.90 = 16.2 -> int is 16)
+	# Corporate fuel discount on top of engine tier (11 * 0.90 = 9.9 -> int is 9)
 	var corp_fuel = Transit.calculate_fuel_burn("earth", "ceres", 0, 2, false, 0.10)
-	if corp_fuel != 16:
-		return "corp fuel discount should be 16, got %d" % corp_fuel
+	if corp_fuel != 9:
+		return "corp fuel discount should be 9, got %d" % corp_fuel
+
+	# Tier 3 (Overdrive Fusion Torch): cuts 1 additional round on 2+ round trips and 55% fuel cut.
+	var t3_ec_rounds = Transit.calculate_trip_rounds("earth", "ceres", 0, 3)
+	var t3_em_rounds = Transit.calculate_trip_rounds("earth", "mars", 0, 3)
+	var t3_ec_fuel = Transit.calculate_fuel_burn("earth", "ceres", 0, 3)
+	if t3_ec_rounds != 1 or t3_em_rounds != 1 or t3_ec_fuel != 8:
+		return "tier 3 expected ec=1r/8f em=1r; got ec=%dr/%df em=%dr" % [t3_ec_rounds, t3_ec_fuel, t3_em_rounds]
 
 	# Trip rounds clamped at 1
-	var min_rounds = Transit.calculate_trip_rounds("earth", "luna", 0, 1)
+	var min_rounds = Transit.calculate_trip_rounds("earth", "luna", 0, 3)
 	if min_rounds != 1:
 		return "minimum trip rounds should be clamped to 1, got %d" % min_rounds
+	return "ok"
+
+func test_run_controller_can_depart_syncs_rounds_with_transit_ticks_bps() -> String:
+	var rc := RunController.new(null, 250, DoomsdayClock.new(108000, 0, 0, 0), {}, 900)
+	rc.cr = 10000
+	rc.docked_at = "earth"
+	var base_check: Dictionary = rc.can_depart("ceres")
+	if int(base_check["rounds"]) != 3 or int(base_check["ticks"]) != 2700:
+		return "base earth->ceres check wrong: %s" % str(base_check)
+	rc.upgrades = Upgrades.new()
+	rc.upgrades.record_purchase(Upgrades.ID_THRUSTERS, 10)  # T1: 8500 bps, eng_tier 1 (3->2r = 1800 raw -> 1530 ticks -> ceil=2)
+	var t1_check: Dictionary = rc.can_depart("ceres")
+	if int(t1_check["ticks"]) != 1530 or int(t1_check["rounds"]) != 2:
+		return "T1 earth->ceres check wrong: %s" % str(t1_check)
+	rc.upgrades.record_purchase(Upgrades.ID_THRUSTERS, 45)  # T2: 7000 bps, eng_tier 2 (3->2r = 1800 raw -> 1260 ticks -> ceil=2)
+	var t2_check: Dictionary = rc.can_depart("ceres")
+	if int(t2_check["ticks"]) != 1260 or int(t2_check["rounds"]) != 2:
+		return "T2 earth->ceres check wrong: %s" % str(t2_check)
+	rc.upgrades.record_purchase(Upgrades.ID_THRUSTERS, 85)  # T3: 5500 bps, eng_tier 3 (3->1r = 900 raw -> 495 ticks -> ceil=1)
+	var t3_check: Dictionary = rc.can_depart("ceres")
+	if int(t3_check["ticks"]) != 495 or int(t3_check["rounds"]) != 1:
+		return "T3 earth->ceres check wrong: %s" % str(t3_check)
+	# Depart and confirm transit_info eta_rounds matches can_depart rounds exactly.
+	var dep: Dictionary = rc.depart("ceres")
+	if not bool(dep["ok"]) or int(rc.transit_info()["eta_rounds"]) != int(t3_check["rounds"]):
+		return "eta_rounds mismatch with can_depart rounds: dep=%s info=%s" % [str(dep), str(rc.transit_info())]
 	return "ok"
 
 func test_orbital_coordinates_and_distance() -> String:

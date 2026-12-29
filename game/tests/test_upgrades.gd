@@ -306,6 +306,15 @@ func test_tier3_differentiation_and_fallback_parity() -> String:
 		return "bulkheads T3 delay_odds_bps expected 3500, got %d" % u.delay_odds_bps()
 	if u.engine_tier() != 3:
 		return "thrusters T3 engine_tier expected 3, got %d" % u.engine_tier()
+	if u.engine_cut(2) != 1 or u.engine_cut(3) != 2:
+		return "thrusters T3 engine_cut expected 1 on 2r and 2 on 3r, got %d / %d" % [u.engine_cut(2), u.engine_cut(3)]
+	if u.engine_fuel(20) != 9:
+		return "thrusters T3 engine_fuel(20) expected 9 (55%% cut), got %d" % u.engine_fuel(20)
+	var t2 := Upgrades.new()
+	t2.record_purchase(Upgrades.ID_THRUSTERS, 10)
+	t2.record_purchase(Upgrades.ID_THRUSTERS, 45)
+	if u.engine_fuel(20) >= t2.engine_fuel(20) or u.engine_cut(2) <= t2.engine_cut(2):
+		return "thrusters T3 must strictly outperform T2 on both rounds and fuel"
 	var data: Dictionary = Upgrades.load_data()
 	var fb: Dictionary = Upgrades._fallback()
 	var data_rows: Array = data.get("upgrades", [])

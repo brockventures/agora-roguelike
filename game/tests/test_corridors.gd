@@ -459,12 +459,15 @@ func test_the_rolls_are_a_pure_function_of_seed_round_and_inputs() -> String:
 			return "seed %d: the controllers diverged" % sd
 		if RunSave.canonical((a["w"] as Barons).to_dict()) != RunSave.canonical((b["w"] as Barons).to_dict()):
 			return "seed %d: the worlds diverged" % sd
-	# Another round is another draw.
+	# Another round is another draw within the same run's persistent bag.
 	var seen: Dictionary = {}
+	var rc_seq := _ctx(5, [], "mars", 20000, 0)
 	for r in range(0, 40):
-		var c := _ctx(5, [], "mars", 20000, r)
-		var t: Dictionary = _trip(c, "ceres", {"MACHINERY": 80})
-		seen[str(t["events"].size()) + str((c["rc"] as RunController).get_total_cargo())] = true
+		(rc_seq["rc"] as RunController).docked_at = "mars"
+		(rc_seq["rc"] as RunController).transit = {}
+		(rc_seq["rc"] as RunController).sim_clock.total_ticks = r * TPR
+		var t: Dictionary = _trip(rc_seq, "ceres", {"MACHINERY": 80})
+		seen[str(t["events"].size()) + str((rc_seq["rc"] as RunController).get_total_cargo())] = true
 	if seen.size() < 2:
 		return "40 rounds all rolled the same outcome"
 	return "ok"
@@ -660,4 +663,56 @@ func test_bounty_does_not_grant_piracy_immunity_for_mid_value_holds() -> String:
 			corridor_hits += 1
 	if corridor_hits < 5:
 		return "expected base corridor raids on 900 CR holds with bounty, got only %d in 199" % corridor_hits
+	return "ok"
+
+
+func test_persistent_corridor_bags_track_draws_save_and_isolate_runs() -> String:
+	var c := _ctx(42, [], "mars", 50000, 0)
+	var rc: RunController = c["rc"]
+	# Read-only quote() must not allocate or mutate corridor_bags.
+	Corridors.quote(rc, "mars", "ceres")
+	if rc.corridor_bags != null:
+		return "quote() must not allocate rc.corridor_bags"
+	# Run 20 unaligned departures on the same run (skipping mars:ceres alignment offsets 5 and 6
+	# so p stays constant: delay_bps=1500 -> 3/20, loss_bps=1000 -> 1/10).
+	var unaligned_rounds: Array[int] = []
+	var candidate: int = 0
+	while unaligned_rounds.size() < 20:
+		if not (candidate % 10 in [5, 6]):
+			unaligned_rounds.append(candidate)
+		candidate += 1
+	for r_num in unaligned_rounds:
+		rc.docked_at = "mars"
+		rc.transit = {}
+		rc.sim_clock.total_ticks = r_num * TPR
+		rc.cargo = {"ORE": 60}
+		rc.depart("ceres")
+		var ev: Array = []
+		Corridors.hazard(c["w"], rc, rc.transit_info(), r_num, ev)
+	if rc.corridor_bags == null:
+		return "hazard() did not allocate rc.corridor_bags"
+	var delay_stats: Dictionary = rc.corridor_bags.stats("delay", StationMarket.PLAYER_ID)
+	var loss_stats: Dictionary = rc.corridor_bags.stats("loss", StationMarket.PLAYER_ID)
+	if int(delay_stats["draws"]) != 20 or int(loss_stats["draws"]) != 20:
+		return "expected 20 persisted draws for delay & loss, got delay=%s loss=%s" % [str(delay_stats), str(loss_stats)]
+	# Exact bag composition over 20 constant-odds draws: 3/20 = 3 delays, 1/10 * 2 = 2 breaches.
+	if int(delay_stats["hits"]) != 3 or int(loss_stats["hits"]) != 2:
+		return "bag anti-streak proportion mismatch over 20 draws: delay=%s loss=%s" % [str(delay_stats), str(loss_stats)]
+	# Run isolation: a second RunController with the same seed starts with a fresh bag.
+	var c2 := _ctx(42, [], "mars", 50000, 0)
+	if (c2["rc"] as RunController).corridor_bags != null:
+		return "second run leaked corridor_bags from first run"
+	# Save/restore roundtrip preserves corridor_bags state.
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(rc.to_dict()))
+	if not saved.has("corridor_bags"):
+		return "to_dict() omitted non-empty corridor_bags"
+	var restored: RunController = RunController.from_dict(saved)
+	if restored.corridor_bags == null:
+		return "from_dict() lost corridor_bags"
+	if int(restored.corridor_bags.stats("delay", StationMarket.PLAYER_ID)["draws"]) != 20:
+		return "restored corridor_bags lost delay draw count: %s" % str(restored.corridor_bags.stats("delay", StationMarket.PLAYER_ID))
+	# Bare run that never rolls must omit corridor_bags from to_dict().
+	var bare := _ctx(42, [], "mars", 50000, 0)
+	if (bare["rc"] as RunController).to_dict().has("corridor_bags"):
+		return "fresh RunController without corridor rolls must omit corridor_bags"
 	return "ok"

@@ -109,6 +109,9 @@ var upgrades: Upgrades = null
 ## Timed station-to-station delivery contracts (#216). Null until attached or a contract is
 ## accepted, so bare runs and runs without contracts serialize and hash byte-for-byte as before.
 var contracts: Contracts = null
+## Persistent marble bags for corridor piracy/hazard anti-streak protection (#139, #228).
+## Null until a live corridor roll occurs; omitted from to_dict() when null or empty.
+var corridor_bags: Bags = null
 
 # --- Travel (Epic 3 task 0, #111) ---
 
@@ -149,8 +152,9 @@ func can_depart(destination: String, mkt: StationMarket = null, lane: String = "
 		var eng_tier: int = engine_upgrade_tier()
 		var rounds: int = Transit.calculate_trip_rounds(docked_at, dest, get_current_round(), eng_tier)
 		var raw_ticks: int = Transit.calculate_transit_ticks(rounds, ticks_per_round)
-		out["rounds"] = rounds
-		out["ticks"] = upgrades.apply_transit_ticks(raw_ticks) if (upgrades != null and upgrades.has_any()) else raw_ticks
+		var eff_ticks: int = upgrades.apply_transit_ticks(raw_ticks) if (upgrades != null and upgrades.has_any()) else raw_ticks
+		out["ticks"] = eff_ticks
+		out["rounds"] = maxi(1, (eff_ticks + ticks_per_round - 1) / ticks_per_round) if (eff_ticks > 0 and ticks_per_round > 0) else rounds
 		out["toll"] = Transit.calculate_toll(docked_at, dest, 0.0, toll_discount_bps())
 		if lane != "":
 			out["toll"] = int(Corridors.smuggle_lane(docked_at, dest, lane).get("toll_cr", 0))
@@ -1317,6 +1321,8 @@ func to_dict() -> Dictionary:
 		out["sovereign"] = sovereign.to_dict()
 	if sovereign_severance_award > 0:
 		out["sovereign_severance_award"] = sovereign_severance_award
+	if corridor_bags != null and not corridor_bags._bags.is_empty():
+		out["corridor_bags"] = corridor_bags.to_dict()
 	return out
 
 static func from_dict(d: Dictionary) -> RunController:
@@ -1357,6 +1363,9 @@ static func from_dict(d: Dictionary) -> RunController:
 		rc.sovereign = SovereignTakeover.from_dict(d["sovereign"])
 	rc.sovereign_enabled = bool(d.get("sovereign_enabled", false)) or rc.sovereign != null
 	rc.sovereign_severance_award = maxi(0, int(d.get("sovereign_severance_award", 0)))
+	if d.has("corridor_bags") and d["corridor_bags"] is Dictionary:
+		rc.corridor_bags = Bags.new("corridors", null, rc.run_seed)
+		rc.corridor_bags.from_dict(d["corridor_bags"])
 	rc._corp_start_tick = maxi(0, int(d.get("corp_start_tick", 0)))
 	rc.end_reason = str(d.get("end_reason", ""))
 	var co = d.get("carry_over", {})

@@ -522,3 +522,23 @@ func test_station_market_seed_book_price_bps_ten_percent_floor() -> String:
 	if int(stacked_lad["best_bid"]) != 2 or int(stacked_lad["best_ask"]) != 4:
 		return "expected ORE 10%% floor ladder bid=2 ask=4, got %s" % str(stacked_lad)
 	return "ok"
+
+func test_station_market_depth_clears_upgraded_cargo_holds() -> String:
+	var m := StationMarket.new(["earth"])
+	var lad: Dictionary = m.ladder("earth", "ORE", StationMarket.DEPTH_LEVELS)
+	var total_ask: int = 0
+	var total_bid: int = 0
+	for row in lad["asks"]:
+		total_ask += int(row["quantity"])
+	for row in lad["bids"]:
+		total_bid += int(row["quantity"])
+	if total_ask != StationMarket.ask_qty_at(10000):
+		return "seed_book ask total %d != ask_qty_at(10000) %d" % [total_ask, StationMarket.ask_qty_at(10000)]
+	if total_ask < 350 or total_bid < 350:
+		return "5-level book depth must clear Cargo Hold T2/T3 (225/350): ask=%d bid=%d" % [total_ask, total_bid]
+	var q_buy_t2: Dictionary = m.sweep_quote("earth", "ORE", "BUY", 225, 1.0e9)
+	var q_buy_t3: Dictionary = m.sweep_quote("earth", "ORE", "BUY", 350, 1.0e9)
+	var q_sell_t3: Dictionary = m.sweep_quote("earth", "ORE", "SELL", 350, 0.0)
+	if int(q_buy_t2["filled"]) != 225 or int(q_buy_t3["filled"]) != 350 or int(q_sell_t3["filled"]) != 350:
+		return "upgraded hold sweeps hit book wall: t2=%s t3_buy=%s t3_sell=%s" % [str(q_buy_t2), str(q_buy_t3), str(q_sell_t3)]
+	return "ok"

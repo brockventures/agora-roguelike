@@ -20,14 +20,17 @@ const COMMODITY_ALIASES: Dictionary = {
 const PERISHABLE_COMMODITIES: Array[String] = ["FOOD", "ORGANICS"]
 
 ## Equilibrium price surface per station and commodity.
+## Rebalanced (#228/#250/#252): trimmed Earth<->Luna FOOD dominance while lifting
+## Belt (Mars/Ceres) export spreads so outer-lane freight is the primary wealth engine.
 const BASE_PRICES: Dictionary = {
-	"earth": {"FRAG": 20.2, "FUEL": 14.5, "FOOD": 10.2, "ORE": 27.5, "MACHINERY": 18.5},
-	"luna":  {"FRAG": 15.8, "FUEL": 8.5,  "FOOD": 22.0, "ORE": 21.5, "MACHINERY": 23.0},
-	"mars":  {"FRAG": 12.8, "FUEL": 16.5, "FOOD": 17.5, "ORE": 16.5, "MACHINERY": 13.8},
-	"ceres": {"FRAG": 11.2, "FUEL": 24.5, "FOOD": 27.5, "ORE": 11.5, "MACHINERY": 29.5},
+	"earth": {"FRAG": 23.0, "FUEL": 14.5, "FOOD": 11.5, "ORE": 31.0, "MACHINERY": 18.0},
+	"luna":  {"FRAG": 18.0, "FUEL": 8.5,  "FOOD": 19.0, "ORE": 24.5, "MACHINERY": 23.0},
+	"mars":  {"FRAG": 13.0, "FUEL": 16.5, "FOOD": 18.5, "ORE": 15.0, "MACHINERY": 13.0},
+	"ceres": {"FRAG": 10.0, "FUEL": 24.5, "FOOD": 30.0, "ORE": 9.5,  "MACHINERY": 31.0},
 }
 
 ## Base orbital transit distances, discrete rounds, and fuel burn requirements.
+## Ceres corridor fuel trimmed (#228/#250/#252) so high Ceres FUEL prices don't kill Belt runs.
 const ROUTES: Dictionary = {
 	"earth:luna":  {"rounds": 1, "fuel": 5},
 	"luna:earth":  {"rounds": 1, "fuel": 5},
@@ -35,12 +38,12 @@ const ROUTES: Dictionary = {
 	"mars:earth":  {"rounds": 2, "fuel": 15},
 	"luna:mars":   {"rounds": 2, "fuel": 15},
 	"mars:luna":   {"rounds": 2, "fuel": 15},
-	"mars:ceres":  {"rounds": 2, "fuel": 20},
-	"ceres:mars":  {"rounds": 2, "fuel": 20},
-	"earth:ceres": {"rounds": 3, "fuel": 30},
-	"ceres:earth": {"rounds": 3, "fuel": 30},
-	"luna:ceres":  {"rounds": 3, "fuel": 30},
-	"ceres:luna":  {"rounds": 3, "fuel": 30},
+	"mars:ceres":  {"rounds": 2, "fuel": 12},
+	"ceres:mars":  {"rounds": 2, "fuel": 12},
+	"earth:ceres": {"rounds": 3, "fuel": 18},
+	"ceres:earth": {"rounds": 3, "fuel": 18},
+	"luna:ceres":  {"rounds": 3, "fuel": 18},
+	"ceres:luna":  {"rounds": 3, "fuel": 18},
 }
 
 ## Asteroid belt routes subject to Belt Authority toll and cargo decay.
@@ -104,10 +107,13 @@ const ALIGNMENT_WINDOWS: Array[Dictionary] = [
 ]
 
 ## Engine tier upgrades: (minimum trip length in rounds, rounds cut).
-const ENGINE_CUTS: Array = [[3, 1], [0, 0]]
+## Tier 1: -1 round on 3+ round trips.
+## Tier 2: fuel efficiency tier (-40% fuel burn, see ENGINE_FUEL_CUTS).
+## Tier 3: -1 round on 2+ round trips (Overdrive Fusion Torch).
+const ENGINE_CUTS: Array = [[3, 1], [0, 0], [2, 1]]
 
-## Engine tier fuel burn cuts (tier 0, 1, 2).
-const ENGINE_FUEL_CUTS: Array[float] = [0.0, 0.0, 0.40]
+## Engine tier fuel burn cuts (tier 0, 1, 2, 3).
+const ENGINE_FUEL_CUTS: Array[float] = [0.0, 0.0, 0.40, 0.55]
 
 ## Normalize commodity name/alias to canonical symbol.
 static func normalize_commodity(name: String) -> String:

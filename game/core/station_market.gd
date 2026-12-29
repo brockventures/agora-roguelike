@@ -22,6 +22,13 @@ const PLAYER_ID: String = "player"
 const MAKER_ID: String = "ares_heavy"
 const MAKER_NAME: String = "ARES HEAVY"
 const DEPTH_LEVELS: int = 5
+## 5-level resting book depth curve: qty = base + (level + 1) * step.
+## Sized so upgraded Cargo Hold T2/T3 (225/350 units) clear without hitting an empty wall:
+## base bid = 46+64+82+100+118 = 410, base ask = 40+56+72+88+104 = 360.
+const BID_DEPTH_BASE: int = 28
+const BID_DEPTH_STEP: int = 18
+const ASK_DEPTH_BASE: int = 24
+const ASK_DEPTH_STEP: int = 16
 
 var books: Dictionary = {}
 ## Active crisis modifiers (CrisisDeck.market_mods()): entries of
@@ -90,12 +97,12 @@ func seed_book(station: String, commodity: String) -> bool:
 	var book := OrderBook.new(c)
 	for i in DEPTH_LEVELS:
 		_seq += 1
-		book.insert_order(_maker_order(maker, c, "bid", maxi(1, (15 + (i + 1) * 8) * depth_bps / 10000), maxi(1, best_bid - i * step)))
+		book.insert_order(_maker_order(maker, c, "bid", maxi(1, (BID_DEPTH_BASE + (i + 1) * BID_DEPTH_STEP) * depth_bps / 10000), maxi(1, best_bid - i * step)))
 		var ask_px: int = best_ask + i * step
 		if ask_bps != 0:
 			# Side-specific price: the ask ladder only (bids are untouched).
 			ask_px = maxi(1, int(round(float(ask_px) * float(10000 + ask_bps) / 10000.0)))
-		book.insert_order(_maker_order(maker, c, "ask", maxi(1, (12 + (i + 1) * 7) * ask_depth_bps / 10000), ask_px))
+		book.insert_order(_maker_order(maker, c, "ask", maxi(1, (ASK_DEPTH_BASE + (i + 1) * ASK_DEPTH_STEP) * ask_depth_bps / 10000), ask_px))
 	books[book_key(s, c)] = book
 	book_changed.emit(s, c)
 	return true
@@ -213,12 +220,12 @@ func _mods_for(station: String, commodity: String) -> Dictionary:
 
 
 ## Total ask quantity a freshly seeded book carries at a folded ask-depth factor
-## (the integer ladder seed_book builds: 12 + 7 x level units, scaled and floored
-## per level). Titan Cryo-Hydro (Epic 3 task 5) sizes its hoard in these units.
+## (the integer ladder seed_book builds: ASK_DEPTH_BASE + ASK_DEPTH_STEP x level units,
+## scaled and floored per level). Titan Cryo-Hydro (Epic 3 task 5) sizes its hoard in these units.
 static func ask_qty_at(ask_depth_bps: int) -> int:
 	var total: int = 0
 	for i in DEPTH_LEVELS:
-		total += maxi(1, (12 + (i + 1) * 7) * ask_depth_bps / 10000)
+		total += maxi(1, (ASK_DEPTH_BASE + (i + 1) * ASK_DEPTH_STEP) * ask_depth_bps / 10000)
 	return total
 
 

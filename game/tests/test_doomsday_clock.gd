@@ -45,8 +45,8 @@ func test_init_defaults() -> String:
 		return "expected 0 accrued interest, got %d" % clock.accrued_interest
 	if clock.get_total_debt() != 0:
 		return "expected 0 total debt, got %d" % clock.get_total_debt()
-	if clock.base_burn_per_second != 8:
-		return "expected 8 base burn rate, got %d" % clock.base_burn_per_second
+	if clock.base_burn_per_second != 5:
+		return "expected 5 base burn rate, got %d" % clock.base_burn_per_second
 	if clock.interest_rate_bps_per_minute != 100:
 		return "expected 100 bps interest rate, got %d" % clock.interest_rate_bps_per_minute
 	return "ok"
@@ -89,7 +89,7 @@ func test_pressure_ramps_over_the_longer_run() -> String:
 	var old := DoomsdayClock.new(36000, 0, 25, 300)
 	old.step_ticks(36000)
 	var ratio_bps: int = clock.total_burn_accrued * 10000 / maxi(1, old.total_burn_accrued)
-	if ratio_bps < 8000 or ratio_bps > 12000:
+	if ratio_bps < 5500 or ratio_bps > 7500:
 		return "a 120-round run burns %d bps of the old 40-round total (%d vs %d)" % [ratio_bps, clock.total_burn_accrued, old.total_burn_accrued]
 	return "ok"
 

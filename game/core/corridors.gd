@@ -99,9 +99,21 @@ static func piracy_odds_bps(rc: RunController, origin: String, dest: String, lan
 	return rc.piracy_odds_bps() * int(rating(origin, dest, lane_id)["piracy_bps"]) / BPS
 
 
-## A throwaway Piracy desk carrying the world's privateer contracts and seeded for the roll.
-static func _desk(w: Barons, rc: RunController, round_num: int) -> Piracy:
-	var desk := Piracy.new(true, null, null, StableHash.hash32("rival-raid-%d-%d" % [rc.run_seed, round_num]))
+## Returns the run's persistent Bags deck for corridor piracy and hazard rolls so
+## anti-streak marble-bag protection works across departures (#139, #228).
+static func bags_for(rc: RunController) -> Bags:
+	if rc == null:
+		return null
+	if rc.corridor_bags == null:
+		rc.corridor_bags = Bags.new("corridors", null, rc.run_seed)
+	return rc.corridor_bags
+
+
+## A Piracy desk carrying the world's privateer contracts and seeded for the roll.
+## `use_persistent_bags` is true for live rolls (`raid()`) and false for read-only `quote()`.
+static func _desk(w: Barons, rc: RunController, round_num: int, use_persistent_bags: bool = false) -> Piracy:
+	var p_bags: Bags = bags_for(rc) if use_persistent_bags else null
+	var desk := Piracy.new(true, null, p_bags, StableHash.hash32("rival-raid-%d-%d" % [rc.run_seed, round_num]))
 	if w != null:
 		desk.load_privateer_contracts(w.desk().privateer_contracts())
 	return desk
@@ -171,10 +183,11 @@ static func quote(rc: RunController, origin: String, dest: String, lane_id: Stri
 	}
 
 
-static func _hazards(rc: RunController, round_num: int) -> Hazards:
+static func _hazards(rc: RunController, round_num: int, use_persistent_bags: bool = false) -> Hazards:
 	var d: Dictionary = data().get("hazard", {})
 	var seed_v: int = StableHash.hash32("corridor-hazard-%d-%d" % [rc.run_seed, round_num])
-	return Hazards.new([float(int(d.get("delay_bps", 0))) / float(BPS), float(int(d.get("loss_bps", 0))) / float(BPS)], null, null, seed_v)
+	var p_bags: Bags = bags_for(rc) if use_persistent_bags else null
+	return Hazards.new([float(int(d.get("delay_bps", 0))) / float(BPS), float(int(d.get("loss_bps", 0))) / float(BPS)], null, p_bags, seed_v)
 
 
 ## Takes `want` units from the hold, dearest commodity first (ties by id), stopping early
@@ -237,7 +250,7 @@ static func raid(w: Barons, rc: RunController, info: Dictionary, round_num: int,
 	var apply_bounty: bool = not bounty_row.is_empty() and value >= maxi(floor_v, bounty_min)
 	var rate: Dictionary = rating(origin, dest, lane_id)
 	var sp: RivalFleet = w.rival(str(bounty_row.get("sponsor", ""))) if apply_bounty else null
-	var desk: Piracy = _desk(w if apply_bounty else null, rc, round_num)
+	var desk: Piracy = _desk(w if apply_bounty else null, rc, round_num, true)
 	var com: String = str(hold["commodity"])
 	var tid: String = "raid-%d-%s-%s" % [round_num, origin, dest]
 	var res = desk.roll_departure(tid, StationMarket.PLAYER_ID, origin, dest, bool(rate["belt"]), com, int(rc.cargo.get(com, 0)), false, round_num,
@@ -288,7 +301,7 @@ static func hazard(w: Barons, rc: RunController, info: Dictionary, round_num: in
 	var origin: String = str(info.get("origin", ""))
 	var dest: String = str(info.get("destination", ""))
 	var lane_id: String = str(info.get("lane", ""))
-	var hz: Hazards = _hazards(rc, round_num)
+	var hz: Hazards = _hazards(rc, round_num, true)
 	var f: float = float(hazard_factor_bps(origin, dest, lane_id, round_num)) / float(BPS)
 	var d_odds_bps: int = rc.delay_odds_bps()
 	var l_odds_bps: int = rc.hazard_odds_bps()
