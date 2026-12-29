@@ -124,6 +124,12 @@ func _input(event: InputEvent) -> void:
 	if settings_menu.is_open:
 		if event is InputEventMouseMotion:
 			return
+		if event is InputEventMouseButton and event.is_pressed() and _settings_view != null:
+			if _settings_view.handle_mouse_event(event):
+				_refresh_settings()
+				if is_inside_tree():
+					get_viewport().set_input_as_handled()
+				return
 		var is_stick: bool = event is InputEventJoypadMotion
 		if not is_stick and not event.is_pressed():
 			return
@@ -226,8 +232,9 @@ func _build_column() -> void:
 	var col := VBoxContainer.new()
 	col.anchor_top = 0.5
 	col.anchor_bottom = 0.5
-	col.anchor_right = 0.44
+	col.anchor_right = 0.0
 	col.offset_left = 80.0
+	col.offset_right = 560.0
 	col.offset_top = -280.0
 	col.offset_bottom = 280.0
 	col.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -237,6 +244,9 @@ func _build_column() -> void:
 
 	_word_label = Label.new()
 	_word_label.text = Loc.t("TITLE_WORDMARK")
+	_word_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_word_label.custom_minimum_size = Vector2(480.0, 0.0)
+	_word_label.size = Vector2(480.0, 0.0)
 	_word_label.add_theme_font_override("font", HudTheme.role_font(HudTheme.ROLE_DISPLAY))
 	_word_label.add_theme_font_size_override("font_size", WORDMARK_SIZE)
 	_word_label.add_theme_color_override("font_color", WORDMARK_COLOR)
@@ -324,9 +334,11 @@ func _build_footer() -> void:
 	_capture_label.anchor_top = 1.0
 	_capture_label.anchor_bottom = 1.0
 	_capture_label.offset_left = 80.0
-	_capture_label.offset_top = -82.0
-	_capture_label.offset_right = 900.0
-	_capture_label.offset_bottom = -54.0
+	_capture_label.offset_top = -102.0
+	_capture_label.offset_right = 560.0
+	_capture_label.offset_bottom = -58.0
+	_capture_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_capture_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_capture_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.add_child(_capture_label)
 	_foot_label = Label.new()
@@ -336,9 +348,11 @@ func _build_footer() -> void:
 	_foot_label.anchor_top = 1.0
 	_foot_label.anchor_bottom = 1.0
 	_foot_label.offset_left = 80.0
-	_foot_label.offset_top = -48.0
-	_foot_label.offset_right = 900.0
-	_foot_label.offset_bottom = -16.0
+	_foot_label.offset_top = -54.0
+	_foot_label.offset_right = 560.0
+	_foot_label.offset_bottom = -12.0
+	_foot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_foot_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_foot_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.add_child(_foot_label)
 

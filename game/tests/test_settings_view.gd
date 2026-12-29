@@ -313,3 +313,24 @@ func test_settings_menu_accepts_m0_actions_and_stick_flick_hysteresis() -> Strin
 
 	m.handle_event(_m0_act(M0Loop.ACT_CANCEL))
 	return "ok" if not m.is_open else "M0Loop.ACT_CANCEL did not close SettingsMenu"
+
+
+func test_settings_view_mouse_click_toggle_close_and_bind_width() -> String:
+	var m := _menu()
+	var v := _view(m, Vector2(1000.0, 560.0))
+	if SettingsView.BIND_ZONE_MAX_W <= 240.0:
+		v.free()
+		return "expected widened BIND_ZONE_MAX_W > 240, got %.1f" % SettingsView.BIND_ZONE_MAX_W
+	var crt_idx: int = _row_of(m, SettingsMenu.Row.CRT)
+	var crt_before: bool = m.settings.crt_filter
+	var crt_hit: bool = v.handle_click(v.row_rect(crt_idx).get_center())
+	var crt_after: bool = m.settings.crt_filter
+	var close_idx: int = _row_of(m, SettingsMenu.Row.CLOSE)
+	var close_hit: bool = v.handle_click(v.row_rect(close_idx).get_center())
+	var closed: bool = not m.is_open
+	v.free()
+	if not crt_hit or crt_before == crt_after:
+		return "mouse click on CRT row did not toggle (hit=%s before=%s after=%s)" % [str(crt_hit), str(crt_before), str(crt_after)]
+	if not close_hit or not closed:
+		return "mouse click on CLOSE button did not close SettingsMenu (hit=%s closed=%s)" % [str(close_hit), str(closed)]
+	return "ok"

@@ -382,6 +382,8 @@ func test_settings_round_trip_through_settings_json() -> String:
 	s.rebind("m0_tab_next", _key(KEY_T))
 	s.set_text_scale(1.15)
 	s.set_palette(Palette.DEUTERANOPIA)
+	s.set_crt_filter(true)
+	# LOCALE_PSEUDO is QA-only (excluded from release Loc.CHOICES); saving it sanitizes to LOCALE_EN on load.
 	s.set_locale(Loc.LOCALE_PSEUDO)
 	var err: Error = s.save(store)
 	_reset_globals()  # as if the game restarted
@@ -395,11 +397,11 @@ func test_settings_round_trip_through_settings_json() -> String:
 		for ev in InputMap.action_get_events("m0_speed"):
 			if ev is InputEventJoypadButton:
 				speed_pads.append(ev.button_index)
-		if loaded.text_scale != 1.15 or loaded.palette != Palette.DEUTERANOPIA or loaded.locale != Loc.LOCALE_PSEUDO:
+		if loaded.text_scale != 1.15 or loaded.palette != Palette.DEUTERANOPIA or not loaded.crt_filter or loaded.locale != Loc.LOCALE_EN:
 			err_msg = "scalars lost: %s" % str(loaded.to_dict())
 		elif loaded.bindings != s.bindings:
 			err_msg = "bindings lost"
-		elif speed_pads != [15] or Palette.current() != Palette.DEUTERANOPIA or Loc.current() != Loc.LOCALE_PSEUDO:
+		elif speed_pads != [15] or Palette.current() != Palette.DEUTERANOPIA or Loc.current() != Loc.LOCALE_EN:
 			err_msg = "load did not reach InputMap/Palette/Loc: %s" % str(speed_pads)
 		elif not InputMap.action_has_event("m0_tab_next", _key(KEY_T)):
 			err_msg = "key binding not live"
@@ -718,4 +720,118 @@ func test_project_action_has_readable_joy_name() -> String:
 	var txt: String = InputRemap.binding_text(InputRemap.defaults()[M0Loop.ACT_PROJECT], M0Loop.ACT_PROJECT)
 	if label == "Btn16" or txt.contains("Btn16") or not txt.contains(label):
 		return "m0_project joy name not readable: label='%s' text='%s'" % [label, txt]
+	return "ok"
+
+
+func test_ux_prompts_tags_crisis_summary_and_modal_mouse() -> String:
+	var scene := _scene(1.0)
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	# 1. On Tab.MAP with active_station == docked_at: no Depart, no Back.
+	lp.set_tab(M0Loop.Tab.MAP)
+	scene.hud.set_station(rc.docked_at)
+	var map_same: Array = scene.prompts()
+	for p in map_same:
+		if str(p[1]) == scene.tr("HUD_PROMPT_DEPART") or str(p[1]) == scene.tr("HUD_PROMPT_BACK"):
+			scene.free()
+			return "lying MAP prompt when docked at active station: %s" % str(map_same)
+	# Picking another station shows Depart, still no Back.
+	scene.hud.set_station("ceres")
+	var map_other: Array = scene.prompts()
+	var has_depart: bool = false
+	for p in map_other:
+		if str(p[1]) == scene.tr("HUD_PROMPT_DEPART"):
+			has_depart = true
+		if str(p[1]) == scene.tr("HUD_PROMPT_BACK"):
+			scene.free()
+			return "Back prompt leaked on Tab.MAP: %s" % str(map_other)
+	if not has_depart:
+		scene.free()
+		return "Depart prompt missing on Tab.MAP when another station is selected: %s" % str(map_other)
+	# 2. On Tab.FLEET: shows (A) Fit when affordable, else LOCKED.
+	lp.set_tab(M0Loop.Tab.FLEET)
+	rc.cr = 100000
+	lp.upgrade_cursor = 0
+	var fleet_fit: Array = scene.prompts()
+	if fleet_fit.is_empty() or str(fleet_fit[0][1]) != "Fit":
+		scene.free()
+		return "expected (A) Fit on Tab.FLEET when affordable, got %s" % str(fleet_fit)
+	# 3. Crisis PROFITEER tag shows +25% PRICE instead of Acknowledge.
+	var deck: CrisisDeck = lp.crisis_deck
+	var shortage_def: Dictionary = {}
+	for d in deck.data["crises"]:
+		if str(d["id"]) == "localized_shortage":
+			shortage_def = d
+			break
+	deck.active = [{"uid": 10, "id": "localized_shortage", "kind": "shortage", "tier": "early", "name": "Localized Shortage", "text": "Shortage", "band": "low", "station": "mars", "commodity": "MACHINERY", "started_round": 1, "expires_round": 5, "rounds": 4, "effects": shortage_def["effects"].duplicate()}]
+	deck.awaiting_ack = [10]
+	lp.overlay_state = M0Loop.OVERLAY_CRISIS
+	var cm: Dictionary = scene._crisis_model()
+	var prof_tag: String = ""
+	for r in cm["rows"]:
+		if str(r.get("name", "")) == scene.tr("CRISIS_ACT_PROFITEER"):
+			prof_tag = str(r.get("tag", ""))
+	if prof_tag != "+25% PRICE":
+		scene.free()
+		return "expected PROFITEER tag '+25%% PRICE', got '%s'" % prof_tag
+	# 4. SUM_SEV_FILINGS omitted when filings == 0.
+	lp.overlay_state = M0Loop.OVERLAY_COLLAPSED
+	lp.collapse_phase = M0Loop.PHASE_SUMMARY
+	var sm: Dictionary = scene._summary_model()
+	for r in sm["rows"]:
+		if str(r.get("kind", "")) == "kv" and str(r.get("key", "")).begins_with("FILINGS"):
+			scene.free()
+			return "SUM_SEV_FILINGS row leaked with 0 filings: %s" % str(sm["rows"])
+	# 5. DeskNotes stays populated behind Chapter 11 modal.
+	lp.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	var ch11_notes: Array = scene._card_notes()
+	if ch11_notes.is_empty():
+		scene.free()
+		return "DeskNotes empty behind Chapter 11 modal"
+	# 6. Favorable board tag PIPELINE (YOURS) / AUCTION / NEEDED is not colored RUST_DARK.
+	lp.overlay_state = M0Loop.OVERLAY_NONE
+	deck.active = []
+	deck.awaiting_ack = []
+	rc.world = Barons.for_new_run()
+	lp.market.set_world(rc.world)
+	rc.world.state("ares_heavy").holder = Takeover.PLAYER
+	rc.docked_at = "mars"
+	scene.hud.set_station("mars")
+	lp.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+	var found_yours_good: bool = false
+	for row in scene._board["rows"]:
+		var chip: HudKit.Plate = row["chip"]
+		var lbl: Label = chip.get_meta("text")
+		if chip.visible and lbl.text == scene.tr("TAG_PIPELINE_YOURS"):
+			if chip.fill == HudTheme.RUST_DARK:
+				scene.free()
+				return "favorable tag PIPELINE (YOURS) colored RUST_DARK"
+			found_yours_good = true
+	if not found_yours_good:
+		scene.free()
+		return "did not find PIPELINE (YOURS) chip on Mars board"
+	# 7. Header PadView stays visible at 1.3x pseudo.
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	scene.settings.text_scale = 1.3
+	scene.apply_text_scale()
+	var pv_vis: bool = (scene._hdr["view"] as CanvasItem).visible
+	Loc.set_locale(Loc.LOCALE_EN)
+	# 8. ResolutionPanel footer mouse click advances modal.
+	scene.settings.text_scale = 1.0
+	scene.apply_text_scale()
+	lp.overlay_state = M0Loop.OVERLAY_COLLAPSED
+	lp.collapse_phase = M0Loop.PHASE_SUMMARY
+	scene._refresh_readouts()
+	var clicked_footer: bool = false
+	for entry in scene._res_action_rects:
+		if str(entry["action"]) == M0Loop.ACT_SUBMIT:
+			clicked_footer = scene.handle_resolution_mouse_click((entry["rect"] as Rect2).get_center())
+			break
+	var moved_to_perks: bool = clicked_footer and lp.collapse_phase == M0Loop.PHASE_PERKS
+	scene.free()
+	if not pv_vis:
+		return "PadView menu prompt hidden at 1.3x pseudo"
+	if not moved_to_perks:
+		return "clicking ResolutionPanel footer Submit did not advance to PHASE_PERKS"
 	return "ok"

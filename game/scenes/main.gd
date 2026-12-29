@@ -224,11 +224,17 @@ func _input(event: InputEvent) -> void:
 func handle_input(event: InputEvent) -> bool:
 	if settings_menu != null:
 		if settings_menu.is_open:
+			if event is InputEventMouseButton and event.is_pressed() and settings_view != null:
+				if settings_view.handle_mouse_event(event):
+					return true
 			return settings_menu.handle_event(event)
 		if InputMap.has_action(InputRemap.ACT_SETTINGS) and event.is_action_pressed(InputRemap.ACT_SETTINGS) and not event.is_echo():
 			if loop != null:
 				loop._held.clear()
 			settings_menu.open()
+			return true
+	if resolution_modal != null and resolution_modal.visible and event is InputEventMouseButton and event.is_pressed():
+		if handle_resolution_mouse_event(event):
 			return true
 	if _onb_hold != "":
 		_onb_update()  # a modal or Start since the last frame has already ended the hold
@@ -1356,12 +1362,24 @@ func _layout_header(tab_names: Array) -> void:
 	kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
 	var show_mark: bool = true
 	var show_view: bool = true
+	var view_compact: bool = false
 	var start: float = 20.0 + wl + 20.0 + 3.0 + 12.0
+	var min_chips: float = 0.0
+	for k in chips.size():
+		var cl_m: Label = chips[k]["label"]
+		var cv_m: Label = chips[k]["value"]
+		min_chips += maxf(kit.narrowest_width(cl_m, cl_m.text), kit.narrowest_width(cv_m, cv_m.text)) + 16.0
+	# Preserve the functional (VIEW) Menu prompt ahead of the decorative wordmark.
 	if start + tabs_w + 16.0 + view.size.x + 16.0 + total > 1276.0:
-		show_view = false
-	if start + tabs_w + 16.0 + total > 1276.0:
 		show_mark = false
 		start = 20.0
+	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
+		view_compact = true
+		kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), "", HudTheme.BONE_DIM)
+	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
+		show_view = false
+	if not view_compact:
+		kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
 	wordmark_label.visible = show_mark
 	(_hdr["rule"] as CanvasItem).visible = show_mark
 	view.visible = show_view
@@ -1729,7 +1747,8 @@ func _map_text() -> String:
 	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
 	var dest_name: String = Loc.station(hud.active_station)
 	if str(plan["reason"]) == "SAME_STATION":
-		out.append(tr("MAP_PICK"))
+		# Keep docked parchment free of manual-speak ("MAP_PICK" stays reserved in CSV).
+		pass
 	elif int(plan["rounds"]) > 0:
 		if hud.active_lane != "":
 			var lane_name: String = Loc.data_text("LANE_%s_NAME" % hud.active_lane.to_upper(), str(Corridors.smuggle_lane(controller.docked_at, hud.active_station, hud.active_lane).get("name", "")))
@@ -2155,17 +2174,31 @@ func _build_ticket() -> void:
 func prompts() -> Array:
 	var out: Array = []
 	var in_transit: bool = controller != null and controller.is_in_transit()
+	var on_map: bool = loop == null or loop.tab == M0Loop.Tab.MAP
+	var on_fleet: bool = loop != null and loop.tab == M0Loop.Tab.FLEET
+	var on_market: bool = loop != null and loop.tab == M0Loop.Tab.MARKET
 	if _onb_hold != "":
 		# A tutorial hold takes the A press (Main consumes it before M0Loop), so A is continue.
 		out.append([tr("HUD_PAD_A"), tr("HUD_PROMPT_NEXT")])
 	elif not in_transit:
-		var depart: bool = loop != null and loop.tab == M0Loop.Tab.MAP
-		if depart:
-			out.append([tr("HUD_PAD_A"), tr("HUD_PROMPT_DEPART")])
+		if on_map:
+			if controller != null and hud != null and hud.active_station != controller.docked_at:
+				out.append([tr("HUD_PAD_A"), tr("HUD_PROMPT_DEPART")])
+		elif on_fleet:
+			var can_fit: bool = bool(FleetView.can_buy_upgrade(controller, loop.selected_upgrade_id()).get("ok", false))
+			out.append([tr("HUD_PAD_A"), "Fit" if can_fit else tr("HUD_ACT_LOCKED")])
 		else:
 			var can_sub: bool = hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order()
-			out.append([tr("HUD_PAD_A"), tr("HUD_PROMPT_SUBMIT") if can_sub else tr("HUD_ACT_LOCKED")])
-	out.append([tr("HUD_PAD_B"), tr("HUD_PROMPT_BACK")])
+			var auction_open: bool = false
+			if controller != null and controller.world != null and hud != null:
+				var au: Dictionary = controller.world.auction_at(hud.active_station, controller.get_current_round(), controller.run_seed)
+				auction_open = not au.is_empty() and str(au.get("commodity", "")) == hud.active_commodity.to_upper()
+			out.append([tr("HUD_PAD_A"), ("Queue Bid" if auction_open else tr("HUD_PROMPT_SUBMIT")) if can_sub else tr("HUD_ACT_LOCKED")])
+	if not on_map:
+		var has_queued_auction: bool = false
+		if on_market and controller != null and controller.world != null and controller.docked_at != "":
+			has_queued_auction = not controller.world.auction_orders(controller.docked_at, controller.get_current_round(), controller.run_seed).is_empty()
+		out.append([tr("HUD_PAD_B"), "Withdraw" if has_queued_auction else tr("HUD_PROMPT_BACK")])
 	var can_ch11: bool = not in_transit and controller != null and (controller.pending_bankruptcy or bool(controller.assess().get("insolvent", false)))
 	if can_ch11:
 		out.append([tr("HUD_PAD_X"), tr("HUD_PROMPT_CH11")])
@@ -2437,6 +2470,10 @@ func _card_notes() -> Array:
 	# What the corp has adopted this run (#160): last, because every entry above is about the
 	# book or the crisis in front of the player and this is the standing sheet.
 	out.append_array(_policy_notes())
+	if out.is_empty() and loop != null and loop.overlay_state == M0Loop.OVERLAY_CHAPTER_11 and controller != null:
+		var a_ch11: Dictionary = controller.assess()
+		out.append({"kind": "chip", "text": tr("CH11_EYEBROW"), "bg": HudTheme.RUST_DARK, "fg": HudTheme.BONE})
+		out.append({"kind": "line", "text": tr("CH11_INSOLVENT") % [_fmt(int(a_ch11["total_debt"])), _fmt(int(a_ch11["liquidation_value"]))], "color": HudTheme.INK})
 	return out
 
 
@@ -2606,26 +2643,50 @@ func _refresh_board() -> void:
 			var lad: Dictionary = loop.market.ladder(st, c, 1)
 			e["bid"] = float(lad["best_bid"])
 			e["ask"] = float(lad["best_ask"])
-			var tag: String = loop.crisis_deck.tag_for(st, c) if loop.crisis_deck != null else ""
+			var crisis_tag: String = loop.crisis_deck.tag_for(st, c) if loop.crisis_deck != null else ""
+			var tag: String = crisis_tag
 			# A squeezed, hoarded or auctioned book shows that tag in place of its pipeline tag
 			# (the row has no room for both in the pseudo locale); the notes still list the pipeline.
-			var pipe: String = loop.squeeze_tag(st, c)
-			if pipe == "":
-				pipe = loop.hoard_tag(st, c)
-			if pipe == "":
-				pipe = loop.lever_tag(st, c)
-			if pipe == "":
-				pipe = loop.auction_tag(st, c)
-			if pipe == "":
-				pipe = loop.rescue_tag(st, c)
-			if pipe == "":
-				pipe = loop.pipeline_tag(st, c)
+			var pipe: String = ""
+			var pipe_tone: String = "bad"
+			var sq: String = loop.squeeze_tag(st, c)
+			if sq != "":
+				pipe = sq
+				pipe_tone = "bad"
+			else:
+				var hd: String = loop.hoard_tag(st, c)
+				if hd != "":
+					pipe = hd
+					var h_info: Dictionary = controller.world.hoard_on(st, c) if (controller != null and controller.world != null) else {}
+					pipe_tone = "good" if str(h_info.get("phase", "")) == TitanCryoHydro.PHASE_RELEASING else "bad"
+				else:
+					var lv: String = loop.lever_tag(st, c)
+					if lv != "":
+						pipe = lv
+						pipe_tone = "neutral" if (lv == tr("TAG_FORCED_SALE") or lv.begins_with(tr("TAG_SELL_PRESSURE").split(" ")[0])) else "bad"
+					else:
+						var auc: String = loop.auction_tag(st, c)
+						if auc != "":
+							pipe = auc
+							pipe_tone = "neutral"
+						else:
+							var rsc: String = loop.rescue_tag(st, c)
+							if rsc != "":
+								pipe = rsc
+								pipe_tone = "good" if rsc != tr("TAG_RESCUE_NO_ASK") else "bad"
+							else:
+								var pp: String = loop.pipeline_tag(st, c)
+								if pp != "":
+									pipe = pp
+									pipe_tone = "good" if pp == tr("TAG_PIPELINE_YOURS") else "bad"
 			if pipe != "":
 				tag = pipe if tag == "" else "%s, %s" % [pipe, tag]
 			e["tag"] = tag
+			e["tag_tone"] = "bad" if crisis_tag != "" else pipe_tone
 		else:
 			e["base"] = float(Transit.BASE_PRICES[st][c])
 			e["tag"] = tr("BOARD_BASE") % float(Transit.BASE_PRICES[st][c])
+			e["tag_tone"] = "base"
 		entries.append(e)
 	var maker: String = _maker_name(loop.market.maker_for(st))
 	if not _changed("board", [entries, st, hud.active_commodity, maker, Palette.current(), Loc.current()]):
@@ -2634,9 +2695,10 @@ func _refresh_board() -> void:
 		return
 	var p: Panel = market_modal
 	var b: Dictionary = _board
+	var tight: bool = settings.text_scale > 1.0
 	var x0: float = HudLayout.BORDER + HudLayout.PAD
 	var w: float = p.size.x - 2.0 * x0
-	var y: float = HudLayout.BORDER + 8.0
+	var y: float = HudLayout.BORDER + (5.0 if tight else 8.0)
 	var eb: Label = b["eyebrow"]
 	var ti: Label = b["title"]
 	var hi: Label = b["hint"]
@@ -2654,11 +2716,11 @@ func _refresh_board() -> void:
 	ti.size = Vector2(kit.natural_width(ti, ti.text) + 2.0, th)
 	hi.position = Vector2(x0 + w - hw, y + (eh + th - HudKit.line_height(hi)) * 0.5)
 	hi.size = Vector2(hw, HudKit.line_height(hi))
-	y += eh + th + 6.0
+	y += eh + th + (3.0 if tight else 6.0)
 	var rule: HudKit.Plate = b["rule"]
 	rule.position = Vector2(HudLayout.BORDER, y)
 	rule.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
-	y += 2.0 + 6.0
+	y += 2.0 + (3.0 if tight else 6.0)
 	var w_px: float = 0.0
 	var rows: Array = b["rows"]
 	for r in rows:
@@ -2680,12 +2742,13 @@ func _refresh_board() -> void:
 	cb.size = Vector2(w_px, ch)
 	ca.position = Vector2(x_ask, y)
 	ca.size = Vector2(w_px, ch)
-	y += ch + 4.0
+	y += ch + (2.0 if tight else 4.0)
 	var mark_w: float = maxf(16.0, kit.natural_width((rows[0] as Dictionary)["marker"], tr("HUD_LADDER_MARKER")) + 2.0)
 	var name_x: float = x0 + 8.0 + mark_w + 8.0
 	cn.position.x = name_x
 	cn.size.x = maxf(0.0, x_bid - name_x - 8.0)
 	var name_w: float = x_bid - 8.0 - name_x
+	var row_pad_v: float = 3.0 if tight else 5.0
 	for i in rows.size():
 		var r: Dictionary = rows[i]
 		var e: Dictionary = entries[i]
@@ -2694,55 +2757,87 @@ func _refresh_board() -> void:
 		var chip: HudKit.Plate = r["chip"]
 		var tag: String = str(e["tag"])
 		chip.visible = tag != ""
-		var rh: float = maxf(32.0, HudKit.line_height(nm) + 10.0)
 		var nh: float = HudKit.line_height(nm)
+		var name_nat: float = kit.natural_width(nm, Loc.commodity(str(e["c"])))
+		var rh: float = maxf(26.0 if tight else 32.0, nh + 2.0 * row_pad_v)
 		var chip_h: float = 0.0
+		var chip_inline: bool = false
 		if tag != "":
-			var alarm: bool = bool(e["live"])
-			kit.set_tag(chip, tag, HudTheme.RUST_DARK if alarm else HudTheme.SLATE, HudTheme.BONE, name_w)
+			var tone: String = str(e.get("tag_tone", "bad" if bool(e["live"]) else "base"))
+			var chip_bg: Color = HudTheme.SLATE
+			var chip_fg: Color = HudTheme.BONE
+			match tone:
+				"good":
+					chip_bg = HudTheme.TEAL_DARK
+					chip_fg = HudTheme.BONE
+				"neutral":
+					chip_bg = HudTheme.OCHRE
+					chip_fg = HudTheme.INK
+				"bad":
+					chip_bg = HudTheme.RUST_DARK
+					chip_fg = HudTheme.BONE
+			var inline_max: float = name_w - name_nat - 8.0
+			if inline_max >= 64.0:
+				kit.set_tag(chip, tag, chip_bg, chip_fg, inline_max)
+				if chip.size.x <= inline_max + 0.5 and chip.size.y <= nh + 8.0:
+					chip_inline = true
+			if not chip_inline:
+				kit.set_tag(chip, tag, chip_bg, chip_fg, name_w)
 			chip_h = chip.size.y
-			rh += chip_h + 2.0
+			if chip_inline:
+				rh = maxf(rh, chip_h + 2.0 * row_pad_v)
+			else:
+				rh += chip_h + 1.0
 		var mk: Label = r["marker"]
 		var sel: bool = str(e["c"]) == hud.active_commodity
 		mk.text = tr("HUD_LADDER_MARKER") if sel else ""
 		mk.position = Vector2(x0 + 8.0, y)
-		mk.size = Vector2(mark_w, maxf(32.0, nh + 10.0))
-		nm.position = Vector2(name_x, y + 5.0)
-		nm.size = Vector2(name_w, nh)
+		mk.size = Vector2(mark_w, maxf(26.0 if tight else 32.0, nh + 2.0 * row_pad_v))
+		nm.position = Vector2(name_x, y + row_pad_v)
+		nm.size = Vector2(name_nat + 2.0 if chip_inline else name_w, nh)
 		if tag != "":
-			chip.position = Vector2(nm.position.x, y + 5.0 + nh + 2.0)
+			if chip_inline:
+				chip.position = Vector2(nm.position.x + name_nat + 8.0, y + (rh - chip_h) * 0.5)
+			else:
+				chip.position = Vector2(nm.position.x, y + row_pad_v + nh + 1.0)
 		var bidl: Label = r["bid"]
 		var askl: Label = r["ask"]
 		bidl.text = "%.1f" % float(e["bid"]) if bool(e["live"]) else "—"
 		askl.text = "%.1f" % float(e["ask"]) if bool(e["live"]) else "—"
 		var vh: float = HudKit.line_height(bidl)
-		bidl.position = Vector2(x_bid, y + 5.0)
+		bidl.position = Vector2(x_bid, y + row_pad_v)
 		bidl.size = Vector2(w_px, vh)
-		askl.position = Vector2(x_ask, y + 5.0)
+		askl.position = Vector2(x_ask, y + row_pad_v)
 		askl.size = Vector2(w_px, vh)
 		if sel:
 			_board["sel_rect"] = Rect2(x0, y, w, rh)
-		y += rh + 4.0
+		y += rh + (2.0 if tight else 4.0)
 	var fr: HudKit.Plate = b["foot_rule"]
-	fr.position = Vector2(HudLayout.BORDER, y + 2.0)
+	fr.position = Vector2(HudLayout.BORDER, y + 1.0)
 	fr.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
 	var ft: Label = b["foot"]
 	kit.fit_text(ft, tr("BOARD_HINT"), w)
 	var fh: float = HudKit.line_height(ft)
 	if ft.autowrap_mode != TextServer.AUTOWRAP_OFF:
 		fh = HudKit.wrapped_height(ft, ft.text, w)
-	ft.position = Vector2(x0, y + 10.0)
+	var foot_gap: float = 5.0 if tight else 10.0
+	ft.position = Vector2(x0, y + foot_gap)
 	ft.size = Vector2(w, fh)
-	p.size.y = y + 10.0 + fh + 10.0
+	p.size.y = y + foot_gap + fh + (6.0 if tight else 10.0)
 	_park_below_map_status(p)
 	_update_market_highlight()
 
 
-## Floats a map panel just under the map status text (so neither hides the other), kept above the ticker strip.
+## Floats a map panel just under the map status text (so neither hides the other),
+## clamped in both position and height so its bottom never overlaps ticker_panel.
 func _park_below_map_status(p: Panel) -> void:
+	var min_y: float = HudLayout.MAP_RECT.position.y + 4.0
+	var max_h: float = maxf(64.0, ticker_panel.position.y - 6.0 - min_y)
+	p.size.y = minf(p.size.y, max_h)
 	var top: float = HudLayout.MAP_RECT.position.y + map_label.position.y + map_label.size.y + 8.0
 	var limit: float = ticker_panel.position.y - p.size.y - 6.0
-	p.position.y = maxf(top, HudLayout.BOARD_RECT.position.y) if top <= limit else maxf(HudLayout.MAP_RECT.position.y + 4.0, limit)
+	var want_y: float = maxf(top, HudLayout.BOARD_RECT.position.y) if top <= limit else limit
+	p.position.y = clampf(want_y, min_y, maxf(min_y, limit))
 
 
 func _update_market_highlight() -> void:
@@ -2940,6 +3035,9 @@ func _crisis_model() -> Dictionary:
 			"branch": tr("CRISIS_RELIEVE_COST") % [need_qty, com_name],
 			"tag": tr("CRISIS_RELIEVE_REWARD") % [reward_cr, heat_relief],
 		})
+		var fx: Dictionary = c.get("effects", {}) as Dictionary
+		var price_pct: int = int(fx.get("price_bps", 0)) / 100
+		var profiteer_tag: String = ("+%d%% PRICE" % price_pct) if price_pct > 0 else "NO RELIEF"
 		rows.append({
 			"kind": "perk",
 			"cursor": loop.crisis_cursor == 1,
@@ -2948,7 +3046,7 @@ func _crisis_model() -> Dictionary:
 			"tier": "",
 			"name": tr("CRISIS_ACT_PROFITEER"),
 			"branch": tr("CRISIS_PROFITEER_BRANCH"),
-			"tag": tr("HUD_ACT_ACK"),
+			"tag": profiteer_tag,
 		})
 		var a_label: String = tr("HUD_ACT_ACK") if loop.crisis_cursor == 1 else (tr("CRISIS_ACT_RELIEVE") if can_relieve else tr("HUD_ACT_LOCKED"))
 		actions = [[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")], [tr("HUD_PAD_A"), a_label]]
@@ -3044,8 +3142,9 @@ func _summary_model() -> Dictionary:
 		{"kind": "kv", "key": tr("SUM_ROUNDS"), "value": str(int(r["rounds_survived"]))}]
 	# The Rescue Project's own numbers (#32): the win's stats, or how far a lost run got.
 	rows.append_array(_rescue_summary_rows(r))
-	# The severance calculation: per filing, the peak-net-worth share, per broken baron, total.
-	rows.append({"kind": "kv", "key": tr("SUM_SEV_FILINGS") % [int(r["severance_filings"]), Parachutes.SEVERANCE_PER_FILING], "value": tr("SUM_SEV_VALUE") % int(r["severance_filings_pts"])})
+	# The severance calculation: per filing (only when > 0), the peak-net-worth share, per broken baron, total.
+	if int(r["severance_filings"]) > 0:
+		rows.append({"kind": "kv", "key": tr("SUM_SEV_FILINGS") % [int(r["severance_filings"]), Parachutes.SEVERANCE_PER_FILING], "value": tr("SUM_SEV_VALUE") % int(r["severance_filings_pts"])})
 	rows.append({"kind": "kv", "key": tr("SUM_SEV_PEAK") % ("%.1f" % (float(Parachutes.SEVERANCE_NET_WORTH_BPS) / 100.0)), "value": tr("SUM_SEV_VALUE") % int(r["severance_peak_pts"])})
 	rows.append({"kind": "kv", "key": tr("SUM_SEV_ROUNDS") % [int(r.get("severance_rounds", 0)), Parachutes.SEVERANCE_PER_ROUND], "value": tr("SUM_SEV_VALUE") % int(r.get("severance_rounds_pts", 0))})
 	# A win holds every baron, so its three named rows would be the same three each time: one
@@ -3195,21 +3294,101 @@ func _layout_footer(m: Dictionary, width: float, y: float, actions: Array) -> fl
 	return y + 2.0 + 12.0 + tallest + 12.0 + HudLayout.BORDER if not actions.is_empty() else y + HudLayout.BORDER
 
 
+const RESOLUTION_MAX_HEIGHT: float = 712.0
+var _res_scroll: float = 0.0
+var _res_max_scroll: float = 0.0
+var _res_row_rects: Dictionary = {}
+var _res_action_rects: Array = []
+
+
+## Handles vertical scroll and mouse clicks on ResolutionPanel rows and footer actions.
+func handle_resolution_mouse_event(event: InputEvent) -> bool:
+	if resolution_modal == null or not resolution_modal.visible or not (event is InputEventMouseButton):
+		return false
+	var mb := event as InputEventMouseButton
+	if not mb.pressed:
+		return false
+	var local_pos: Vector2 = mb.position - resolution_modal.position
+	if is_inside_tree():
+		local_pos = resolution_modal.get_global_transform_with_canvas().affine_inverse() * mb.position
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+		if _res_max_scroll > 0.0:
+			_res_scroll = maxf(0.0, _res_scroll - 36.0)
+			_sig.erase("resolution")
+			_refresh_resolution()
+			return true
+		return false
+	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+		if _res_max_scroll > 0.0:
+			_res_scroll = minf(_res_max_scroll, _res_scroll + 36.0)
+			_sig.erase("resolution")
+			_refresh_resolution()
+			return true
+		return false
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		return handle_resolution_mouse_click(local_pos)
+	return false
+
+
+func handle_resolution_mouse_click(local_pos: Vector2) -> bool:
+	if resolution_modal == null or not resolution_modal.visible or loop == null:
+		return false
+	for entry in _res_action_rects:
+		var r: Rect2 = entry["rect"]
+		if r.has_point(local_pos):
+			return loop.dispatch_action(str(entry["action"]))
+	for row_idx in _res_row_rects:
+		var rect: Rect2 = _res_row_rects[row_idx]
+		if rect.has_point(local_pos):
+			var idx: int = int(row_idx)
+			if loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and loop.collapse_phase == M0Loop.PHASE_PERKS:
+				loop.perk_cursor = idx
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+			if loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and loop.collapse_phase == M0Loop.PHASE_HEARING:
+				loop.hearing_cursor = idx
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+			if loop.overlay_state == M0Loop.OVERLAY_POLICY:
+				loop.policy_cursor = idx
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+			if loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE:
+				loop.sovereign_cursor = idx
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+			if loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty():
+				loop.crisis_cursor = idx
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+	return false
+
+
+func _action_for_pad_glyph(pad_btn: String) -> String:
+	if pad_btn == tr("HUD_PAD_B"):
+		return M0Loop.ACT_CANCEL
+	if pad_btn == tr("HUD_PAD_X"):
+		return M0Loop.ACT_CHAPTER_11
+	if pad_btn == tr("HUD_PAD_A"):
+		return M0Loop.ACT_SUBMIT
+	return ""
+
+
 func _refresh_resolution() -> void:
 	resolution_modal.visible = loop.overlay_state != M0Loop.OVERLAY_NONE
 	if not resolution_modal.visible:
 		resolution_label.text = ""
+		_res_scroll = 0.0
+		_res_max_scroll = 0.0
+		_res_row_rects.clear()
+		_res_action_rects.clear()
 		_sig.erase("resolution")
 		return
 	var model: Dictionary = _resolution_model()
-	if not _changed("resolution", [model, Loc.current(), Palette.current()]):
+	if not _changed("resolution", [model, _res_scroll, Loc.current(), Palette.current()]):
 		return
 	var texts: Array = _res["texts"]
 	var kvs: Array = _res["kvs"]
 	var perks: Array = _res["perks"]
 	var rect: Rect2 = HudLayout.MODAL_WIDE_RECT if bool(model["wide"]) else HudLayout.MODAL_RECT
 	var w: float = rect.size.x
-	var y: float = _layout_band(_res, w, str(model["eyebrow"]), str(model["title"]), str(model["band"]), model["actions"])
+	var band_bottom: float = _layout_band(_res, w, str(model["eyebrow"]), str(model["title"]), str(model["band"]), model["actions"])
+	var y: float = band_bottom
 	var x0: float = HudLayout.BORDER + 24.0
 	var inner: float = w - 2.0 * x0
 	y += 18.0
@@ -3251,6 +3430,9 @@ func _refresh_resolution() -> void:
 	var pi: int = 0
 	var perks_below_art: bool = false
 	var cursor_rect: Rect2 = Rect2()
+	_res_row_rects.clear()
+	var perk_row_num: int = 0
+	var body_nodes: Array = []
 	for r in model["rows"]:
 		match str(r["kind"]):
 			"text", "muted":
@@ -3266,6 +3448,7 @@ func _refresh_resolution() -> void:
 				var h: float = HudKit.wrapped_height(l, l.text, rinner)
 				l.position = Vector2(rx, y)
 				l.size = Vector2(rinner, h)
+				body_nodes.append(l)
 				y += h + 8.0
 			"kv":
 				if ki >= kvs.size():
@@ -3292,6 +3475,8 @@ func _refresh_resolution() -> void:
 				k.size = Vector2(binner - vw - 12.0, kh)
 				v.position = Vector2(bx + binner - vw - 2.0, y)
 				v.size = Vector2(vw + 2.0, vh)
+				body_nodes.append(k)
+				body_nodes.append(v)
 				y += rh + 8.0
 			"perk", "start":
 				if pi >= perks.size():
@@ -3317,8 +3502,8 @@ func _refresh_resolution() -> void:
 				# A policy row drops the tier column: ROOT / FORK says the same, and the 27-character
 				# names need the room at 130% in the pseudo locale.
 				var has_tier: bool = is_perk and str(r.get("tier", "")) != ""
-				var w_tier: float = maxf(kit.natural_width(tr_l, "T9"), kit.natural_width(tr_l, tr_l.text)) + 8.0 if has_tier else 0.0
-				var w_tag: float = maxf(maxf(0.0 if r.has("branch_share") else kit.natural_width(tg, "999 locked"), kit.natural_width(tg, tg.text)), 80.0) if is_perk else 0.0
+				var w_tier: float = maxf(kit.natural_width(tr_l, tr("HUD_PERK_TIER") % 9), kit.natural_width(tr_l, tr_l.text)) + 8.0 if has_tier else 0.0
+				var w_tag: float = maxf(maxf(0.0 if r.has("branch_share") else kit.natural_width(tg, tr("PERK_LOCKED") % 999), kit.natural_width(tg, tg.text)), 80.0) if is_perk else 0.0
 				var w_branch: float = minf(kit.natural_width(br, br.text) + 8.0, inner * float(r.get("branch_share", 0.3))) if is_perk else 0.0
 				var x: float = x0 + 4.0 + mark_w + 8.0
 				var tx: float = x
@@ -3347,14 +3532,20 @@ func _refresh_resolution() -> void:
 				tg.size = Vector2(w_tag, tg_h)
 				for key in ["tier", "branch", "tag"]:
 					(pr[key] as CanvasItem).visible = is_perk
+				for key in ["marker", "tier", "name", "branch", "tag"]:
+					body_nodes.append(pr[key])
 				# A dimmed row (a policy an owned one forecloses) reads as unavailable; the pooled
 				# labels take their own colours back on any other row.
 				var dim: bool = bool(r.get("dim", false))
 				nm.add_theme_color_override("font_color", HudTheme.BONE_DIM if dim else HUD_TEXT_COLOR)
 				tg.add_theme_color_override("font_color", HudTheme.BONE_DIM if dim else HUD_TEXT_COLOR)
 				mk.add_theme_color_override("font_color", HUD_TEXT_COLOR)
+				var row_r := Rect2(x0, y, inner, rh)
+				if not dim:
+					_res_row_rects[perk_row_num] = row_r
+				perk_row_num += 1
 				if bool(r["cursor"]):
-					cursor_rect = Rect2(x0, y, inner, rh)
+					cursor_rect = row_r
 				y += rh + 4.0
 	for i in range(ti, texts.size()):
 		(texts[i] as CanvasItem).visible = false
@@ -3366,6 +3557,47 @@ func _refresh_resolution() -> void:
 			(perks[i][key] as CanvasItem).visible = false
 	y = maxf(y, art_bottom) + 6.0
 	var h_total: float = _layout_footer(_res, w, y, model["actions"])
+	var foot_h: float = h_total - y
+	if h_total > RESOLUTION_MAX_HEIGHT:
+		_res_max_scroll = h_total - RESOLUTION_MAX_HEIGHT
+		_res_scroll = clampf(_res_scroll, 0.0, _res_max_scroll)
+		h_total = RESOLUTION_MAX_HEIGHT
+		var foot_y: float = h_total - foot_h
+		_layout_footer(_res, w, foot_y, model["actions"])
+		if art_on:
+			art_plate.position.y -= _res_scroll
+			art_shadow.position.y -= _res_scroll
+			art_plate.visible = art_plate.position.y >= band_bottom - 2.0 and art_plate.position.y + art_plate.size.y <= foot_y + 2.0
+			art_shadow.visible = art_plate.visible
+		for bn in body_nodes:
+			var ctrl := bn as Control
+			ctrl.position.y -= _res_scroll
+			if ctrl.visible and (ctrl.position.y < band_bottom - 2.0 or ctrl.position.y + ctrl.size.y > foot_y + 2.0):
+				ctrl.visible = false
+		if cursor_rect.size != Vector2.ZERO:
+			cursor_rect.position.y -= _res_scroll
+			if cursor_rect.position.y < band_bottom - 2.0 or cursor_rect.position.y + cursor_rect.size.y > foot_y + 2.0:
+				cursor_rect = Rect2()
+		var shifted_rects: Dictionary = {}
+		for rk in _res_row_rects:
+			var rr: Rect2 = _res_row_rects[rk]
+			rr.position.y -= _res_scroll
+			if rr.position.y >= band_bottom - 2.0 and rr.end.y <= foot_y + 2.0:
+				shifted_rects[rk] = rr
+		_res_row_rects = shifted_rects
+	else:
+		_res_max_scroll = 0.0
+		_res_scroll = 0.0
+	_res_action_rects.clear()
+	var act_hosts: Array = _res["actions"]
+	var actions_list: Array = model["actions"]
+	for i in mini(act_hosts.size(), actions_list.size()):
+		var host: Control = act_hosts[i]
+		if not host.visible:
+			continue
+		var act_id: String = _action_for_pad_glyph(str(actions_list[i][0]))
+		if act_id != "":
+			_res_action_rects.append({"rect": Rect2(host.position, host.size).grow(6.0), "action": act_id})
 	resolution_modal.size = Vector2(w, h_total)
 	resolution_modal.position = Vector2(rect.position.x, maxf(72.0, 64.0 + (736.0 - h_total) * 0.5))
 	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE or (loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty())
@@ -3837,17 +4069,23 @@ func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:
 	for spot in spots:
 		placed = []
 		boxes = {}
+		if market_modal != null and market_modal.visible:
+			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position))
+		elif fleet_panel != null and fleet_panel.visible:
+			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(fleet_panel.position, fleet_panel.size), HudLayout.MAP_RECT.position))
 		if spot != null:
 			var card_rect: Rect2 = _route_card_rect_at(spot)
 			(_route_card["plate"] as Control).position = spot
 			placed.append(card_rect)
 			boxes["card"] = card_rect
-		# The SOL tag: under the Sun, else above, else beside it.
-		sol_pos = center + Vector2(-sol_w * 0.5, sol_r + 18.0)
-		for off in [Vector2(-sol_w * 0.5, sol_r + 18.0), Vector2(-sol_w * 0.5, -sol_r - 8.0), Vector2(sol_r + 8.0, 5.0), Vector2(-sol_r - 8.0 - sol_w, 5.0)]:
-			var b := Rect2(center + off + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
+		# The SOL tag: ordered away from Earth (KENNEDY ELEVATOR) so they never collide.
+		var earth_pos: Vector2 = Vector2(discs.get("earth", center + Vector2(0.0, sol_r)))
+		var sol_spots: Array = SolTacticalMap.sol_label_spots(center, earth_pos, sol_r, sol_w)
+		sol_pos = center + Vector2(sol_spots[0])
+		for off in sol_spots:
+			var b := Rect2(center + Vector2(off) + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
 			if _map_label_fits(b, "", discs, placed, bounds):
-				sol_pos = center + off
+				sol_pos = center + Vector2(off)
 				break
 		var sol_box: Rect2 = Rect2(sol_pos + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
 		placed.append(sol_box)

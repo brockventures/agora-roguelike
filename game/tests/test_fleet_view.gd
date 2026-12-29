@@ -270,3 +270,32 @@ func test_fleet_panel_renders_drydock_upgrades_and_contracts_in_bounds() -> Stri
 	if bottom > ticker_top:
 		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
 	return "ok"
+
+
+func test_fleet_panel_shows_upgrade_desc_locked_prices_and_palette_bars() -> String:
+	var ships := [{"id": "a", "hull_value_cr": 0, "archetype": "HAULER", "hull_pct": 80, "shield_pct": 70}]
+	var scene := _scene(ships)
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 5000
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.upgrade_cursor = 2  # thrusters: unlocked at round 10 -> locked on round 0
+	Palette.set_current(Palette.DEUTERANOPIA)
+	scene._refresh_readouts()
+	var desc: Label = scene._fleet["u_desc"]
+	var stats: Array = scene._fleet["stats"]
+	var hull_bar: HudKit.Plate = stats[0]["bar"]
+	var shield_bar: HudKit.Plate = stats[1]["bar"]
+	var u_stat: Label = scene._fleet["u_rows"][2]["status"]
+	var want_bid: Color = Palette.bid_color(Palette.DEUTERANOPIA)
+	var want_ask: Color = Palette.ask_color(Palette.DEUTERANOPIA)
+	var err: String = ""
+	if not desc.visible or not desc.text.contains(Upgrades.upgrade_summary(Upgrades.ID_THRUSTERS)):
+		err = "footer u_desc missing focused upgrade summary: '%s'" % desc.text
+	elif not u_stat.text.contains("RD 10") or not u_stat.text.contains("CR"):
+		err = "locked upgrade status missing CR price: '%s'" % u_stat.text
+	elif hull_bar.bar_color != want_bid or shield_bar.bar_color != want_ask:
+		err = "hull/shield bar colors %s/%s do not match Palette %s/%s" % [hull_bar.bar_color, shield_bar.bar_color, want_bid, want_ask]
+	Palette.set_current(Palette.DEFAULT)
+	scene.free()
+	return "ok" if err == "" else err

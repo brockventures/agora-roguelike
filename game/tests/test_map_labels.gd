@@ -243,3 +243,33 @@ func test_ticker_chips_follow_the_ticker_line_tones() -> String:
 	if next_fill != HudTheme.RUST:
 		return "HAZARD chip is %s, not rust" % str(next_fill)
 	return "ok"
+
+
+func test_sol_clears_earth_map_excludes_open_board_and_no_manual_pick_hint() -> String:
+	var scene := _scene(84)
+	# Docked at selected station: no manual-speak MAP_PICK hint on the parchment.
+	scene.loop.dock_at("mars")
+	scene.hud.set_station("mars")
+	scene._refresh_readouts()
+	var map_txt: String = scene._map_text()
+	if map_txt.contains(scene.tr("MAP_PICK")):
+		scene.free()
+		return "manual-speak MAP_PICK hint leaked onto map parchment: '%s'" % map_txt
+	# SOL clears KENNEDY ELEVATOR (earth) across all rounds.
+	for r in [0, 1, 7, 15, 23, 35]:
+		var layout: Dictionary = scene.map_layout(r)
+		var sol_box: Rect2 = layout["boxes"]["sol"]
+		var earth_box: Rect2 = layout["boxes"]["earth"]
+		if sol_box.intersects(earth_box):
+			scene.free()
+			return "round %d: SOL %s intersects Earth %s" % [r, str(sol_box), str(earth_box)]
+	# With BoardPanel open on Tab.MARKET, SOL label prefers clear space outside the board rect.
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+	var board_local: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(scene.market_modal.position, scene.market_modal.size), HudLayout.MAP_RECT.position)
+	var mkt_layout: Dictionary = scene.map_layout(0)
+	var sol_on_board: bool = (mkt_layout["boxes"]["sol"] as Rect2).intersects(board_local)
+	scene.free()
+	if sol_on_board:
+		return "SOL label intersected open BoardPanel rect %s" % str(board_local)
+	return "ok"

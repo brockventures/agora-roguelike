@@ -91,13 +91,16 @@ func build(parent: Control, kit: HudKit) -> Panel:
 		})
 	nodes["u_rows"] = u_rows
 	nodes["foot_rule"] = kit.plate(p, Rect2(), HudTheme.INK)
-	nodes["foot"] = kit.label(p, "FleetCargo", HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR)
+	var udesc: Label = kit.label(p, "FleetUpgDesc", HudTheme.ROLE_HINT, 13, HudTheme.SLATE)
+	udesc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	nodes["u_desc"] = udesc
+	nodes["foot"] = kit.label(p, "FleetCargo", HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
 	panel.visible = false
 	return panel
 
 
 static func meter_color(pct: int, base: Color) -> Color:
-	return HudTheme.RUST if pct < 35 else base
+	return Palette.ask_color() if pct < 35 else base
 
 
 static func _rounds_text(n: int) -> String:
@@ -135,7 +138,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 		ctr_sig.append(["a", a.get("id", ""), a.get("qty_remaining", 0), a.get("commodity", ""), a.get("destination", ""), a.get("rounds_remaining", 0)])
 	for o in station_offers:
 		ctr_sig.append(["o", o.get("id", ""), o.get("qty", 0), o.get("commodity", ""), o.get("destination", ""), o.get("rounds_remaining", 0)])
-	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, Loc.current(), _kit.text_scale]):
+	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, Palette.current(), Loc.current(), _kit.text_scale]):
 		return
 
 	var p: Panel = panel
@@ -169,11 +172,28 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	fr.position = Vector2(HudLayout.BORDER, bottom)
 	fr.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
 	var ft: Label = nodes["foot"]
-	_kit.fit_text(ft, tr("HUD_CARGO_TOTAL") % [rc.get_total_cargo(), rc.cargo_capacity], w)
+	var ft_text: String = tr("HUD_CARGO_TOTAL") % [rc.get_total_cargo(), rc.cargo_capacity]
+	var ft_w: float = minf(w * 0.35, maxf(140.0, _kit.natural_width(ft, ft_text) + 8.0))
+	_kit.fit_text(ft, ft_text, ft_w)
+	var udesc: Label = nodes["u_desc"]
+	var desc_text: String = ""
+	if upg_cursor >= 0 and upg_cursor < catalog.size():
+		var fitem: Dictionary = catalog[upg_cursor]
+		var fname: String = str(fitem.get("name", fitem.get("id", "")))
+		var fsum: String = str(fitem.get("summary", ""))
+		desc_text = ("%s: %s" % [fname, fsum]) if fsum != "" else fname
+	var udesc_w: float = maxf(120.0, w - ft_w - 16.0)
+	_kit.fit_text(udesc, desc_text, udesc_w)
+	var udesc_h: float = HudKit.wrapped_height(udesc, udesc.text, udesc_w) if udesc.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(udesc)
+	var ft_h: float = HudKit.wrapped_height(ft, ft.text, ft_w) if ft.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(ft)
+	var foot_h: float = maxf(ft_h, udesc_h)
 	var fy: float = bottom + (4.0 if tight else 8.0)
-	ft.position = Vector2(x0, fy)
-	ft.size = Vector2(w, HudKit.line_height(ft))
-	p.size.y = fy + HudKit.line_height(ft) + (6.0 if tight else 10.0)
+	udesc.visible = desc_text != ""
+	udesc.position = Vector2(x0, fy)
+	udesc.size = Vector2(udesc_w, foot_h)
+	ft.position = Vector2(x0 + w - ft_w, fy)
+	ft.size = Vector2(ft_w, foot_h)
+	p.size.y = fy + foot_h + (6.0 if tight else 10.0)
 
 
 func _layout_header(rc: RunController, p: Panel, x0: float, w: float, tight: bool) -> float:
@@ -284,8 +304,8 @@ func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, m
 		ry += de.size.y + 3.0
 	ry += ds.size.y + (4.0 if tight else 8.0)
 	var vals: Array = [
-		[tr("FLEET_STAT_HULL"), FleetView.hull_pct(ship_sel), tr("FLEET_PCT") % FleetView.hull_pct(ship_sel), HudTheme.TEAL],
-		[tr("FLEET_STAT_SHIELD"), FleetView.shield_pct(ship_sel), tr("FLEET_PCT") % FleetView.shield_pct(ship_sel), HudTheme.OCHRE],
+		[tr("FLEET_STAT_HULL"), FleetView.hull_pct(ship_sel), tr("FLEET_PCT") % FleetView.hull_pct(ship_sel), Palette.bid_color()],
+		[tr("FLEET_STAT_SHIELD"), FleetView.shield_pct(ship_sel), tr("FLEET_PCT") % FleetView.shield_pct(ship_sel), Palette.ask_color()],
 		[tr("FLEET_STAT_HOLD"), 0 if rc.cargo_capacity <= 0 else int(round(100.0 * rc.get_total_cargo() / rc.cargo_capacity)), tr("FLEET_HOLD_VALUE") % [rc.get_total_cargo(), rc.cargo_capacity], HudTheme.SLATE],
 	]
 	var stats: Array = nodes["stats"]
@@ -382,16 +402,24 @@ func _layout_drydock_and_contracts(
 		var maxed: bool = bool(item.get("maxed", false))
 		var locked: bool = bool(item.get("locked", false))
 		var next_price: int = int(item.get("next_price", 0))
-		var stat_text: String = tr("FLEET_UPG_MAX") if maxed else (tr("FLEET_UPG_LOCKED") % int(item.get("next_unlock_round", 0)) if locked else tr("FLEET_UPG_PRICE") % Loc.group_digits(next_price))
+		var stat_text: String = tr("FLEET_UPG_MAX") if maxed else (("%s · %s" % [tr("FLEET_UPG_LOCKED") % int(item.get("next_unlock_round", 0)), tr("FLEET_UPG_PRICE") % Loc.group_digits(next_price)]) if locked else tr("FLEET_UPG_PRICE") % Loc.group_digits(next_price))
 		var tier_text: String = tr("FLEET_UPG_TIER") % [int(item.get("current_tier", 0)), int(item.get("max_tier", 0))]
-		var tier_w: float = minf(56.0, _kit.natural_width(utier, tier_text) + 4.0)
-		var stat_w: float = minf(96.0, _kit.natural_width(ustat, stat_text) + 4.0)
+		var tier_nat: float = _kit.natural_width(utier, tier_text) + 4.0
+		var stat_nat: float = _kit.natural_width(ustat, stat_text) + 4.0
+		var max_side: float = maxf(0.0, uw - 2.0 * u_pad_x - 12.0 - 80.0)
+		var tier_w: float = tier_nat
+		var stat_w: float = stat_nat
+		if tier_nat + stat_nat > max_side:
+			tier_w = minf(tier_nat, max_side * 0.32)
+			stat_w = maxf(0.0, max_side - tier_w)
 		var uname_w: float = maxf(80.0, uw - 2.0 * u_pad_x - tier_w - stat_w - 12.0)
 		_kit.fit_text(unm, str(item.get("name", item.get("id", ""))), uname_w)
 		_kit.fit_text(utier, tier_text, tier_w)
 		_kit.fit_text(ustat, stat_text, stat_w)
 		var unm_h: float = HudKit.wrapped_height(unm, unm.text, uname_w) if unm.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(unm)
-		var cell_h: float = maxf(unm_h, maxf(HudKit.line_height(utier), HudKit.line_height(ustat))) + (4.0 if tight else 6.0)
+		var utier_h: float = HudKit.wrapped_height(utier, utier.text, tier_w) if utier.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(utier)
+		var ustat_h: float = HudKit.wrapped_height(ustat, ustat.text, stat_w) if ustat.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(ustat)
+		var cell_h: float = maxf(unm_h, maxf(utier_h, ustat_h)) + (4.0 if tight else 6.0)
 		ubg.position = Vector2(ux0, uy)
 		ubg.size = Vector2(uw, cell_h)
 		ubg.fill = HudTheme.OCHRE if usel else HudTheme.PAPER_DEEP

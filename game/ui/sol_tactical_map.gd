@@ -277,6 +277,25 @@ func _label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array) -> b
 	return true
 
 
+## Candidate offsets for the SOL tag around the Sun, ordered away from Earth's node
+## so SOL never sits across KENNEDY ELEVATOR in the lower-right quadrant.
+static func sol_label_spots(center: Vector2, earth_pos: Vector2, sol_r: float, sol_w: float) -> Array:
+	var below := Vector2(-sol_w * 0.5, sol_r + 18.0)
+	var above := Vector2(-sol_w * 0.5, -sol_r - 8.0)
+	var right := Vector2(sol_r + 8.0, 5.0)
+	var left := Vector2(-sol_r - 8.0 - sol_w, 5.0)
+	var earth_below: bool = earth_pos.y > center.y + 8.0
+	var earth_right: bool = earth_pos.x > center.x
+	if earth_below:
+		return [above, left, right, below] if earth_right else [above, right, left, below]
+	return [below, left, right, above] if earth_right else [below, right, left, above]
+
+
+## Screen-space overlay exclusion rect translated into map-panel coordinates.
+static func overlay_exclusion_rect(panel_rect: Rect2, map_origin: Vector2 = Vector2(0.0, 64.0)) -> Rect2:
+	return Rect2(panel_rect.position - map_origin, panel_rect.size)
+
+
 static func _circle_hits_rect(center: Vector2, radius: float, rect: Rect2) -> bool:
 	var nearest := Vector2(clampf(center.x, rect.position.x, rect.end.x), clampf(center.y, rect.position.y, rect.end.y))
 	return nearest.distance_squared_to(center) < radius * radius

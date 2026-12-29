@@ -1418,3 +1418,119 @@ func test_fleet_panel_fits_at_every_text_scale() -> String:
 	if judged < 50:
 		return "judged only %d FleetPanel labels" % judged
 	return "ok" if bad.is_empty() else "FleetPanel overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]
+
+
+func test_main_panels_and_modals_fit_at_130_pseudo() -> String:
+	var bad: Array = []
+	var judged: int = 0
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	var scene := _scene()
+	scene.settings.text_scale = 1.3
+	scene.apply_text_scale()
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.world = Barons.for_new_run()
+	lp.market.set_world(rc.world)
+	rc.attach_contracts()
+	rc.attach_sovereign()
+	rc.sovereign = SovereignTakeover.load_default()
+	rc.sovereign.start(0)
+	rc.cr = 50000
+	rc.cargo = {"FRAG": 10, "FUEL": 10, "FOOD": 10, "ORE": 10, "MACHINERY": 10}
+	rc.ships = [
+		{"id": "h0", "hull_value_cr": 0, "archetype": "HAULER", "hull_pct": 88, "shield_pct": 40},
+		{"id": "h1", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 100, "shield_pct": 100},
+	]
+	# 1. BoardPanel, TicketPanel, CardPanel on MARKET tab.
+	lp.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+	if not (scene._hdr["view"] as CanvasItem).visible:
+		bad.append("HeaderPanel PadView hidden at 1.3x pseudo")
+	if scene.market_modal.position.y + scene.market_modal.size.y > scene.ticker_panel.position.y + 0.5:
+		bad.append("BoardPanel bottom %.1f overlaps TickerPanel %.1f at 1.3x pseudo" % [scene.market_modal.position.y + scene.market_modal.size.y, scene.ticker_panel.position.y])
+	_seen = {}
+	var rows: Array = []
+	_snap(scene, "hud130", rows)
+	for row in rows:
+		var path: String = _node_path(row[1])
+		if not (path.contains("BoardPanel") or path.contains("TicketPanel") or path.contains("CardPanel")):
+			continue
+		judged += 1
+		for f in row[5]:
+			bad.append(f)
+	# 2. FleetPanel on FLEET tab.
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.upgrade_cursor = 2
+	scene._refresh_readouts()
+	if scene.fleet_panel.position.y + scene.fleet_panel.size.y > scene.ticker_panel.position.y + 0.5:
+		bad.append("FleetPanel bottom %.1f overlaps TickerPanel %.1f at 1.3x pseudo" % [scene.fleet_panel.position.y + scene.fleet_panel.size.y, scene.ticker_panel.position.y])
+	_seen = {}
+	rows = []
+	_snap(scene, "fleet130", rows)
+	for row in rows:
+		if not _node_path(row[1]).contains("FleetPanel"):
+			continue
+		judged += 1
+		for f in row[5]:
+			bad.append(f)
+	# 3. PHASE_PERKS.
+	rc.profile.severance_points = 999999
+	lp.overlay_state = M0Loop.OVERLAY_COLLAPSED
+	lp.collapse_phase = M0Loop.PHASE_PERKS
+	scene._refresh_readouts()
+	if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+		bad.append("PHASE_PERKS spans past 800 px at 1.3x pseudo: %.1f" % (scene.resolution_modal.position.y + scene.resolution_modal.size.y))
+	_seen = {}
+	rows = []
+	_snap(scene, "perks130", rows)
+	for row in rows:
+		if not _node_path(row[1]).contains("ResolutionPanel"):
+			continue
+		judged += 1
+		for f in row[5]:
+			bad.append(f)
+	# 4. PHASE_HEARING.
+	rc.profile.skeletons = 2
+	lp.open_hearing()
+	scene._refresh_readouts()
+	if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+		bad.append("PHASE_HEARING spans past 800 px at 1.3x pseudo: %.1f" % (scene.resolution_modal.position.y + scene.resolution_modal.size.y))
+	_seen = {}
+	rows = []
+	_snap(scene, "hearing130", rows)
+	for row in rows:
+		if not _node_path(row[1]).contains("ResolutionPanel"):
+			continue
+		judged += 1
+		for f in row[5]:
+			bad.append(f)
+	# 5. OVERLAY_SOVEREIGN_DECREE.
+	lp.collapse_phase = M0Loop.PHASE_NONE
+	lp.overlay_state = M0Loop.OVERLAY_SOVEREIGN_DECREE
+	scene._refresh_readouts()
+	if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+		bad.append("OVERLAY_SOVEREIGN_DECREE spans past 800 px at 1.3x pseudo: %.1f" % (scene.resolution_modal.position.y + scene.resolution_modal.size.y))
+	_seen = {}
+	rows = []
+	_snap(scene, "sovereign130", rows)
+	for row in rows:
+		if not _node_path(row[1]).contains("ResolutionPanel"):
+			continue
+		judged += 1
+		for f in row[5]:
+			bad.append(f)
+	# 6. SettingsView.
+	lp.overlay_state = M0Loop.OVERLAY_NONE
+	scene.settings_menu.open()
+	scene._refresh_readouts()
+	for l in scene.settings_view.find_children("*", "Label", true, false):
+		var lbl := l as Label
+		if lbl.visible and lbl.text != "":
+			judged += 1
+			for f in overflow_of("settings130 %s" % lbl.name, lbl, lbl.text, lbl.size, scene.settings_view.size):
+				bad.append(f)
+	scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	if judged < 80:
+		return "judged only %d labels at 1.3x pseudo" % judged
+	return "ok" if bad.is_empty() else "1.3x pseudo overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 15)))]

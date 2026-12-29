@@ -20,7 +20,7 @@ const TRACK_H: float = 10.0
 const TRACK_GAP: float = 8.0
 const VALUE_W: float = 56.0
 const ZONE_MAX_W: float = 190.0
-const BIND_ZONE_MAX_W: float = 240.0
+const BIND_ZONE_MAX_W: float = 300.0
 const SCROLL_H: float = 24.0
 const BTN_W: float = 240.0
 const BTN_H: float = 44.0
@@ -61,7 +61,7 @@ func setup(menu: SettingsMenu, kit: HudKit, p_size: Vector2) -> void:
 		elif section == "controls":
 			_ctrl_count += 1
 	size = p_size
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	_frame = kit.plate(self, Rect2(Vector2.ZERO, p_size), HudTheme.SLATE, HudTheme.INK, float(HudTheme.OUTLINE_PANEL))
 	_title = kit.label(self, "SettingsTitle", HudTheme.ROLE_TITLE, 24, HudTheme.BONE)
 	_cards = [kit.plate(self, Rect2(), HudTheme.INK), kit.plate(self, Rect2(), HudTheme.INK)]
@@ -101,6 +101,47 @@ func _row_h() -> float:
 	return maxf(ROW_MIN_H, ceilf(HudKit.line_height(l)) + ROW_PAD_H)
 
 
+## Row height for model row `mi` laid out at width `rw`: uses wrapped_height() when
+## either the label or binding value wraps at the current text scale.
+func _measure_row_h(mi: int, rw: float) -> float:
+	var base: float = _row_h()
+	if _menu == null or rw <= 0.0:
+		return base
+	var part: Dictionary = _menu.row_parts(mi)
+	var kind: String = str(part["kind"])
+	var zone_w: float = minf(BIND_ZONE_MAX_W, rw * 0.62) if kind == "binding" else minf(ZONE_MAX_W, rw * 0.5)
+	var zone_x: float = rw - EDGE_PAD - zone_w
+	var lab_w: float = maxf(0.0, zone_x - 2.0 * EDGE_PAD)
+	var ref_r: Dictionary = _pref_rows[0] if not _pref_rows.is_empty() else (_ctrl_rows[0] if not _ctrl_rows.is_empty() else {})
+	if ref_r.is_empty():
+		return base
+	var lab: Label = ref_r["label"]
+	var old_lab_text: String = lab.text
+	var old_lab_wrap: TextServer.AutowrapMode = lab.autowrap_mode
+	var old_lab_font: Font = lab.get_theme_font("font") if lab.has_theme_font_override("font") else null
+	_kit.fit_text(lab, str(part["label"]), lab_w)
+	var lh: float = HudKit.wrapped_height(lab, lab.text, lab_w) if lab.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(lab)
+	lab.text = old_lab_text
+	lab.autowrap_mode = old_lab_wrap
+	if old_lab_font != null:
+		lab.add_theme_font_override("font", old_lab_font)
+	HudKit.refresh_theme(lab)
+	var vh: float = lh
+	if kind == "binding" and str(part["value"]) != Loc.t("SET_LISTENING"):
+		var val: Label = ref_r["value"]
+		var old_val_text: String = val.text
+		var old_val_wrap: TextServer.AutowrapMode = val.autowrap_mode
+		var old_val_font: Font = val.get_theme_font("font") if val.has_theme_font_override("font") else null
+		_kit.fit_text(val, str(part["value"]), zone_w)
+		vh = HudKit.wrapped_height(val, val.text, zone_w) if val.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(val)
+		val.text = old_val_text
+		val.autowrap_mode = old_val_wrap
+		if old_val_font != null:
+			val.add_theme_font_override("font", old_val_font)
+		HudKit.refresh_theme(val)
+	return maxf(base, ceilf(maxf(lh, vh)) + ROW_PAD_H)
+
+
 ## Space above a card's rows: its padding, title line and gap.
 func _card_head() -> float:
 	return CARD_PAD + ceilf(HudKit.line_height(_card_titles[0])) + CARD_GAP_Y
@@ -119,8 +160,14 @@ func _fit_footer(w: float) -> float:
 ## modal to it, so nothing is clipped at larger text.
 func required_height() -> float:
 	var head: float = HudKit.line_height(_title)
-	var fh: float = _fit_footer(size.x - 2.0 * PAD)
-	return PAD + head + GAP + _card_head() + float(_pref_count) * _row_h() + CARD_PAD + GAP + BTN_H + BTN_GAP_V + fh + PAD
+	var inner_w: float = size.x - 2.0 * PAD
+	var fh: float = _fit_footer(inner_w)
+	var col_w: float = floorf((inner_w - COL_GAP) * 0.5)
+	var pref_rw: float = col_w - 2.0 * ROW_INSET
+	var pref_h: float = 0.0
+	for i in _pref_count:
+		pref_h += _measure_row_h(i, pref_rw)
+	return PAD + head + GAP + _card_head() + pref_h + CARD_PAD + GAP + BTN_H + BTN_GAP_V + fh + PAD
 
 
 ## Lays out and fills every node from the model. Controls scroll so the cursor row shows.
@@ -150,13 +197,15 @@ func refresh() -> void:
 	_place_card(0, left, "SET_SECTION_PREFS")
 	_place_card(1, right, "SET_SECTION_CONTROLS")
 	_row_rects.clear()
-	var rowh: float = _row_h()
-	var row_top: float = left.position.y + _card_head()
+	var pref_y: float = left.position.y + _card_head()
+	var pref_rw: float = left.size.x - 2.0 * ROW_INSET
 	for i in _pref_rows.size():
-		var rect := Rect2(left.position.x + ROW_INSET, row_top + float(i) * rowh, left.size.x - 2.0 * ROW_INSET, rowh)
+		var rh_i: float = _measure_row_h(i, pref_rw)
+		var rect := Rect2(left.position.x + ROW_INSET, pref_y, pref_rw, rh_i)
 		_place_row(_pref_rows[i], _menu.row_parts(i), rect)
 		_row_rects[i] = rect
-	_layout_controls(right, rowh)
+		pref_y += rh_i
+	_layout_controls(right, _row_h())
 	_layout_buttons(w, btn_y)
 	var cursor: int = _menu.cursor
 	if _row_rects.has(cursor):
@@ -193,20 +242,58 @@ func _layout_controls(card: Rect2, rowh: float) -> void:
 	_ctrl_first = first
 	_ctrl_shown = shown
 	var row_top: float = card.position.y + _card_head()
+	var ctrl_rw: float = card.size.x - 2.0 * ROW_INSET
+	var max_y_no_scroll: float = card.position.y + card.size.y - CARD_PAD
+	var max_y_scroll: float = max_y_no_scroll - SCROLL_H
+	var heights: Array[float] = []
+	var total_h: float = 0.0
+	for k in _ctrl_count:
+		var hk: float = _measure_row_h(_pref_count + k, ctrl_rw)
+		heights.append(hk)
+		total_h += hk
+	var max_y: float = max_y_no_scroll if total_h <= (max_y_no_scroll - row_top) + 0.5 else max_y_scroll
+	var avail_h: float = maxf(rowh, max_y - row_top)
+	# Ensure the focused control row `cc` always stays inside the rendered window even when wrapped rows are taller than _row_h().
+	var actual_shown: int = 0
+	var used_h: float = 0.0
+	if in_ctrl:
+		while first < cc:
+			var sum_to_cc: float = 0.0
+			for k in range(first, cc + 1):
+				sum_to_cc += heights[k]
+			if sum_to_cc <= avail_h + 0.5:
+				break
+			first += 1
+	while first + actual_shown < _ctrl_count:
+		var hk2: float = heights[first + actual_shown]
+		if actual_shown > 0 and used_h + hk2 > avail_h + 0.5:
+			break
+		used_h += hk2
+		actual_shown += 1
+	# Backfill earlier rows if space remains after the end of the list.
+	while first > 0 and used_h + heights[first - 1] <= avail_h + 0.5:
+		first -= 1
+		used_h += heights[first]
+		actual_shown += 1
+	_ctrl_first = first
+	_ctrl_shown = actual_shown
+	var ctrl_y: float = row_top
 	for j in _ctrl_rows.size():
 		var r: Dictionary = _ctrl_rows[j]
-		if j >= shown:
+		if j >= actual_shown:
 			(r["host"] as Control).visible = false
 			continue
 		var mi: int = _pref_count + first + j
-		var rect := Rect2(card.position.x + ROW_INSET, row_top + float(j) * rowh, card.size.x - 2.0 * ROW_INSET, rowh)
+		var rh_j: float = heights[first + j]
+		var rect := Rect2(card.position.x + ROW_INSET, ctrl_y, ctrl_rw, rh_j)
 		_place_row(r, _menu.row_parts(mi), rect)
 		_row_rects[mi] = rect
-	_scroll.visible = shown < _ctrl_count
+		ctrl_y += rh_j
+	_scroll.visible = actual_shown < _ctrl_count
 	if _scroll.visible:
 		var pos: int = (cc if in_ctrl else first) + 1
 		_kit.fit_text(_scroll, Loc.t("SET_SCROLL") % [pos, _ctrl_count], card.size.x - 2.0 * CARD_PAD)
-		_scroll.position = Vector2(card.position.x + CARD_PAD, row_top + float(shown) * rowh)
+		_scroll.position = Vector2(card.position.x + CARD_PAD, ctrl_y)
 		_scroll.size = Vector2(card.size.x - 2.0 * CARD_PAD, SCROLL_H)
 
 
@@ -241,7 +328,7 @@ func _place_row(r: Dictionary, part: Dictionary, rect: Rect2) -> void:
 	var rh: float = rect.size.y
 	var kind: String = str(part["kind"])
 	# A binding can list two buttons and two keys, so its value gets the wider zone.
-	var zone_w: float = minf(BIND_ZONE_MAX_W, rw * 0.6) if str(part["kind"]) == "binding" else minf(ZONE_MAX_W, rw * 0.5)
+	var zone_w: float = minf(BIND_ZONE_MAX_W, rw * 0.62) if str(part["kind"]) == "binding" else minf(ZONE_MAX_W, rw * 0.5)
 	var zone_x: float = rw - EDGE_PAD - zone_w
 	var lab: Label = r["label"]
 	_kit.fit_text(lab, str(part["label"]), maxf(0.0, zone_x - 2.0 * EDGE_PAD))
@@ -332,3 +419,54 @@ func row_hosts(prefs: bool) -> Array:
 ## First model-visible Controls row and how many are on screen.
 func control_window() -> Vector2i:
 	return Vector2i(_ctrl_first, _ctrl_shown)
+
+
+## Handles a click in view-local coordinates: focuses and activates/toggles the hit row
+## (including RESET and CLOSE buttons). Returns true when a row consumed the click.
+func handle_click(local_pos: Vector2) -> bool:
+	if _menu == null or not _menu.is_open:
+		return false
+	if _menu.listening_action != "":
+		return false
+	for mi in _row_rects:
+		var rect: Rect2 = _row_rects[mi]
+		if rect.has_point(local_pos):
+			_menu.cursor = int(mi)
+			_menu._activate()
+			refresh()
+			return true
+	return false
+
+
+## Handles a pressed InputEventMouseButton routed from the owner or _gui_input().
+func handle_mouse_event(event: InputEvent) -> bool:
+	if _menu == null or not _menu.is_open or not (event is InputEventMouseButton):
+		return false
+	var mb := event as InputEventMouseButton
+	if not mb.pressed:
+		return false
+	var local_pos: Vector2 = mb.position
+	if is_inside_tree():
+		local_pos = get_global_transform_with_canvas().affine_inverse() * mb.position
+	elif get_parent() is Control:
+		local_pos = mb.position - (get_parent() as Control).position - position
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		return handle_click(local_pos)
+	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and _cards.size() > 1:
+		var rc: HudKit.Plate = _cards[1]
+		if Rect2(rc.position, rc.size).has_point(local_pos):
+			_menu.cursor = maxi(_pref_count, _menu.cursor - 1)
+			refresh()
+			return true
+	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and _cards.size() > 1:
+		var rc2: HudKit.Plate = _cards[1]
+		if Rect2(rc2.position, rc2.size).has_point(local_pos):
+			_menu.cursor = mini(_pref_count + _ctrl_count - 1, _menu.cursor + 1)
+			refresh()
+			return true
+	return false
+
+
+func _gui_input(event: InputEvent) -> void:
+	if handle_mouse_event(event) and is_inside_tree():
+		accept_event()
