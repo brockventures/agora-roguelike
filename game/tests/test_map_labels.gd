@@ -10,7 +10,7 @@ const ROUNDS: int = 48
 
 ## Text scale and locale pairs the sweeps run at: the shipped default, and the worst case
 ## (130% in the pseudo-locale, whose names run 30% longer).
-const MODES: Array = [[1.0, "en"], [1.3, "pseudo"]]
+const MODES: Array = [[1.0, "en"], [1.15, "pseudo"], [1.3, "pseudo"]]
 
 
 func _scene(p_seed: int, mode: Array = [1.0, "en"]) -> Node:
@@ -133,6 +133,32 @@ func test_the_risk_card_with_the_perk_the_dark_run_and_a_window_keeps_the_card_c
 				found.append_array(_problems(scene, layout, tag))
 				if layout["boxes"].has("card") and (layout["boxes"]["card"] as Rect2).intersects(Rect2(scene.map_label.position, scene.map_label.size)):
 					found.append("%s: the card covers the status text" % tag)
+			scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if found.is_empty() else "%d overlaps: %s" % [found.size(), "\n  ".join(PackedStringArray(found.slice(0, 12)))]
+
+
+func test_full_route_card_with_edge_escort_and_insurance_keeps_map_clear() -> String:
+	# #266/#278: worst-case route card (fuel + hedge + risk + edge + market + escort + insure + aligned + belt)
+	# across 1.0x/1.15x/1.3x pseudo modes, including seed 84 docked mars pick ceres round 30.
+	var found: Array = []
+	for sd in SEEDS:
+		for mode in MODES:
+			var scene := _scene(sd, mode)
+			var rc: RunController = scene.controller
+			rc.cr = 100000
+			rc.cargo = {"MACHINERY": 60, "ORE": 30}
+			rc.apply_modifiers({"fuel_discount_bps": {"add": 1000, "mul_bps": 10000}, "piracy_odds_bps": {"add": 0, "mul_bps": 8000}})
+			scene.loop.dock_at("mars")
+			scene.hud.set_station("ceres")
+			scene.loop.escort_enabled = false
+			scene.loop.insurance_enabled = false
+			rc.sim_clock.total_ticks = 5 * rc.ticks_per_round
+			scene._refresh_readouts()
+			for r in ROUNDS:
+				var layout: Dictionary = scene.map_layout(r)
+				var tag: String = "seed %d x%s %s full card pick ceres round %d" % [sd, str(mode[0]), mode[1], r]
+				found.append_array(_problems(scene, layout, tag))
 			scene.free()
 	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok" if found.is_empty() else "%d overlaps: %s" % [found.size(), "\n  ".join(PackedStringArray(found.slice(0, 12)))]

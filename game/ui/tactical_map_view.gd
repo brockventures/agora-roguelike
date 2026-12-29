@@ -11,6 +11,8 @@ extends RefCounted
 const MAP_FONT_SIZE: int = 14
 const PAPER_TEXT_COLOR := HudTheme.INK
 const ROUTE_CARD_MAX_W: float = 340.0
+const ROUTE_CARD_COMPACT_W: float = 280.0
+const ROUTE_CARD_WIDE_MAX_H: float = 220.0
 const ROUTE_CARD_PAD: float = 10.0
 const ROUTE_CARD_GAP: float = 8.0
 
@@ -132,7 +134,18 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 		return
 	var tight: bool = text_scale > 1.0
 	var pad: float = 6.0 if tight else ROUTE_CARD_PAD
-	var inner_max: float = ROUTE_CARD_MAX_W - 2.0 * pad
+	var card_h: float = _layout_route_card_pass(ROUTE_CARD_MAX_W, pad, tight, origin, dest, plan, toll, risk, escort_on, eq, insure_on, iq, edge)
+	if card_h > ROUTE_CARD_WIDE_MAX_H:
+		# A card taller than 220 px cannot clear every station disc across all 48 orbital rounds
+		# at 340 px wide (e.g. rounds 30-32, 46); compact to 280 px, which fits full-height.
+		_layout_route_card_pass(ROUTE_CARD_COMPACT_W, pad, tight, origin, dest, plan, toll, risk, escort_on, eq, insure_on, iq, edge)
+	c.queue_redraw()
+	map_dirty = true
+
+
+func _layout_route_card_pass(max_w: float, pad: float, tight: bool, origin: String, dest: String, plan: Dictionary, toll: int, risk: Dictionary, escort_on: bool, eq: Dictionary, insure_on: bool, iq: Dictionary, edge: Dictionary) -> float:
+	var c: HudKit.Plate = route_card["plate"]
+	var inner_max: float = max_w - 2.0 * pad
 	var title: Label = route_card["title"]
 	var title_w: float = _kit.fit_text(title, tr("MAP_CARD_TITLE"), inner_max)
 	var caps: Dictionary = {"from": tr("MAP_CARD_FROM"), "to": tr("MAP_CARD_TO"), "eta": tr("MAP_CARD_ETA")}
@@ -147,7 +160,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	# Piracy and hazard risk after perks, as percents (#139). A raid chance of 0 is real: an
 	# empty hold is not worth raiding.
 	var risk_line: Label = route_card["risk"]
-	var risk_w: float = _kit.fit_text(risk_line, tr("MAP_CARD_RISK") % [risk_pct(int(risk["piracy_bps"])), risk_pct(int(risk["hazard_bps"]))], inner_max)
+	var risk_w: float = _fit_compact_line(risk_line, tr("MAP_CARD_RISK") % [risk_pct(int(risk["piracy_bps"])), risk_pct(int(risk["hazard_bps"]))], inner_max)
 	# Best last-seen net CR/round route edge respecting CME fog/staleness (#266).
 	var edge_line: Label = route_card["edge"]
 	var show_edge: bool = bool(edge.get("ok", false)) or bool(edge.get("cme_fog", false))
@@ -159,10 +172,10 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 			var sign_s: String = "+" if cpr >= 0 else ""
 			var com_name: String = Loc.commodity(str(edge.get("commodity", "")))
 			var edge_text: String = (tr("MAP_CARD_EDGE_STALE") % [sign_s, cpr, com_name, int(edge.get("seen_round", 0))]) if (bool(edge.get("stale", false)) and int(edge.get("seen_round", -1)) >= 0) else (tr("MAP_CARD_EDGE_LIVE") % [sign_s, cpr, com_name])
-			edge_w = _kit.fit_text(edge_line, edge_text, inner_max)
+			edge_w = _fit_compact_line(edge_line, edge_text, inner_max)
 			edge_line.add_theme_color_override("font_color", HudTheme.SLATE if bool(edge.get("cme_fog", false)) else (HudTheme.TEAL_DARK if cpr >= 0 else HudTheme.RUST_DARK))
 		else:
-			edge_w = _kit.fit_text(edge_line, tr("MAP_CARD_EDGE_FOG"), inner_max)
+			edge_w = _fit_compact_line(edge_line, tr("MAP_CARD_EDGE_FOG"), inner_max)
 			edge_line.add_theme_color_override("font_color", HudTheme.RUST_DARK)
 	var short_fuel: bool = str(plan["reason"]) == "INSUFFICIENT_FUEL"
 	(route_card["fuel_val"] as Label).add_theme_color_override("font_color", HudTheme.RUST_DARK if short_fuel else PAPER_TEXT_COLOR)
@@ -176,19 +189,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	var row_h: Dictionary = {}
 	for k in vals:
 		var vl: Label = route_card[k + "_val"]
-		var full_fs: int = _kit.scaled(int(vl.get_meta(HudKit.BASE_SIZE_META)))
-		vl.add_theme_font_size_override("font_size", full_fs)
-		var w: float = _kit.fit_text(vl, vals[k], val_max)
-		# A name too long even at the narrowest width axis steps its size down (floor 80%) before it wraps.
-		if vl.autowrap_mode != TextServer.AUTOWRAP_OFF:
-			for pct in [90, 85, 80]:
-				vl.add_theme_font_size_override("font_size", maxi(1, full_fs * pct / 100))
-				w = _kit.fit_text(vl, vals[k], val_max)
-				if vl.autowrap_mode == TextServer.AUTOWRAP_OFF:
-					break
-			if vl.autowrap_mode != TextServer.AUTOWRAP_OFF:
-				vl.add_theme_font_size_override("font_size", full_fs)
-				w = _kit.fit_text(vl, vals[k], val_max)
+		var w: float = _fit_compact_line(vl, vals[k], val_max)
 		val_w = maxf(val_w, w)
 		var h: float = HudKit.line_height(vl)
 		if vl.autowrap_mode != TextServer.AUTOWRAP_OFF:
@@ -212,14 +213,14 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	hedge.visible = hedge_on
 	var hedge_w: float = 0.0
 	if hedge_on:
-		hedge_w = _kit.fit_text(hedge, tr("MAP_CARD_FUEL_HEDGED") % (int(plan["fuel_bps"]) / 100), inner_max)
+		hedge_w = _fit_compact_line(hedge, tr("MAP_CARD_FUEL_HEDGED") % (int(plan["fuel_bps"]) / 100), inner_max)
 	# The black_market_corridors perk, when owned: its cut of the piracy odds, one line.
 	var market_line: Label = route_card["market"]
 	var market_on: bool = bool(risk["perk"])
 	market_line.visible = market_on
 	var market_w: float = 0.0
 	if market_on:
-		market_w = _kit.fit_text(market_line, tr("MAP_CARD_BLACK_MARKET") % ((Corridors.BPS - int(risk["perk_bps"])) / 100), inner_max)
+		market_w = _fit_compact_line(market_line, tr("MAP_CARD_BLACK_MARKET") % ((Corridors.BPS - int(risk["perk_bps"])) / 100), inner_max)
 	# Pre-departure security escort toggle (#228, #233, #250, #252).
 	var escort_line: Label = route_card["escort"]
 	var show_escort: bool = bool(eq.get("eligible", false))
@@ -228,7 +229,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	if show_escort:
 		var escort_cut_pct: int = int(round(Piracy.ESCORT_CUT * 100.0))
 		var escort_text: String = (tr("MAP_CARD_ESCORT_ON") if escort_on else tr("MAP_CARD_ESCORT_OFF")) % [int(eq.get("fee", 0)), escort_cut_pct]
-		escort_w = _kit.fit_text(escort_line, escort_text, inner_max)
+		escort_w = _fit_compact_line(escort_line, escort_text, inner_max)
 		escort_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if escort_on else (HudTheme.INK if bool(eq.get("affordable", false)) else HudTheme.RUST_DARK))
 	# Pre-departure cargo insurance toggle (#266).
 	var insure_line: Label = route_card["insure"]
@@ -244,7 +245,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 			ins_text = tr("MAP_CARD_INSURE_ON") % [int(iq.get("premium_cr", 0)), ins_pct]
 		else:
 			ins_text = tr("MAP_CARD_INSURE_OFF") % [int(iq.get("premium_cr", 0)), ins_pct]
-		insure_w = _kit.fit_text(insure_line, ins_text, inner_max)
+		insure_w = _fit_compact_line(insure_line, ins_text, inner_max)
 		insure_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if insure_on else (HudTheme.INK if bool(iq.get("affordable", false)) else HudTheme.RUST_DARK))
 	# An open alignment window halves the lane's hazard odds (data: hazard.aligned_bps).
 	var aligned_line: Label = route_card["aligned"]
@@ -252,7 +253,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	aligned_line.visible = aligned_on
 	var aligned_w: float = 0.0
 	if aligned_on:
-		aligned_w = _kit.fit_text(aligned_line, tr("MAP_CARD_ALIGNED") % ((Corridors.BPS - int((Corridors.data().get("hazard", {}) as Dictionary).get("aligned_bps", Corridors.BPS))) / 100), inner_max)
+		aligned_w = _fit_compact_line(aligned_line, tr("MAP_CARD_ALIGNED") % ((Corridors.BPS - int((Corridors.data().get("hazard", {}) as Dictionary).get("aligned_bps", Corridors.BPS))) / 100), inner_max)
 	var inner_w: float = maxf(maxf(maxf(maxf(maxf(maxf(maxf(maxf(maxf(title_w, belt_w), hedge_w), market_w), escort_w), insure_w), edge_w), aligned_w), risk_w), cap_w + ROUTE_CARD_GAP + val_w)
 	var y: float = pad
 	title.position = Vector2(pad, y)
@@ -266,22 +267,25 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 		vl.position = Vector2(pad + cap_w + ROUTE_CARD_GAP, y)
 		vl.size = Vector2(inner_w - cap_w - ROUTE_CARD_GAP, row_h[k])
 		y += float(row_h[k]) + (0.0 if tight else 1.0)
+	var rh: float = HudKit.wrapped_height(risk_line, risk_line.text, inner_w) if risk_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(risk_line)
 	risk_line.position = Vector2(pad, y)
-	risk_line.size = Vector2(inner_w, HudKit.line_height(risk_line))
-	y += risk_line.size.y + (1.0 if tight else 2.0)
+	risk_line.size = Vector2(inner_w, rh)
+	y += rh + (1.0 if tight else 2.0)
 	if show_edge:
 		var edh: float = HudKit.wrapped_height(edge_line, edge_line.text, inner_w) if edge_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(edge_line)
 		edge_line.position = Vector2(pad, y)
 		edge_line.size = Vector2(inner_w, edh)
 		y += edh
 	if hedge_on:
+		var hh: float = HudKit.wrapped_height(hedge, hedge.text, inner_w) if hedge.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(hedge)
 		hedge.position = Vector2(pad, y)
-		hedge.size = Vector2(inner_w, HudKit.line_height(hedge))
-		y += hedge.size.y
+		hedge.size = Vector2(inner_w, hh)
+		y += hh
 	if market_on:
+		var mh: float = HudKit.wrapped_height(market_line, market_line.text, inner_w) if market_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(market_line)
 		market_line.position = Vector2(pad, y)
-		market_line.size = Vector2(inner_w, HudKit.line_height(market_line))
-		y += market_line.size.y
+		market_line.size = Vector2(inner_w, mh)
+		y += mh
 	if show_escort:
 		var eh: float = HudKit.wrapped_height(escort_line, escort_line.text, inner_w) if escort_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(escort_line)
 		escort_line.position = Vector2(pad, y)
@@ -293,16 +297,16 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 		insure_line.size = Vector2(inner_w, ih)
 		y += ih
 	if aligned_on:
+		var ah: float = HudKit.wrapped_height(aligned_line, aligned_line.text, inner_w) if aligned_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(aligned_line)
 		aligned_line.position = Vector2(pad, y)
-		aligned_line.size = Vector2(inner_w, HudKit.line_height(aligned_line))
-		y += aligned_line.size.y
+		aligned_line.size = Vector2(inner_w, ah)
+		y += ah
 	if belt.visible:
 		y += (1.0 if tight else 2.0)
 		belt.position = Vector2(pad, y)
 		y += belt.size.y
 	c.size = Vector2(inner_w + 2.0 * pad, y + pad)
-	c.queue_redraw()
-	map_dirty = true
+	return c.size.y
 
 
 ## Handles clicking the route card's escort or insurance lines.
@@ -330,6 +334,29 @@ static func risk_pct(bps: int) -> int:
 	return 0 if bps <= 0 else maxi(1, (bps + 50) / 100)
 
 
+## Fits a secondary route-card line compactly on one line: resets to the scaled base size,
+## narrows via width axis, then steps font size down (floor 80% / MIN_FONT_SIZE) before
+## permitting wrap so 115%/130% pseudo-locale cards avoid vertical bloat.
+func _fit_compact_line(lbl: Label, text: String, max_w: float) -> float:
+	var full_fs: int = _kit.scaled(int(lbl.get_meta(HudKit.BASE_SIZE_META)))
+	var min_fs: int = AccessibilitySettings.MIN_FONT_SIZE
+	lbl.add_theme_font_size_override("font_size", full_fs)
+	var w: float = _kit.fit_text(lbl, text, max_w)
+	if lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		for pct in [90, 85, 80]:
+			var fs: int = maxi(min_fs, full_fs * pct / 100)
+			if fs >= full_fs:
+				continue
+			lbl.add_theme_font_size_override("font_size", fs)
+			w = _kit.fit_text(lbl, text, max_w)
+			if lbl.autowrap_mode == TextServer.AUTOWRAP_OFF:
+				break
+		if lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			lbl.add_theme_font_size_override("font_size", maxi(min_fs, full_fs * 80 / 100))
+			w = _kit.fit_text(lbl, text, max_w)
+	return w
+
+
 ## Where the card may sit, best first: bottom right (clear of the toasts), bottom left,
 ## top right, then under the status text; only corners where it covers no node and stays on
 ## the map. [] when the card is down. A fixed order, so a round gives the same answer.
@@ -340,27 +367,65 @@ func route_card_spots(discs: Dictionary, ticker_panel: Panel) -> Array:
 	var panel: Vector2 = map_panel.size
 	var limit: Rect2 = map_label_bounds(ticker_panel)
 	var below_status: float = map_label.position.y + map_label.size.y + 6.0
-	var corners: Array = [Vector2(panel.x - c.size.x - 16.0, limit.end.y - c.size.y - 8.0), Vector2(16.0, limit.end.y - c.size.y - 8.0),
-		Vector2(panel.x - c.size.x - 16.0, 12.0), Vector2(16.0, below_status)]
+	var x_end: float = panel.x - c.size.x - 16.0
+	var y_end: float = limit.end.y - c.size.y - 8.0
+	# Tightest legal positions strictly enclosed by `limit` (route_card_rect_at adds 4 px shadow + 2 px grow).
+	var min_x: float = limit.position.x + 2.0
+	var max_x: float = limit.end.x - c.size.x - 6.0
+	var min_y: float = limit.position.y + 2.0
+	var max_y: float = limit.end.y - c.size.y - 6.0
+	var x_mid: float = clampf((min_x + max_x) * 0.5, min_x, maxf(min_x, max_x))
+	var y_mid: float = clampf((min_y + max_y) * 0.5, min_y, maxf(min_y, max_y))
+	var corners: Array = [Vector2(x_end, y_end), Vector2(16.0, y_end),
+		Vector2(x_end, 12.0), Vector2(16.0, below_status)]
 	# Then, #139, along the foot of the map every 48 px: a taller card (the risk line) may find no
 	# corner clear of the orbiting discs, and a gap between them still takes it.
-	var x_end: float = panel.x - c.size.x - 16.0
 	var sx: float = 16.0 + 48.0
 	while sx < x_end - 48.0:
-		corners.append(Vector2(sx, limit.end.y - c.size.y - 8.0))
+		corners.append(Vector2(sx, y_end))
 		sx += 48.0
+	# Mid-edge candidates (mid-bottom, mid-top, mid-right, mid-left) before scanning margins.
+	corners.append(Vector2(x_mid, y_end))
+	corners.append(Vector2(x_mid, 12.0))
+	corners.append(Vector2(x_end, y_mid))
+	corners.append(Vector2(16.0, y_mid))
 	# If the taller #266 route card still has no clear foot slot at 130% pseudo-locale,
 	# also probe the top edge and right/left vertical margins in fixed deterministic order.
 	var tx: float = x_end - 48.0
 	while tx > 16.0:
 		corners.append(Vector2(tx, 12.0))
 		tx -= 48.0
-	var y_end: float = limit.end.y - c.size.y - 8.0
 	var sy: float = 12.0 + 24.0
 	while sy < y_end:
 		corners.append(Vector2(x_end, sy))
 		corners.append(Vector2(16.0, sy))
 		sy += 24.0
+	# Clamped outer-edge nudges (bottom, top, right, left) for tight 115%/130% pseudo heights.
+	if max_x >= min_x and max_y >= min_y:
+		var edge_xs: Array = [max_x, min_x, x_mid]
+		var ex: float = min_x + 32.0
+		while ex < max_x:
+			edge_xs.append(ex)
+			ex += 32.0
+		for cx in edge_xs:
+			corners.append(Vector2(cx, max_y))
+			corners.append(Vector2(cx, min_y))
+		var edge_ys: Array = [max_y, min_y, y_mid]
+		var ey: float = min_y + 20.0
+		while ey < max_y:
+			edge_ys.append(ey)
+			ey += 20.0
+		for cy in edge_ys:
+			corners.append(Vector2(max_x, cy))
+			corners.append(Vector2(min_x, cy))
+		# Deterministic interior sweep across the map as a final disc-clearing fallback.
+		var ix: float = min_x + 32.0
+		while ix < max_x:
+			var iy: float = min_y + 20.0
+			while iy < max_y:
+				corners.append(Vector2(ix, iy))
+				iy += 20.0
+			ix += 32.0
 	var status: Rect2 = Rect2(map_label.position, map_label.size)
 	var out: Array = []
 	var off_status: Array = []
