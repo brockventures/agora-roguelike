@@ -25,24 +25,32 @@ var controller: RunController = null
 var loop: M0Loop = null
 
 ## CRT post-processing state (off by default since #105; shader & presets remain opt-in).
-const CRT_FLICKER_INTENSITY: float = 0.015
-const CRT_PRESET_GREEN_P31: String = "GREEN_P31"
-const CRT_PRESET_AMBER_P1: String = "AMBER_P1"
-const CRT_PRESET_CYAN_MIL_SPEC: String = "CYAN_MIL_SPEC"
-const CRT_PRESET_MONOCHROME_WHITE: String = "MONOCHROME_WHITE"
-const CRT_PRESET_TINTS: Dictionary = {
-	CRT_PRESET_GREEN_P31: Color(0.72, 1.0, 0.8, 1.0),
-	CRT_PRESET_AMBER_P1: Color(1.0, 0.82, 0.4, 1.0),
-	CRT_PRESET_CYAN_MIL_SPEC: Color(0.65, 0.92, 1.0, 1.0),
-	CRT_PRESET_MONOCHROME_WHITE: Color(0.95, 0.97, 1.0, 1.0),
-}
-var crt_enabled: bool = false
-var crt_preset: String = CRT_PRESET_GREEN_P31
+const CRT_FLICKER_INTENSITY: float = CrtPipeline.CRT_FLICKER_INTENSITY
+const CRT_PRESET_GREEN_P31: String = CrtPipeline.CRT_PRESET_GREEN_P31
+const CRT_PRESET_AMBER_P1: String = CrtPipeline.CRT_PRESET_AMBER_P1
+const CRT_PRESET_CYAN_MIL_SPEC: String = CrtPipeline.CRT_PRESET_CYAN_MIL_SPEC
+const CRT_PRESET_MONOCHROME_WHITE: String = CrtPipeline.CRT_PRESET_MONOCHROME_WHITE
+const CRT_PRESET_TINTS: Dictionary = CrtPipeline.CRT_PRESET_TINTS
+var crt_pipeline: CrtPipeline = CrtPipeline.new()
+var crt_enabled: bool:
+	get:
+		return crt_pipeline.enabled
+	set(v):
+		crt_pipeline.enabled = v
+var crt_preset: String:
+	get:
+		return crt_pipeline.preset
+	set(v):
+		crt_pipeline.preset = v
 
 # Visual node references
 var viewport_container: SubViewportContainer = null
 var sub_viewport: SubViewport = null
-var _crt_material: ShaderMaterial = null
+var _crt_material: ShaderMaterial:
+	get:
+		return crt_pipeline.material
+	set(v):
+		crt_pipeline.material = v
 var background: ColorRect = null
 var hud_container: Control = null
 var header_panel: Panel = null
@@ -53,13 +61,16 @@ var ticket_panel: Panel = null
 var card_panel: Panel = null
 var ticker_panel: Panel = null
 
-## Extracted Part A & B view/driver controllers (#229, #261).
+## Extracted Part A, B & C view/driver controllers (#229, #261, #280).
 var audio_driver: AudioDriver = AudioDriver.new()
 var onboarding_ctrl: OnboardingController = OnboardingController.new()
 var map_view: TacticalMapView = TacticalMapView.new()
 var chrome_view: HudChromeView = HudChromeView.new()
 var trading_deck_view: TradingDeckView = TradingDeckView.new()
 var modal_ctrl: ModalController = ModalController.new()
+var run_persistence: RunPersistence = RunPersistence.new()
+var motion_ctrl: HudMotionController = HudMotionController.new()
+var hud_scroller: HudScroller = HudScroller.new()
 
 ## The component kit; every HUD text node is a Label it made and registered, built in
 ## _build_readouts (a scene instantiated outside the tree, as the unit tests do, never
@@ -172,9 +183,9 @@ var _hit_rects: Dictionary = {}
 ## Fixed seed for tests and replays: start_new_run() with no argument uses it, so
 ## headless callers stay deterministic. A real new game does NOT: _ready() asks
 ## initial_run_seed() instead (D10).
-const DEFAULT_RUN_SEED: int = 84
+const DEFAULT_RUN_SEED: int = RunPersistence.DEFAULT_RUN_SEED
 ## Environment override for the first run's seed (reproducible manual play).
-const RUN_SEED_ENV: String = "AGORA_RUN_SEED"
+const RUN_SEED_ENV: String = RunPersistence.RUN_SEED_ENV
 ## Voices for routine UI feedback. PRIORITY_VOICES more are reserved for alarms and
 ## market bells, which may also steal the oldest routine voice if all are busy.
 const SFX_POLYPHONY: int = AudioDriver.SFX_POLYPHONY
@@ -202,21 +213,36 @@ const BASE_SIZE_META: String = HudKit.BASE_SIZE_META
 ## (set while the text scale is above 100%; at 100% the text must simply fit).
 const SCROLLS_META: String = "scrolls_vertically"
 ## Marquee timing for the views that scroll vertically (the deck notes, a modal body).
-const SIDEBAR_DWELL_TOP: float = 4.0
-const SIDEBAR_DWELL_BOTTOM: float = 2.5
-const SIDEBAR_SCROLL_SPEED: float = 36.0
+const SIDEBAR_DWELL_TOP: float = HudScroller.SIDEBAR_DWELL_TOP
+const SIDEBAR_DWELL_BOTTOM: float = HudScroller.SIDEBAR_DWELL_BOTTOM
+const SIDEBAR_SCROLL_SPEED: float = HudScroller.SIDEBAR_SCROLL_SPEED
 ## Font size of the tactical map's station names at 100% text scale.
 const MAP_FONT_SIZE: int = TacticalMapView.MAP_FONT_SIZE
 
-## Persistence (#35). Null until enable_persistence(); headless runs (tests,
-## smoke) never enable it, so they never touch the real user:// directory.
-var save_store: SaveStore = null
+## Persistence (#35): delegated to RunPersistence.
+var save_store: SaveStore:
+	get:
+		return run_persistence.save_store
+	set(v):
+		run_persistence.save_store = v
 ## The marble bags backing bad-luck protection; saved and restored with the run.
-var bags: Bags = null
-var _loaded_profile: MetaProfile = null
+var bags: Bags:
+	get:
+		return run_persistence.bags
+	set(v):
+		run_persistence.bags = v
+var _loaded_profile: MetaProfile:
+	get:
+		return run_persistence.loaded_profile
+	set(v):
+		run_persistence.loaded_profile = v
 ## Steam achievement/stat hooks (#27); a no-op layer when Steam is absent.
 var steam_hooks: SteamHooks = null
-var _saved_profile_dict: Dictionary = {}
+var _saved_profile_dict: Dictionary:
+	get:
+		return run_persistence.saved_profile_dict
+	set(v):
+		run_persistence.saved_profile_dict = v
 
 ## First-hour tutorial (#36 First-Hour Onboarding Flow, docs/design/onboarding.md). Null until
 ## enable_onboarding(), which enable_persistence() calls, so headless runs never have one.
@@ -235,7 +261,7 @@ var _onb_shown: Dictionary:
 	set(v):
 		onboarding_ctrl.shown = v
 const ROUND_PULSE_DURATION: float = OnboardingController.ROUND_PULSE_DURATION
-const CRT_FLICKER_UPDATE_INTERVAL: float = 1.0 / 30.0
+const CRT_FLICKER_UPDATE_INTERVAL: float = CrtPipeline.CRT_FLICKER_UPDATE_INTERVAL
 var round_pulse_timer: float:
 	get:
 		return onboarding_ctrl.round_pulse_timer
@@ -253,8 +279,16 @@ var _last_pulse_round: int:
 	set(v):
 		onboarding_ctrl._last_pulse_round = v
 var _onb_ctrl: RunController = null
-var _crt_flicker_time: float = 0.0
-var _crt_flicker_accum: float = 0.0
+var _crt_flicker_time: float:
+	get:
+		return crt_pipeline.flicker_time
+	set(v):
+		crt_pipeline.flicker_time = v
+var _crt_flicker_accum: float:
+	get:
+		return crt_pipeline.flicker_accum
+	set(v):
+		crt_pipeline.flicker_accum = v
 
 ## Set by TitleScreen just before the scene change: "new" starts a fresh run even when a
 ## save exists, "continue" (or "") keeps the resume-if-possible start. Reset once Main has
@@ -715,122 +749,65 @@ func _handle_desktop_mouse_event(event: InputEvent) -> bool:
 	return false
 
 
-## Seed for a brand-new game's first run: AGORA_RUN_SEED when set to an integer,
-## otherwise a real random source (RandomNumberGenerator.randomize()), so every
-## new game gets a different Sol instead of always DEFAULT_RUN_SEED (D10).
+## Seed for a brand-new game's first run (delegated to RunPersistence).
 static func initial_run_seed() -> int:
-	var env: String = OS.get_environment(RUN_SEED_ENV)
-	if env.is_valid_int():
-		return int(env)
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	return rng.randi() & 0x7FFFFFFF
+	return RunPersistence.initial_run_seed()
 
 
 ## Creates a fresh RunController and binds it to the HUD, loop and clock.
 func start_new_run(p_seed: int = DEFAULT_RUN_SEED) -> RunController:
-	var rc := RunController.new(_loaded_profile, p_seed)
-	rc.world = Barons.for_new_run()  # Epic 3: the sector barons make the books
-	rc.attach_policies()  # #160: run-only corporate policies (rounds 20/50/80 and the first takeover)
-	rc.attach_sovereign()  # #33: Secret Final Boss (Sol Government nationalization decree)
-	rc.attach_contracts(true)  # #216/#259: station delivery contracts with auto-posted offers
-	bags = Bags.new("m0", null, p_seed)
-	if loop != null:
-		loop.set_market(StationMarket.new())
+	var rc: RunController = run_persistence.start_new_run(loop, p_seed)
 	initialize_systems(rc)
 	return rc
 
 
-# --- Persistence (#35) ---
+# --- Persistence (#35; delegated to RunPersistence) ---
 
 ## Turns on autosave (each round advance, profile changes, quit) and loads the
 ## persisted MetaProfile so the next new run starts with its perks.
 func enable_persistence(store: SaveStore) -> void:
-	save_store = store
-	store.cloud = SteamService.shared()
-	SteamService.shared().attach_store(store)
-	_load_settings()
-	_loaded_profile = store.load_profile()
-	if _loaded_profile != null:
-		_saved_profile_dict = _loaded_profile.to_dict()
-	if not loop.round_completed.is_connected(_on_round_completed):
-		loop.round_completed.connect(_on_round_completed)
-		loop.action_handled.connect(_on_action_handled)
-	enable_onboarding()
+	run_persistence.enable_persistence(
+		store,
+		loop,
+		Callable(self, "_load_settings"),
+		Callable(self, "_on_round_completed"),
+		Callable(self, "_on_action_handled"),
+		Callable(self, "enable_onboarding")
+	)
 
 
 ## Replaces the current run with the one in the run slot. False (and nothing
 ## changed) when persistence is off or the slot is missing, corrupt, or from an
 ## unsupported schema version.
 func continue_saved_run() -> bool:
-	if save_store == null or not save_store.has_run():
+	var res: Dictionary = run_persistence.continue_saved_run()
+	if not bool(res["ok"]):
 		return false
-	var r: Dictionary = save_store.load_run()
-	if not bool(r["ok"]):
-		push_warning("run save ignored: %s" % str(r["error"]))
-		return false
-	var rc: RunController = r["controller"]
-	# A save without the `policies` key is a run that had not reached its first grant, or one from
-	# before policies existed: either way it gets a fresh state (the inverse of RunSave.capture).
-	# An older save past round 20 therefore catches up on the milestones it missed at the next
-	# round boundary (PolicyState.on_round).
-	rc.attach_policies()
-	rc.attach_sovereign()
-	rc.attach_contracts(true)
-	# profile.json is written whenever the profile changes (perk buys, filings),
-	# the run slot's embedded copy only at round autosaves, so after a crash the
-	# file is the newer one: it wins, and the run is re-pointed at it (D3).
-	if _loaded_profile != null:
-		rc.profile = _loaded_profile
-	rc._refresh_modifiers()
-	rc._apply_commission()
-	if rc.doomsday != null:
-		rc.doomsday.stage = rc.doomsday._compute_stage(rc.doomsday.ticks_remaining, rc.doomsday.total_ticks)
-	bags = r["bags"]
-	initialize_systems(rc, false)
-	loop.set_market(r["market"])
+	initialize_systems(res["controller"] as RunController, false)
+	loop.set_market(res["market"])
 	_onb_resume()
 	return true
 
 
 ## Writes the profile and the run slot. Returns true when both writes succeeded.
 func save_all() -> bool:
-	if save_store == null or controller == null:
-		return false
-	if bags == null:
-		bags = Bags.new("m0", null, controller.run_seed)
-	var ok: bool = _save_profile()
-	if save_store.save_run(controller, loop.market, bags) != OK:
-		push_warning("run autosave failed")
-		ok = false
-	return ok
+	return run_persistence.save_all(controller, loop)
 
 
 func _save_profile() -> bool:
-	if save_store == null or controller == null:
-		return false
-	var err: Error = save_store.save_profile(controller.profile)
-	if err != OK:
-		push_warning("profile save failed: error %d" % err)
-		return false
-	_saved_profile_dict = controller.profile.to_dict()
-	return true
+	return run_persistence.save_profile(controller)
 
 
-func _on_round_completed(_round_num: int) -> void:
-	save_all()
+func _on_round_completed(round_num: int) -> void:
+	run_persistence.on_round_completed(controller, loop, round_num)
 
 
 ## Perks are bought while the run is over; persist the profile as soon as it changes.
 ## The run slot embeds a profile copy too, so refresh it in the same step (D3):
 ## a crash before the next round autosave must not leave a stale embedded profile.
-func _on_action_handled(_action: String) -> void:
-	# The language action cycles Loc directly: keep the saved setting in step.
-	if settings.locale != Loc.current():
-		settings.locale = Loc.current()
+func _on_action_handled(action: String) -> void:
+	if run_persistence.on_action_handled(controller, loop, settings, action):
 		_save_settings()
-	if controller != null and controller.profile.to_dict() != _saved_profile_dict:
-		save_all()
 
 
 func _notification(what: int) -> void:
@@ -995,89 +972,39 @@ func get_viewport_container() -> SubViewportContainer:
 
 
 func _reparent_hud_target(target: Node) -> void:
-	if target == null:
-		return
-	for node in [background, hud_container]:
-		if node != null and node.get_parent() != target:
-			node.owner = null
-			if node.get_parent() != null:
-				node.get_parent().remove_child(node)
-			target.add_child(node)
-			if node is Control:
-				(node as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	CrtPipeline.reparent_hud_target(target, background, hud_container)
 
 
 func _apply_crt_bypass(p_enabled: bool) -> void:
 	_resolve_child_nodes()
 	var container := get_viewport_container()
-	if container == null or sub_viewport == null:
-		return
-	if p_enabled:
-		_reparent_hud_target(sub_viewport)
-		if _crt_material != null:
-			container.material = _crt_material
-		container.visible = true
-		sub_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	else:
-		_reparent_hud_target(self)
-		container.material = null
-		container.visible = false
-		sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	crt_pipeline.apply_crt_bypass(p_enabled, container, sub_viewport, self, background, hud_container)
 
 
 func _reset_crt_flicker() -> void:
-	_crt_flicker_time = 0.0
-	_crt_flicker_accum = 0.0
-	if _crt_material != null:
-		_crt_material.set_shader_parameter("flicker_time", 0.0)
+	crt_pipeline.reset_crt_flicker()
 
 
 func _update_crt_flicker(delta: float) -> void:
-	if _crt_material == null or not crt_enabled or settings == null or not settings.crt_filter or settings.reduced_motion:
-		return
-	if delta <= 0.0 or SimClock.is_wake_delta(delta):
-		return
-	_crt_flicker_accum += delta
-	if _crt_flicker_accum >= CRT_FLICKER_UPDATE_INTERVAL:
-		_crt_flicker_time += _crt_flicker_accum
-		_crt_flicker_accum = 0.0
-		_crt_material.set_shader_parameter("flicker_time", _crt_flicker_time)
+	crt_pipeline.update_crt_flicker(delta, settings)
 
 
 func _setup_crt_pipeline() -> void:
 	_resolve_child_nodes()
-	get_viewport_container()
-	var rm: bool = settings != null and settings.reduced_motion
-	if _crt_material != null:
-		_crt_material.set_shader_parameter("enabled", crt_enabled)
-		_crt_material.set_shader_parameter("flicker_intensity", 0.0 if rm else CRT_FLICKER_INTENSITY)
-		if CRT_PRESET_TINTS.has(crt_preset):
-			_crt_material.set_shader_parameter("phosphor_tint", CRT_PRESET_TINTS[crt_preset])
-	if rm or not crt_enabled:
-		_reset_crt_flicker()
-	_apply_crt_bypass(crt_enabled)
+	var container := get_viewport_container()
+	crt_pipeline.setup_crt_pipeline(container, sub_viewport, self, background, hud_container, settings)
 
 
 func set_crt_enabled(p_enabled: bool) -> void:
 	_resolve_child_nodes()
-	get_viewport_container()
-	var rm: bool = settings != null and settings.reduced_motion
-	crt_enabled = p_enabled
-	if _crt_material != null:
-		_crt_material.set_shader_parameter("enabled", crt_enabled)
-		_crt_material.set_shader_parameter("flicker_intensity", 0.0 if rm else CRT_FLICKER_INTENSITY)
-	if not crt_enabled or rm:
-		_reset_crt_flicker()
-	_apply_crt_bypass(crt_enabled)
+	var container := get_viewport_container()
+	crt_pipeline.set_crt_enabled(p_enabled, container, sub_viewport, self, background, hud_container, settings)
 
 
 func set_crt_preset(preset_name: String) -> bool:
-	var up: String = preset_name.to_upper().strip_edges()
-	if not CRT_PRESET_TINTS.has(up):
-		return false
-	crt_preset = up
-	_setup_crt_pipeline()
-	return true
+	_resolve_child_nodes()
+	var container := get_viewport_container()
+	return crt_pipeline.set_crt_preset(preset_name, container, sub_viewport, self, background, hud_container, settings)
 
 
 func get_layout_bounds() -> Dictionary:
@@ -1213,13 +1140,24 @@ const RING_MARCH_DRAWINGS: int = HudMotion.RING_MARCH_DRAWINGS
 const RING_MARCH_PX: float = HudMotion.RING_MARCH_PX
 ## Ticker wipe (ag-wipe): three drawings (250 ms), a third of the row revealed per drawing.
 const WIPE_DRAWINGS: int = HudMotion.WIPE_DRAWINGS
-## Seconds of UI frame time since the scene came up. Only advance_motion() moves it, with
-## the raw frame delta, so it never depends on the sim clock, pause or game speed.
-var ui_time: float = 0.0
+## Seconds of UI frame time since the scene came up (delegated to HudMotionController).
+var ui_time: float:
+	get:
+		return motion_ctrl.ui_time
+	set(v):
+		motion_ctrl.ui_time = v
 ## -1: decide from how the scene is driven; 0 / 1: forced off / on (see motion_live()).
-var _motion_mode: int = -1
-## UI time is held where set_ui_time() put it (a capture or a test of a chosen phase).
-var _motion_held: bool = false
+var _motion_mode: int:
+	get:
+		return motion_ctrl.motion_mode
+	set(v):
+		motion_ctrl.motion_mode = v
+## UI time is held where freeze_motion_at() put it (a capture or a test of a chosen phase).
+var _motion_held: bool:
+	get:
+		return motion_ctrl.motion_held
+	set(v):
+		motion_ctrl.motion_held = v
 ## Ticker row wipes: delegated to HudChromeView.
 var _wipe_born: Dictionary:
 	get:
@@ -1232,7 +1170,11 @@ var _wipe_primed: bool:
 	set(v):
 		chrome_view._wipe_primed = v
 ## Single active focus bar receiving HudMotion.boil_offset() in live 12 fps mode.
-var _active_focus_bar: ColorRect = null
+var _active_focus_bar: ColorRect:
+	get:
+		return motion_ctrl.active_bar
+	set(v):
+		motion_ctrl.active_bar = v
 ## Stepped modal drop tracking (ag-drop): delegated to ModalController.
 var _res_drop_born: float:
 	get:
@@ -1282,139 +1224,81 @@ var _last_trade_flash_alpha: float:
 		trading_deck_view._last_trade_flash_alpha = v
 
 
-## Whether the animations play. A scene driven by a script (the test runner and the shots
-## tools run as SceneTree scripts, and may build Main before the loop exists) is settled: a
-## capture or a test never meets a half-drawn frame. The game itself, run from the project's
-## main scene, plays. freeze_motion_at() overrides either way.
+## UI motion helpers (delegated to HudMotionController).
 func motion_live() -> bool:
-	if _motion_mode >= 0:
-		return _motion_mode == 1
-	var ml: MainLoop = Engine.get_main_loop()
-	return ml != null and ml.get_script() == null
+	return motion_ctrl.motion_live()
 
 
-## Advances UI time by a raw frame delta (a wake-sized one is dropped; a held clock stays).
 func advance_motion(delta: float) -> void:
-	if motion_live() and not _motion_held and not SimClock.is_wake_delta(delta):
-		ui_time += maxf(0.0, delta)
+	motion_ctrl.advance_motion(delta)
 
 
-## Plays the animations frozen at UI time `t` (tests and shots tools: capture a chosen phase).
 func freeze_motion_at(t: float) -> void:
-	_motion_mode = 1
-	_motion_held = true
-	ui_time = maxf(0.0, t)
+	motion_ctrl.freeze_motion_at(t)
 
 
-## Lets UI time run again from `t` (a test of the live clock).
 func run_motion_from(t: float) -> void:
-	_motion_mode = 1
-	_motion_held = false
-	ui_time = maxf(0.0, t)
+	motion_ctrl.run_motion_from(t)
 
 
-## Whether the two animations play: UI time is live and the player has not asked for
-## reduced motion (Settings).
 func motion_active() -> bool:
-	return motion_live() and not settings.reduced_motion
+	return motion_ctrl.motion_active(settings)
 
 
-## The current drawing: UI time quantized to 12 per second.
 func motion_drawing() -> int:
-	return HudMotion.step_index(ui_time, MOTION_FPS)
+	return motion_ctrl.motion_drawing()
 
 
-## How far the map ring's dashes have marched, in px along the ring (0 when settled).
 func ring_march_px() -> float:
-	if not motion_active():
-		return 0.0
-	return float(motion_drawing() % RING_MARCH_DRAWINGS) * (RING_MARCH_PX / float(RING_MARCH_DRAWINGS))
+	return motion_ctrl.ring_march_px(settings)
 
 
-## Share of a ticker line revealed, in whole thirds: 0 on the line's first drawing, 1
-## once its three drawings have passed (always 1 when motion is off or the line is old).
 func wipe_fraction(seq: int) -> float:
-	return chrome_view.wipe_fraction(seq, ui_time, motion_active())
+	return motion_ctrl.wipe_fraction(chrome_view, seq, settings)
 
 
-## The single active focus bar eligible for 12 fps micro-boil (Motion.dc.html: one boiling
-## element per screen). Returns null when no focus bar is visible.
 func active_focus_bar() -> ColorRect:
-	if resolution_modal != null and resolution_modal.visible and resolution_focus_bar != null and resolution_focus_bar.visible:
-		return resolution_focus_bar
-	if market_modal != null and market_modal.visible and hud != null and hud.gamepad_focus != null and hud.gamepad_focus.current_zone == GamepadFocus.Zone.TRADING_OVERLAY and market_highlight != null and market_highlight.visible:
-		return market_highlight
-	if sidebar_focus_bar != null and sidebar_focus_bar.visible:
-		return sidebar_focus_bar
-	if market_modal != null and market_modal.visible and market_highlight != null and market_highlight.visible:
-		return market_highlight
-	return null
+	return HudMotionController.pick_active_focus_bar(resolution_modal, resolution_focus_bar, market_modal, market_highlight, sidebar_focus_bar, hud)
 
 
-## Quantized 3-drawing boil offset for the single active focus bar (ZERO when settled or reduced_motion).
 func focus_boil_offset() -> Vector2:
-	if not motion_active() or active_focus_bar() == null:
-		return Vector2.ZERO
-	return HudMotion.boil_offset(motion_drawing(), settings.reduced_motion)
+	return motion_ctrl.focus_boil_offset(settings, active_focus_bar())
 
 
 func _apply_focus_boil() -> void:
-	_active_focus_bar = active_focus_bar()
-	var boil: Vector2 = HudMotion.boil_offset(motion_drawing(), settings.reduced_motion) if motion_active() else Vector2.ZERO
-	var entries: Array = [
-		[sidebar_focus_bar, _ladder.get("cursor_rect", Rect2())],
-		[market_highlight, _board.get("sel_rect", Rect2())],
-		[resolution_focus_bar, _res.get("cursor_rect", Rect2())],
-	]
-	for e in entries:
-		var bar: ColorRect = e[0]
-		var base_rect: Rect2 = e[1]
-		if bar == null or not bar.visible or base_rect.size == Vector2.ZERO:
-			continue
-		var want: Vector2 = base_rect.position + (boil if bar == _active_focus_bar else Vector2.ZERO)
-		if bar.position != want:
-			bar.position = want
+	motion_ctrl.apply_focus_boil(settings, sidebar_focus_bar, _ladder, market_modal, market_highlight, _board, resolution_modal, resolution_focus_bar, _res, hud)
 
 
-## Stepped Y offset for a gameplay modal opened at `born_t` (0.0 when settled or reduced_motion).
 func modal_drop_offset(born_t: float) -> float:
-	return ModalController.modal_drop_offset(born_t, ui_time, motion_active(), settings.reduced_motion)
+	return motion_ctrl.modal_drop_offset(born_t, settings)
 
 
 func _apply_modal_drop(panel: Panel, base_pos: Vector2, born_t: float) -> bool:
-	return ModalController.apply_modal_drop(panel, base_pos, born_t, ui_time, motion_active(), settings.reduced_motion)
+	return motion_ctrl.apply_modal_drop(panel, base_pos, born_t, settings)
 
 
 func _on_trade_order_executed(payload: Dictionary) -> void:
 	trigger_trade_flash(str(payload.get("side", "")))
 
 
-## Starts a 3-drawing quantized fill flash on the order ticket (no-op when settled or reduced_motion).
 func trigger_trade_flash(side: String = "") -> void:
-	trading_deck_view.trigger_trade_flash(side, ui_time, motion_active(), settings.reduced_motion)
+	motion_ctrl.trigger_trade_flash(trading_deck_view, side, settings)
 
 
-## Quantized 3-step alpha in [0.0, 1.0] for the active trade fill flash.
 func trade_flash_alpha() -> float:
-	return trading_deck_view.trade_flash_alpha(ui_time, motion_active(), settings.reduced_motion)
+	return motion_ctrl.trade_flash_alpha(trading_deck_view, settings)
 
 
 func _apply_trade_flash() -> void:
-	trading_deck_view.apply_trade_flash(ui_time, motion_active(), settings.reduced_motion)
+	motion_ctrl.apply_trade_flash(trading_deck_view, settings)
 
 
-## Stepped 12 fps beacon pulse phase in [0.0, 1.0) on the tactical map (0.0 when settled or reduced_motion).
 func map_pulse_phase() -> float:
-	if not motion_active():
-		return 0.0
-	return HudMotion.pulse_phase(motion_drawing(), HudMotion.PULSE_PERIOD_DRAWINGS)
+	return motion_ctrl.map_pulse_phase(settings)
 
 
-## Radius of the living stepped beacon ring on the tactical map (0.0 when settled or reduced_motion).
 func map_beacon_radius(base_radius: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0, spread_px: float = 12.0) -> float:
-	if not motion_active():
-		return 0.0
-	return base_radius + map_pulse_phase() * spread_px
+	return motion_ctrl.map_beacon_radius(settings, base_radius, spread_px)
 
 
 # --- First-hour tutorial wiring (delegated to OnboardingController; #36) ---
@@ -1656,85 +1540,37 @@ func scaled_size(base: int) -> int:
 	return HudKit.scaled_size(base, settings.text_scale)
 
 
-## Seconds into the scroll cycle shared by every vertically scrolling view.
-var _scroll_t: float = 0.0
-## Views that scroll when their content is taller: [{"clip": Control, "content": Control}].
-var _scrollers: Array = []
+## Scrolling views (delegated to HudScroller).
+var _scroll_t: float:
+	get:
+		return hud_scroller.scroll_t
+	set(v):
+		hud_scroller.scroll_t = v
+var _scrollers: Array:
+	get:
+		return hud_scroller.scrollers
+	set(v):
+		hud_scroller.scrollers = v
 
 
-## Marquee offset (px) for content `overflow` px taller than its view, `t` seconds
-## into the cycle: dwell at the top, scroll down, dwell at the bottom, jump back.
 static func marquee_offset(t: float, overflow: float) -> float:
-	if overflow <= 0.0:
-		return 0.0
-	var run: float = overflow / SIDEBAR_SCROLL_SPEED
-	var cycle: float = SIDEBAR_DWELL_TOP + run + SIDEBAR_DWELL_BOTTOM
-	var m: float = fposmod(t, cycle)
-	if m < SIDEBAR_DWELL_TOP:
-		return 0.0
-	return minf(overflow, (m - SIDEBAR_DWELL_TOP) * SIDEBAR_SCROLL_SPEED)
+	return HudScroller.marquee_offset(t, overflow)
 
 
 func _make_scroller(parent: Control, name: String) -> Dictionary:
-	return TradingDeckView.make_scroller(parent, name, _scrollers)
+	return hud_scroller.make_scroller(parent, name)
 
 
-## Px by which a scrolling view's content outgrows its clip (0 when it fits).
 func scroll_overflow(view: Dictionary) -> float:
-	return maxf(0.0, (view["content"] as Control).size.y - (view["clip"] as Control).size.y)
+	return HudScroller.scroll_overflow(view)
 
 
 func _update_scrollers() -> void:
-	for view in _scrollers:
-		var over: float = scroll_overflow(view)
-		var off: float = marquee_offset(_scroll_t, over)
-		if view.has("entries"):
-			off = _step_offset(view, off, over)
-		var content: Control = view["content"]
-		if not is_equal_approx(content.position.y, -off):
-			content.position.y = -off
+	hud_scroller.update_scrollers(card_panel)
 
 
-## A view of whole entries (the desk notes) never shows one cut off. The marquee offset is
-## stepped down to the top of an entry; the last step is the first entry top that leaves
-## everything below it in view (the bottom may then run short, never cut); and `hide`
-## covers the sliver of a next entry that would show under the last whole one.
 func _step_offset(view: Dictionary, off: float, over: float) -> float:
-	var spans: Array = view["entries"]
-	var cover: HudKit.Plate = view["hide"]
-	var h: float = (view["clip"] as Control).size.y
-	var last: float = over
-	for sp in spans:
-		if float(sp[0]) >= over - 0.01:
-			last = float(sp[0])
-			break
-	var stepped: float = last
-	if off < over:
-		stepped = 0.0
-		for sp in spans:
-			if float(sp[0]) <= off + 0.01:
-				stepped = float(sp[0])
-		stepped = minf(stepped, last)
-	var whole: float = 0.0
-	var cut: bool = false
-	for sp in spans:
-		var bottom: float = float(sp[1]) - stepped
-		if bottom <= h + 0.01:
-			whole = maxf(whole, bottom)
-		elif float(sp[0]) - stepped < h - 0.5:
-			cut = true
-	cover.visible = over > 0.0 and cut
-	if cover.visible:
-		var sb: StyleBox = card_panel.get_theme_stylebox("panel")
-		var next_fill: Color = (sb as StyleBoxFlat).bg_color if sb is StyleBoxFlat else HudTheme.PAPER
-		var next_pos: Vector2 = Vector2(0.0, whole)
-		var next_size: Vector2 = Vector2((view["clip"] as Control).size.x, h - whole)
-		if cover.fill != next_fill or cover.position != next_pos or cover.size != next_size:
-			cover.fill = next_fill
-			cover.position = next_pos
-			cover.size = next_size
-			cover.queue_redraw()
-	return stepped
+	return HudScroller.step_offset(view, off, over, card_panel)
 
 
 ## Applies the text scale to every readout and re-lays the sections that grow with it.

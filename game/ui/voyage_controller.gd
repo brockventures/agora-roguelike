@@ -1,0 +1,497 @@
+class_name VoyageController
+extends RefCounted
+## Docking, departure, pre-departure escort/insurance, storm overburn, wingman
+## hulls, Ceres fenced-loot claims, and transit departure/arrival handlers
+## extracted from M0Loop (#111, #266, #280).
+##
+## Holds transient voyage UI state and no strong reference back to M0Loop.
+
+## Pre-departure escort & insurance state (UI state, never saved).
+var escort_enabled: bool = false
+var insurance_enabled: bool = false
+var last_escort_fee: int = 0
+var pending_depart_escort: bool = false
+var pending_depart_escort_fee: int = 0
+## Why the last A-to-depart press did nothing ("" when it worked); see depart_message().
+var last_depart_reason: String = ""
+## The last depart() result, for the fuel figures in a refusal message.
+var last_depart_check: Dictionary = {}
+
+
+func reset_for_new_run() -> void:
+	last_depart_reason = ""
+	last_depart_check = {}
+	escort_enabled = false
+	insurance_enabled = false
+	last_escort_fee = 0
+	pending_depart_escort = false
+	pending_depart_escort_fee = 0
+
+
+func reset_for_bankruptcy() -> void:
+	last_depart_reason = ""
+	last_depart_check = {}
+
+
+## Docks the player at `station` and points the HUD at it. This is the run's
+## starting dock only: binding or rebinding never calls it, so a loaded save
+## (docked elsewhere, or in transit) keeps its place.
+func dock_at(loop: M0Loop, station: String) -> void:
+	var s: String = station.to_lower()
+	if loop.controller != null and Transit.STATIONS.has(s):
+		loop.controller.docked_at = s
+		loop.controller.transit = {}
+	if loop.market != null:
+		loop.market.unlock_station(s)
+	loop.map_action_cursor = 0
+	if loop.hud != null and Transit.STATIONS.has(s):
+		loop.hud.set_station(s)
+		if loop.hud.gamepad_focus != null:
+			loop.hud.gamepad_focus.set_zone(GamepadFocus.Zone.ORDER_BOOK if loop.tab == M0Loop.Tab.MARKET else GamepadFocus.Zone.TACTICAL_MAP)
+
+
+## Points the HUD at where a loaded run actually is: the dock, or the voyage's
+## destination while in transit. Does not move the ship.
+func sync_hud_to_ship(loop: M0Loop) -> void:
+	if loop.controller == null or loop.hud == null:
+		return
+	var s: String = loop.controller.docked_at
+	if loop.controller.is_in_transit():
+		s = str(loop.controller.transit["destination"])
+	if Transit.STATIONS.has(s):
+		loop.hud.set_station(s)
+
+
+## A on the Map tab: leave the docked station for the station LT/RT selected.
+## Returns true when the ship left. Otherwise last_depart_reason says why.
+func depart_to_selected(loop: M0Loop) -> bool:
+	var controller: RunController = loop.controller
+	var hud: OrbitalHUD = loop.hud
+	if controller == null or hud == null:
+		return false
+	pending_depart_escort = false
+	pending_depart_escort_fee = 0
+	if escort_enabled and not controller.is_in_transit():
+		var eq: Dictionary = escort_quote(loop, hud.active_station)
+		var fee: int = int(eq.get("fee", 0))
+		var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
+		var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+		var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
+		if bool(eq.get("eligible", false)):
+			if bool(eq.get("affordable", false)) and fee > 0 and controller.cr >= reserve + fee and head >= reserve + fee:
+				pending_depart_escort = true
+				pending_depart_escort_fee = fee
+			else:
+				escort_enabled = false
+				last_depart_reason = "INSUFFICIENT_CR"
+				last_depart_check = {"ok": false, "reason": "INSUFFICIENT_CR", "escort_fee": fee, "required_cr": reserve + fee}
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
+				return false
+		else:
+			escort_enabled = false
+	var res: Dictionary = controller.depart(hud.active_station, loop.market, hud.active_lane, insurance_enabled)
+	pending_depart_escort = false
+	pending_depart_escort_fee = 0
+	last_depart_reason = "" if bool(res["ok"]) else str(res["reason"])
+	last_depart_check = res
+	if not bool(res["ok"]) and hud.tactile_audio != null:
+		hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
+	return bool(res["ok"])
+
+
+## Pre-departure cargo insurance quote adjusted for route reserve (#266).
+func cargo_insurance_quote(loop: M0Loop, dest: String = "") -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return {"value_cr": 0, "premium_cr": 0, "waived": false, "payout_bps": Hazards.INSURANCE_PAYOUT_BPS, "affordable": false, "eligible": false}
+	var q: Dictionary = controller.cargo_insurance_quote()
+	var val: int = int(q.get("value_cr", 0))
+	var prem: int = int(q.get("premium_cr", 0))
+	var waived: bool = bool(q.get("waived", false))
+	var reserve: int = 0
+	var target: String = dest if dest != "" else (loop.hud.active_station if loop.hud != null else "")
+	if target != "" and not controller.is_in_transit() and controller.docked_at != "" and target != controller.docked_at:
+		var plan: Dictionary = controller.can_depart(target, loop.market, loop.hud.active_lane if loop.hud != null else "")
+		if int(plan.get("rounds", 0)) > 0:
+			reserve = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	if escort_enabled:
+		reserve += int(escort_quote(loop, target).get("fee", 0))
+	var eligible: bool = val > 0
+	q["eligible"] = eligible
+	q["affordable"] = eligible and (waived or controller.cr >= reserve + prem)
+	return q
+
+
+## Toggles pre-departure cargo insurance on/off for the next voyage (#266).
+func toggle_insurance(loop: M0Loop) -> bool:
+	var controller: RunController = loop.controller
+	if controller == null or controller.is_in_transit() or controller.is_run_over() or controller.pending_bankruptcy:
+		loop._bump()
+		return false
+	if insurance_enabled:
+		insurance_enabled = false
+		loop._click()
+		loop.action_handled.emit(M0Loop.ACT_TOGGLE_INSURANCE)
+		return true
+	var q: Dictionary = cargo_insurance_quote(loop)
+	if not bool(q.get("eligible", false)) or not bool(q.get("affordable", false)):
+		loop._bump()
+		return false
+	insurance_enabled = true
+	loop._click()
+	loop.action_handled.emit(M0Loop.ACT_TOGGLE_INSURANCE)
+	return true
+
+
+## Active storm delay & overburn resource quote during transit (#266).
+func storm_delay_info(loop: M0Loop) -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null or not controller.is_in_transit():
+		return {"active": false, "delay_rounds": 0, "fuel_units": 0, "hull_pct": 0, "can_fuel": false, "can_hull": false, "have_fuel": 0, "have_hull": 100}
+	var delay_r: int = int(controller.transit.get("delay_rounds", 0))
+	var cost: Dictionary = Hazards.overburn_cost(delay_r)
+	var need_fuel: int = int(cost["fuel_units"])
+	var need_hull: int = int(cost["hull_pct"])
+	var have_fuel: int = maxi(0, int(controller.cargo.get("FUEL", 0)))
+	var have_hull: int = int(controller.ships[0].get("hull_pct", 100)) if (not controller.ships.is_empty() and controller.ships[0] is Dictionary) else 100
+	return {
+		"active": delay_r > 0,
+		"delay_rounds": delay_r,
+		"fuel_units": need_fuel,
+		"hull_pct": need_hull,
+		"have_fuel": have_fuel,
+		"have_hull": have_hull,
+		"can_fuel": delay_r > 0 and have_fuel >= need_fuel,
+		"can_hull": delay_r > 0 and have_hull > need_hull,
+	}
+
+
+## Executes mid-transit storm delay overburn ("auto", "fuel", or "hull") (#266).
+func overburn_storm_delay(loop: M0Loop, mode: String = "auto") -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	var res: Dictionary = controller.overburn_storm_delay(mode)
+	if bool(res.get("ok", false)):
+		if loop.hud != null:
+			var spent_label: String = "-%d FUEL" % int(res.get("fuel_spent", 0)) if str(res.get("mode", "")) == "fuel" else "-%d%%" % int(res.get("hull_pct_spent", 0))
+			loop.hud.post_headline_tr("HL_OVERBURN_DONE", [int(res.get("delay_negated", 0)), spent_label], "TRANSIT", "INFO")
+			if loop.hud.tactile_audio != null:
+				loop.hud.tactile_audio.play_sfx(TactileAudio.TRANSIT_BURN)
+		loop.action_handled.emit(M0Loop.ACT_OVERBURN)
+	else:
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_OVERBURN_REFUSED", [str(res.get("reason", "INVALID")).to_lower().replace("_", " ")], "TRANSIT", "WARNING")
+		loop._bump()
+	return res
+
+
+## Next default wingman model/price quote for the Fleet tab (#266).
+func next_wingman_model(loop: M0Loop) -> String:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return RunController.WINGMAN_ROLE_ESCORT
+	for s in controller.ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == RunController.WINGMAN_ROLE_ESCORT:
+			return RunController.WINGMAN_ROLE_SHUTTLE
+	return RunController.WINGMAN_ROLE_ESCORT
+
+
+## Purchases an auxiliary Wingman Hull (Armed Escort or Auto Shuttle) (#266).
+func buy_wingman(loop: M0Loop, role_or_model: String = "") -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	var model: String = role_or_model.strip_edges().to_lower()
+	if model == "":
+		model = next_wingman_model(loop)
+	var res: Dictionary = controller.buy_wingman(model)
+	if bool(res.get("ok", false)):
+		var ship: Dictionary = res.get("ship", {}) as Dictionary
+		var role_key: String = "FLEET_ROLE_ESCORT" if str(ship.get("role", "")) == RunController.WINGMAN_ROLE_ESCORT else "FLEET_ROLE_SHUTTLE"
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_WINGMAN_BOUGHT", [str(ship.get("name", ship.get("id", ""))), Loc.key_arg(role_key), Loc.group_digits(int(res.get("price", 0)))], "MARKET", "INFO")
+			if loop.hud.tactile_audio != null:
+				loop.hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		loop.action_handled.emit(M0Loop.ACT_BUY_WINGMAN)
+	else:
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_WINGMAN_REFUSED", [str(res.get("reason", "INVALID")).to_lower().replace("_", " ")], "MARKET", "WARNING")
+		loop._bump()
+	return res
+
+
+## Returns the selected hull's wingman id if it is an auxiliary hull, else "".
+func selected_wingman_id(loop: M0Loop) -> String:
+	var controller: RunController = loop.controller
+	if controller == null or controller.ships.is_empty():
+		return ""
+	var idx: int = loop.selected_hull()
+	var ship = controller.ships[idx]
+	if ship is Dictionary and bool((ship as Dictionary).get("auxiliary", false)):
+		return str(ship.get("id", ""))
+	return ""
+
+
+## Toggles an auxiliary wingman's role between Armed Escort and Auto Shuttle (#266).
+func toggle_wingman_role(loop: M0Loop, wingman_id: String = "") -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	var target_id: String = wingman_id.strip_edges()
+	if target_id == "":
+		target_id = selected_wingman_id(loop)
+	if target_id == "":
+		for s in controller.ships:
+			if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)):
+				target_id = str(s.get("id", ""))
+				break
+	if target_id == "":
+		loop._bump()
+		return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
+	var cur_role: String = RunController.WINGMAN_ROLE_ESCORT
+	for s in controller.ships:
+		if s is Dictionary and str(s.get("id", "")) == target_id:
+			cur_role = str(s.get("role", RunController.WINGMAN_ROLE_ESCORT))
+			break
+	var next_role: String = RunController.WINGMAN_ROLE_SHUTTLE if cur_role == RunController.WINGMAN_ROLE_ESCORT else RunController.WINGMAN_ROLE_ESCORT
+	var res: Dictionary = controller.assign_wingman_role(target_id, next_role)
+	if bool(res.get("ok", false)):
+		var role_key: String = "FLEET_ROLE_ESCORT" if next_role == RunController.WINGMAN_ROLE_ESCORT else "FLEET_ROLE_SHUTTLE"
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_WINGMAN_ROLE", [target_id.to_upper(), Loc.key_arg(role_key)], "MARKET", "INFO")
+		loop._click()
+		loop.action_handled.emit(M0Loop.ACT_TOGGLE_WINGMAN_ROLE)
+	else:
+		loop._bump()
+	return res
+
+
+## Ceres black-market fenced raid cargo lots available now (#266).
+func fenced_lots_available(loop: M0Loop) -> Array[Dictionary]:
+	var controller: RunController = loop.controller
+	if controller == null or controller.fenced_lots.is_empty() or controller.is_in_transit() or controller.docked_at != Piracy.FENCE_STATION:
+		var empty: Array[Dictionary] = []
+		return empty
+	return Corridors.fenced_lots(controller)
+
+
+## Claims up to `qty` units (0 = max affordable that fits) from a Ceres fenced-loot lot (#266).
+func claim_fenced_lot(loop: M0Loop, lot_id: String = "", qty: int = 0) -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	var lots: Array[Dictionary] = fenced_lots_available(loop)
+	if lots.is_empty():
+		loop._bump()
+		return {"ok": false, "reason": "NO_FENCED_LOTS"}
+	var chosen: Dictionary = lots[0]
+	if lot_id != "":
+		chosen = {}
+		for l in lots:
+			if str(l.get("lot_id", "")) == lot_id:
+				chosen = l
+				break
+		if chosen.is_empty():
+			loop._bump()
+			return {"ok": false, "reason": "LOT_NOT_FOUND"}
+	var unit_px: int = maxi(1, int(chosen.get("unit_price_cr", 1)))
+	var max_afford: int = controller.cr / unit_px
+	var buy_qty: int = qty if qty > 0 else mini(int(chosen.get("qty", 0)), mini(controller.get_remaining_cargo_capacity(), maxi(1, max_afford)))
+	var res: Dictionary = Corridors.buy_fenced_lot(controller, controller.world, str(chosen.get("lot_id", "")), buy_qty)
+	if bool(res.get("ok", false)):
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_FENCE_CLAIMED", [
+				int(res.get("qty", 0)),
+				Loc.commodity_arg(str(res.get("commodity", "")), false),
+				Loc.group_digits(int(res.get("cost_cr", 0))),
+				int(res.get("heat_applied", 0)),
+			], "MARKET", "WARNING" if int(res.get("heat_applied", 0)) > 0 else "INFO")
+			if loop.hud.tactile_audio != null:
+				loop.hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY)
+		loop.action_handled.emit(M0Loop.ACT_CLAIM_FENCED_LOT)
+	else:
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_FENCE_REFUSED", [str(res.get("reason", "INVALID")).to_lower().replace("_", " ")], "MARKET", "WARNING")
+		loop._bump()
+	return res
+
+
+## Pre-departure escort quote for the current hold and target destination.
+func escort_quote(loop: M0Loop, dest: String = "") -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return {"cargo_value": 0, "fee": 0, "cut_bps": int(round(Piracy.ESCORT_CUT * 10000.0)), "affordable": false, "eligible": false}
+	var hold: Dictionary = Corridors.hold_value(controller)
+	var com: String = str(hold["commodity"])
+	var val: int = int(hold["value"])
+	var qty: int = int(controller.cargo.get(com, 0))
+	var reserve: int = 0
+	var target: String = dest if dest != "" else (loop.hud.active_station if loop.hud != null else "")
+	if target != "" and not controller.is_in_transit() and controller.docked_at != "" and target != controller.docked_at:
+		var plan: Dictionary = controller.can_depart(target, loop.market, loop.hud.active_lane if loop.hud != null else "")
+		if int(plan.get("rounds", 0)) > 0:
+			reserve = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	var avail: int = maxi(0, controller.cr - reserve)
+	var eq: Dictionary = Piracy.escort_quote(com, qty, avail, val)
+	var eligible: bool = val >= Corridors.min_hold_value() and int(eq["fee"]) > 0
+	eq["eligible"] = eligible
+	eq["affordable"] = eligible and bool(eq["affordable"])
+	return eq
+
+
+## Toggles pre-departure security escort on/off for the next voyage.
+func toggle_escort(loop: M0Loop) -> bool:
+	var controller: RunController = loop.controller
+	if controller == null or controller.is_in_transit() or controller.is_run_over() or controller.pending_bankruptcy:
+		loop._bump()
+		return false
+	if escort_enabled:
+		escort_enabled = false
+		loop._click()
+		loop.action_handled.emit(M0Loop.ACT_TOGGLE_ESCORT)
+		return true
+	var eq: Dictionary = escort_quote(loop)
+	if not bool(eq.get("eligible", false)) or not bool(eq.get("affordable", false)):
+		loop._bump()
+		return false
+	escort_enabled = true
+	loop._click()
+	loop.action_handled.emit(M0Loop.ACT_TOGGLE_ESCORT)
+	return true
+
+
+## Player-facing line for the last refused departure ("" when none).
+func depart_message(loop: M0Loop) -> String:
+	var dest: String = loop.hud.active_station if loop.hud != null else ""
+	match last_depart_reason:
+		"":
+			return ""
+		"IN_TRANSIT":
+			return Loc.t("DEPART_IN_TRANSIT")
+		"SAME_STATION":
+			return Loc.t("DEPART_SAME_STATION")
+		"INSUFFICIENT_CR":
+			return Loc.t("DEPART_NO_TOLL") % Transit.calculate_toll(loop.controller.docked_at, dest, 0.0, loop.controller.toll_discount_bps())
+		"INSUFFICIENT_FUEL":
+			return Loc.t("DEPART_NO_FUEL") % [int(last_depart_check.get("fuel_units", 0)), int(last_depart_check.get("fuel_buy", 0)), int(last_depart_check.get("fuel_cr", 0)) + int(last_depart_check.get("fuel_fee", 0)) + int(last_depart_check.get("toll", 0))]
+		"NO_ROUTE":
+			return Loc.t("DEPART_NO_ROUTE")
+	return Loc.t("DEPART_REFUSED")
+
+
+func on_transit_departed(loop: M0Loop, info: Dictionary) -> void:
+	var controller: RunController = loop.controller
+	var hud: OrbitalHUD = loop.hud
+	last_depart_reason = ""
+	var hired_escort: bool = false
+	var escort_fee_paid: int = 0
+	if pending_depart_escort and pending_depart_escort_fee > 0 and controller != null and not controller.is_run_over():
+		var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
+		if controller.cr >= pending_depart_escort_fee and head >= pending_depart_escort_fee:
+			controller.cr -= pending_depart_escort_fee
+			hired_escort = true
+			escort_fee_paid = pending_depart_escort_fee
+			last_escort_fee = escort_fee_paid
+			info["escort"] = true
+			info["escort_fee"] = escort_fee_paid
+			if not controller.transit.is_empty():
+				controller.transit["escort"] = true
+	pending_depart_escort = false
+	pending_depart_escort_fee = 0
+	escort_enabled = false
+	insurance_enabled = false
+	# Unlock the destination's books now, so its ladder is live while the player browses it.
+	if loop.market != null:
+		loop.market.unlock_station(str(info["destination"]))
+	# Idle rival fleets see the departure (decision 9.5): the world moves them now, their
+	# GalNet lines are posted after the player's own departure line below.
+	var rival_events: Array = []
+	var pending_raid_info: Dictionary = {}
+	if controller != null and controller.world != null and loop.market != null:
+		var prev_interactive: bool = Corridors.interactive_mode
+		Corridors.interactive_mode = loop.encounter_ctrl.interactive_piracy_enabled
+		Corridors.last_pending_raid = {}
+		rival_events = controller.world.react_to_departure(controller, loop.market, info)
+		pending_raid_info = Corridors.last_pending_raid
+		Corridors.last_pending_raid = {}
+		Corridors.interactive_mode = prev_interactive
+	if hud == null:
+		if not pending_raid_info.is_empty():
+			loop.encounter_ctrl.pending_piracy = pending_raid_info
+		return
+	if hud.tactile_audio != null:
+		hud.tactile_audio.play_sfx(TactileAudio.TRANSIT_BURN)
+	var origin: Dictionary = Loc.station_arg(str(info["origin"]))
+	var dest: Dictionary = Loc.station_arg(str(info["destination"]))
+	var rounds: int = int(info["rounds"])
+	if rounds == 1:
+		hud.post_headline_tr("HL_SHIP_DEPART_ONE", [origin, dest], "TRANSIT", "INFO")
+	else:
+		hud.post_headline_tr("HL_SHIP_DEPART_MANY", [origin, dest, rounds], "TRANSIT", "INFO")
+	if int(info["toll"]) > 0:
+		hud.post_headline_tr("HL_BELT_TOLL", [int(info["toll"]), origin, dest], "TRANSIT", "WARNING")
+	if hired_escort:
+		hud.post_headline_tr("HL_ESCORT_HIRED", [Loc.group_digits(escort_fee_paid), int(round(Piracy.ESCORT_CUT * 100.0))], "TRANSIT", "INFO")
+	if bool(info.get("insured", false)):
+		var ins_pct: int = Hazards.INSURANCE_PAYOUT_BPS / 100
+		if bool(info.get("insurance_waived", false)):
+			hud.post_headline_tr("HL_INSURANCE_WAIVED", [ins_pct], "TRANSIT", "INFO")
+		else:
+			hud.post_headline_tr("HL_INSURANCE_BOUND", [Loc.group_digits(int(info.get("insurance_premium", 0))), ins_pct], "TRANSIT", "INFO")
+	if int(info.get("fuel_burned", 0)) > 0:
+		hud.post_headline_tr("HL_FUEL_BURN", [int(info["fuel_burned"]), int(info["fuel_hold"]), int(info["fuel_bought"]), int(info["fuel_cr"])], "TRANSIT", "INFO")
+	for e in rival_events:
+		loop._post_baron_event(e)
+	if not pending_raid_info.is_empty():
+		loop.open_piracy_encounter(pending_raid_info)
+
+
+func on_transit_arrived(loop: M0Loop, info: Dictionary) -> void:
+	var controller: RunController = loop.controller
+	var hud: OrbitalHUD = loop.hud
+	var dest: String = str(info["destination"])
+	if loop.market != null:
+		loop.market.unlock_station(dest)
+	# An accepted defense contract is paid the moment the ship docks at the anchor
+	# with the stock (Epic 3 task 4).
+	if controller != null and controller.world != null:
+		var done: Dictionary = controller.world.try_deliver(controller)
+		if not done.is_empty():
+			loop._post_baron_event(done)
+			loop._refresh_world_mods()
+	# Station delivery contracts (#216, #259): auto-fulfill on arrival (allowing partial delivery).
+	if controller != null:
+		var c_res: Dictionary = controller.fulfill_at_station("", true)
+		if int(c_res.get("reward_cr", 0)) > 0 and hud != null and hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		for f_ctr in c_res.get("fulfilled", []):
+			if hud != null:
+				hud.post_headline_tr("HL_CONTRACT_DELIVERED", [
+					int(f_ctr.get("qty", 0)),
+					Loc.commodity_arg(str(f_ctr.get("commodity", "")), false),
+					Loc.station_arg(str(f_ctr.get("destination", dest)), false),
+					Loc.group_digits(int(f_ctr.get("reward_paid", f_ctr.get("reward_cr", 0)))),
+				], "MARKET", "INFO")
+		# Record unclaimed derelict salvage beacon availability at the arrival station/round (#218, #259, #265).
+		var rnd: int = controller.get_current_round()
+		var s_key: String = "%d:%s" % [rnd, dest]
+		var claimed: Dictionary = loop.crisis_deck.salvage_claimed if loop.crisis_deck != null else controller._salvage_claimed_fallback
+		if not bool(claimed.get(s_key, false)) and EncounterController.should_spawn_salvage(controller.run_seed, rnd, dest, str(info.get("origin", ""))):
+			loop.encounter_ctrl.pending_salvage = {"station": dest, "round": rnd, "key": s_key}
+		else:
+			loop.encounter_ctrl.pending_salvage = {}
+	if hud == null:
+		return
+	# The book, ladder and quotes follow the dock, whatever the player was browsing.
+	hud.set_station(dest)
+	hud.post_headline_tr("HL_SHIP_ARRIVED", [Loc.station_arg(dest), Loc.station_arg(str(info["origin"]))], "TRANSIT", "INFO")
+	var baron: String = str(info.get("toll_baron", ""))
+	if int(info.get("docking_toll", 0)) > 0:
+		var short: bool = int(info["docking_toll"]) < int(info.get("docking_toll_due", 0))
+		hud.post_headline_tr("HL_DOCKING_TOLL_SHORT" if short else "HL_DOCKING_TOLL", [Loc.maker_arg(baron), int(info["docking_toll"]), Loc.station_arg(dest)], "TRANSIT", "WARNING")
+	elif baron != "" and controller != null and controller.world != null and controller.world.is_insider(StationMarket.PLAYER_ID, baron) and controller.world.def(baron).get("privileges", {}).get("docking_toll_cr", 0) > 0:
+		hud.post_headline_tr("HL_DOCKING_EXEMPT", [Loc.maker_arg(baron), Loc.station_arg(dest)], "TRANSIT", "INFO")
+	if loop.has_pending_salvage():
+		loop.open_salvage_encounter(dest)

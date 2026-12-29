@@ -1950,3 +1950,52 @@ func test_escort_tribute_and_tow_actions_are_remappable_and_clickable() -> Strin
 		return "clicking MAP_TOW_HINT did not trigger distress tow"
 	return "ok"
 
+
+func test_encounter_and_voyage_controller_delegation() -> String:
+	var rc := RunController.new(null, 280)
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	lp.dock_at("mars")
+
+	var bad: Array[String] = []
+	if not (lp.encounter_ctrl is EncounterController):
+		bad.append("encounter_ctrl is not EncounterController")
+	if not (lp.voyage_ctrl is VoyageController):
+		bad.append("voyage_ctrl is not VoyageController")
+
+	if M0Loop.OVERLAY_SALVAGE != EncounterController.OVERLAY_SALVAGE or M0Loop.OVERLAY_PIRACY != EncounterController.OVERLAY_PIRACY:
+		bad.append("OVERLAY_SALVAGE / OVERLAY_PIRACY constant aliases mismatch")
+
+	lp.pending_salvage = {"station": "mars", "round": 1, "key": "1:mars"}
+	if not lp.has_pending_salvage() or lp.encounter_ctrl.pending_salvage.get("station", "") != "mars":
+		bad.append("pending_salvage alias out of sync with EncounterController")
+	lp.salvage_cursor = 1
+	if lp.encounter_ctrl.salvage_cursor != 1:
+		bad.append("salvage_cursor alias out of sync with EncounterController")
+
+	lp.interactive_piracy_enabled = false
+	if lp.encounter_ctrl.interactive_piracy_enabled != false:
+		bad.append("interactive_piracy_enabled alias out of sync with EncounterController")
+
+	lp.escort_enabled = true
+	lp.insurance_enabled = true
+	lp.last_depart_reason = "NO_ROUTE"
+	if not lp.voyage_ctrl.escort_enabled or not lp.voyage_ctrl.insurance_enabled or lp.voyage_ctrl.last_depart_reason != "NO_ROUTE":
+		bad.append("voyage_ctrl property aliases out of sync")
+	if lp.depart_message() != lp.voyage_ctrl.depart_message(lp):
+		bad.append("depart_message() diverged from VoyageController")
+
+	# Distress tow & tribute quotes delegate identically.
+	if lp.distress_tow_state() != lp.encounter_ctrl.distress_tow_state(lp):
+		bad.append("distress_tow_state() diverged from EncounterController")
+	if lp.tribute_state() != lp.encounter_ctrl.tribute_state(lp):
+		bad.append("tribute_state() diverged from EncounterController")
+
+	# Reset helpers clear transient encounter/voyage state.
+	lp.voyage_ctrl.reset_for_new_run()
+	lp.encounter_ctrl.reset_for_new_run()
+	if lp.escort_enabled or lp.insurance_enabled or lp.last_depart_reason != "" or lp.has_pending_salvage() or lp.salvage_cursor != 0:
+		bad.append("reset_for_new_run() did not clear transient state")
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+

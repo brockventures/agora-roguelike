@@ -527,3 +527,25 @@ func test_continue_saved_run_applies_newly_purchased_perks_from_profile() -> Str
 	if not lift_flag:
 		return "continue_saved_run did not keep first_run_lift_granted from profile.json"
 	return "ok"
+
+
+func test_run_persistence_delegation() -> String:
+	var st := _store()
+	var main := MainScene.new()
+	main.enable_persistence(st)
+	var rc := main.start_new_run(280)
+	var ok_type: bool = main.run_persistence is RunPersistence
+	var ok_store: bool = main.save_store == main.run_persistence.save_store and main.save_store == st
+	var ok_bags: bool = main.bags == main.run_persistence.bags and main.bags != null
+	var saved: bool = main.save_all()
+	var has_file: bool = st.has_run() and FileAccess.file_exists(st.profile_path())
+	var seed_val: int = RunPersistence.initial_run_seed()
+	var ok_seed: bool = seed_val >= 0 and main.controller == rc
+	_cleanup(st)
+	main.free()
+	if not ok_type or not ok_store or not ok_bags:
+		return "RunPersistence aliases mismatched (type=%s store=%s bags=%s)" % [str(ok_type), str(ok_store), str(ok_bags)]
+	if not saved or not has_file or not ok_seed:
+		return "RunPersistence save_all/initial_run_seed failed (saved=%s file=%s seed=%d)" % [str(saved), str(has_file), seed_val]
+	return "ok"
+

@@ -1433,3 +1433,50 @@ func test_sleep_banner_click_resumes_and_paused_speed_chip_highlight() -> String
 	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
 	main.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_run_persistence_crt_motion_and_scroller_delegation() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+
+	var bad: Array[String] = []
+	if not (main.run_persistence is RunPersistence):
+		bad.append("run_persistence is not RunPersistence")
+	if not (main.crt_pipeline is CrtPipeline):
+		bad.append("crt_pipeline is not CrtPipeline")
+	if not (main.motion_ctrl is HudMotionController):
+		bad.append("motion_ctrl is not HudMotionController")
+	if not (main.hud_scroller is HudScroller):
+		bad.append("hud_scroller is not HudScroller")
+
+	main.set_crt_enabled(true)
+	if main.crt_enabled != main.crt_pipeline.enabled or main._crt_material != main.crt_pipeline.material:
+		bad.append("CRT pipeline property aliases out of sync")
+	if not main.set_crt_preset("AMBER_P1") or main.crt_preset != main.crt_pipeline.preset:
+		bad.append("CRT preset alias out of sync")
+	main.set_crt_enabled(false)
+
+	main.freeze_motion_at(0.25)
+	if not is_equal_approx(main.ui_time, main.motion_ctrl.ui_time) or not main._motion_held or main._motion_mode != 1:
+		bad.append("HudMotionController property aliases out of sync")
+	if not is_equal_approx(main.ring_march_px(), main.motion_ctrl.ring_march_px(main.settings)):
+		bad.append("ring_march_px() diverged from HudMotionController")
+	if not is_equal_approx(main.map_pulse_phase(), main.motion_ctrl.map_pulse_phase(main.settings)):
+		bad.append("map_pulse_phase() diverged from HudMotionController")
+
+	main._scroll_t = 5.0
+	if not is_equal_approx(main.hud_scroller.scroll_t, 5.0):
+		bad.append("HudScroller scroll_t alias out of sync")
+	if not is_equal_approx(MainScene.marquee_offset(5.0, 120.0), HudScroller.marquee_offset(5.0, 120.0)):
+		bad.append("marquee_offset() diverged from HudScroller")
+
+	if main.save_store != main.run_persistence.save_store or main.bags != main.run_persistence.bags:
+		bad.append("RunPersistence property aliases out of sync")
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+

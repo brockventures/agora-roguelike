@@ -198,3 +198,25 @@ func test_primitives_are_deterministic_and_pure() -> String:
 	if HudMotion.pulse_phase(5) != a_pulse:
 		return "pulse_phase is not deterministic"
 	return "ok"
+
+
+func test_hud_motion_controller_delegation() -> String:
+	var mc := HudMotionController.new()
+	var settings := AccessibilitySettings.new()
+	mc.freeze_motion_at(0.0)
+	if not mc.motion_live() or not mc.motion_active(settings) or mc.motion_drawing() != 0:
+		return "freeze_motion_at(0.0) did not activate drawing 0"
+	mc.advance_motion(1.0 / 12.0)
+	if mc.ui_time != 0.0:
+		return "held motion clock must not advance"
+	mc.run_motion_from(0.0)
+	mc.advance_motion(2.0 / 12.0)
+	if mc.motion_drawing() != 2:
+		return "expected drawing 2 after advancing 2/12s, got %d" % mc.motion_drawing()
+	if not is_equal_approx(mc.ring_march_px(settings), 14.0):
+		return "expected ring_march_px=14.0 at drawing 2, got %f" % mc.ring_march_px(settings)
+	settings.reduced_motion = true
+	if mc.motion_active(settings) or mc.ring_march_px(settings) != 0.0 or mc.map_beacon_radius(settings) != 0.0:
+		return "reduced_motion must settle HudMotionController outputs to 0"
+	return "ok"
+
