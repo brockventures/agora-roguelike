@@ -487,3 +487,138 @@ func test_controls_scroll_counter_shows_range_outside_controls_and_index_inside(
 	if got_in != want_idx:
 		return "inside Controls expected '%s', got '%s'" % [want_idx, got_in]
 	return "ok"
+
+
+func _wheel(pos: Vector2, up: bool) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+	ev.pressed = true
+	ev.position = pos
+	return ev
+
+
+func _lmb(pos: Vector2, pressed: bool = true) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = pressed
+	ev.position = pos
+	return ev
+
+
+func test_controls_wheel_jumps_into_controls_range_from_prefs_and_footer() -> String:
+	var m := _menu()
+	var v := _view(m, Vector2(1000.0, 560.0))
+	var rc: HudKit.Plate = v._cards[1]
+	var ctrl_pt: Vector2 = Rect2(rc.position, rc.size).get_center()
+	var ctrl_lo: int = v._pref_count
+	var ctrl_hi: int = v._pref_count + v._ctrl_count - 1
+	var bad: Array[String] = []
+
+	# From Preferences (0), wheel down jumps directly to ctrl_lo (not 1).
+	m.cursor = 0
+	if not v.handle_mouse_event(_wheel(ctrl_pt, false)) or m.cursor != ctrl_lo:
+		bad.append("wheel down from prefs jumped to %d, want %d" % [m.cursor, ctrl_lo])
+	# Subsequent wheel down steps within Controls, wheel up steps back.
+	v.handle_mouse_event(_wheel(ctrl_pt, false))
+	if m.cursor != ctrl_lo + 1:
+		bad.append("wheel down inside controls gave %d, want %d" % [m.cursor, ctrl_lo + 1])
+	v.handle_mouse_event(_wheel(ctrl_pt, true))
+	if m.cursor != ctrl_lo:
+		bad.append("wheel up inside controls gave %d, want %d" % [m.cursor, ctrl_lo])
+
+	# From Preferences (0), wheel up also jumps directly to ctrl_lo.
+	m.cursor = 0
+	if not v.handle_mouse_event(_wheel(ctrl_pt, true)) or m.cursor != ctrl_lo:
+		bad.append("wheel up from prefs jumped to %d, want %d" % [m.cursor, ctrl_lo])
+
+	# From RESET (past Controls), wheel down jumps directly to ctrl_hi.
+	m.cursor = _row_of(m, SettingsMenu.Row.RESET)
+	if not v.handle_mouse_event(_wheel(ctrl_pt, false)) or m.cursor != ctrl_hi:
+		bad.append("wheel down from RESET jumped to %d, want %d" % [m.cursor, ctrl_hi])
+
+	# Listening action ignores wheel over Controls card.
+	m.listening_action = M0Loop.ACT_PAUSE
+	if v.handle_mouse_event(_wheel(ctrl_pt, true)):
+		bad.append("wheel should be ignored while listening_action is set")
+	m.listening_action = ""
+
+	v.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_choice_chip_left_right_halves_and_alert_volume_slider_scrub() -> String:
+	var m := _menu()
+	var v := _view(m, Vector2(1000.0, 560.0))
+	var bad: Array[String] = []
+
+	# Choice chip left/right halves: Palette
+	var pal_idx: int = _row_of(m, SettingsMenu.Row.PALETTE)
+	var pal_row: Rect2 = v.row_rect(pal_idx)
+	var pal_chip: HudKit.Plate = v._pref_rows[pal_idx]["chip"]
+	var pal_chip_r := Rect2(pal_row.position + pal_chip.position, pal_chip.size)
+	var pal_right := Vector2(pal_chip_r.get_center().x + pal_chip_r.size.x * 0.25, pal_chip_r.get_center().y)
+	var pal_left := Vector2(pal_chip_r.get_center().x - pal_chip_r.size.x * 0.25, pal_chip_r.get_center().y)
+	v.handle_click(pal_right)
+	if m.settings.palette != Palette.DEUTERANOPIA:
+		bad.append("palette right-half click got %s, want %s" % [m.settings.palette, Palette.DEUTERANOPIA])
+	# Refresh rect because chip width may change with label length.
+	pal_chip_r = Rect2(v.row_rect(pal_idx).position + (v._pref_rows[pal_idx]["chip"] as HudKit.Plate).position, (v._pref_rows[pal_idx]["chip"] as HudKit.Plate).size)
+	pal_left = Vector2(pal_chip_r.get_center().x - pal_chip_r.size.x * 0.25, pal_chip_r.get_center().y)
+	v.handle_click(pal_left)
+	if m.settings.palette != Palette.DEFAULT:
+		bad.append("palette left-half click got %s, want %s" % [m.settings.palette, Palette.DEFAULT])
+
+	# Choice chip left/right halves: Text scale
+	var scale_idx: int = _row_of(m, SettingsMenu.Row.SCALE)
+	var sc_chip_r := Rect2(v.row_rect(scale_idx).position + (v._pref_rows[scale_idx]["chip"] as HudKit.Plate).position, (v._pref_rows[scale_idx]["chip"] as HudKit.Plate).size)
+	v.handle_click(Vector2(sc_chip_r.get_center().x + sc_chip_r.size.x * 0.25, sc_chip_r.get_center().y))
+	if absf(m.settings.text_scale - 1.15) > 0.001:
+		bad.append("scale right-half click got %.2f, want 1.15" % m.settings.text_scale)
+	sc_chip_r = Rect2(v.row_rect(scale_idx).position + (v._pref_rows[scale_idx]["chip"] as HudKit.Plate).position, (v._pref_rows[scale_idx]["chip"] as HudKit.Plate).size)
+	v.handle_click(Vector2(sc_chip_r.get_center().x - sc_chip_r.size.x * 0.25, sc_chip_r.get_center().y))
+	if absf(m.settings.text_scale - 1.0) > 0.001:
+		bad.append("scale left-half click got %.2f, want 1.0" % m.settings.text_scale)
+
+	# Alert volume slider proportional click & drag scrub
+	var vol_idx: int = _row_of(m, SettingsMenu.Row.ALERT_VOLUME)
+	var tr_rect: Rect2 = v._slider_track_rect(vol_idx)
+	if tr_rect.size.x <= 0.0:
+		bad.append("slider track rect empty")
+	else:
+		var y_mid: float = tr_rect.get_center().y
+		# Click left edge -> 0.0
+		v.handle_mouse_event(_lmb(Vector2(tr_rect.position.x, y_mid), true))
+		if absf(m.settings.alert_volume - 0.0) > 0.001:
+			bad.append("slider left click got %.2f, want 0.0" % m.settings.alert_volume)
+		# Drag to 0.3 while holding left button
+		var mm := InputEventMouseMotion.new()
+		mm.button_mask = MOUSE_BUTTON_MASK_LEFT
+		mm.position = Vector2(tr_rect.position.x + tr_rect.size.x * 0.3, y_mid)
+		if not v.handle_mouse_event(mm) or absf(m.settings.alert_volume - 0.3) > 0.001:
+			bad.append("slider drag to 30%% got %.2f" % m.settings.alert_volume)
+		# Release stops drag
+		v.handle_mouse_event(_lmb(mm.position, false))
+		var mm_after := InputEventMouseMotion.new()
+		mm_after.button_mask = MOUSE_BUTTON_MASK_LEFT
+		mm_after.position = Vector2(tr_rect.position.x + tr_rect.size.x * 0.8, y_mid)
+		if v.handle_mouse_event(mm_after) or absf(m.settings.alert_volume - 0.3) > 0.001:
+			bad.append("slider kept scrubbing after mouse release (vol=%.2f)" % m.settings.alert_volume)
+		# Click middle -> 0.5, right edge -> 1.0
+		v.handle_click(Vector2(tr_rect.position.x + tr_rect.size.x * 0.5, y_mid))
+		if absf(m.settings.alert_volume - 0.5) > 0.001:
+			bad.append("slider mid click got %.2f, want 0.5" % m.settings.alert_volume)
+		v.handle_click(Vector2(tr_rect.end.x, y_mid))
+		if absf(m.settings.alert_volume - 1.0) > 0.001:
+			bad.append("slider right click got %.2f, want 1.0" % m.settings.alert_volume)
+
+	# Direct helper clamp & snap check
+	m.set_alert_volume_fraction(-0.4)
+	if m.settings.alert_volume != 0.0:
+		bad.append("negative fraction did not clamp to 0.0")
+	m.set_alert_volume_fraction(1.7)
+	if m.settings.alert_volume != 1.0:
+		bad.append("fraction > 1 did not clamp to 1.0")
+
+	Palette.set_current(Palette.DEFAULT)
+	v.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

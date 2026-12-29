@@ -427,6 +427,14 @@ func handle_input(event: InputEvent) -> bool:
 	if resolution_modal != null and resolution_modal.visible and event is InputEventMouseButton and event.is_pressed():
 		if handle_resolution_mouse_event(event):
 			return true
+	if sleep_modal != null and sleep_modal.visible and event is InputEventMouseButton and event.is_pressed():
+		var mb_slp := event as InputEventMouseButton
+		if mb_slp.button_index == MOUSE_BUTTON_LEFT and Rect2(Vector2.ZERO, sleep_modal.size).has_point(_panel_local_pos(sleep_modal, mb_slp.position)):
+			if loop != null:
+				var resumed: bool = loop.dispatch_action(M0Loop.ACT_PAUSE)
+				if resumed:
+					_mark_ui_dirty()
+				return resumed
 	if _onb_hold != "":
 		_onb_update()  # a modal or Start since the last frame has already ended the hold
 		if _onb_hold != "" and event.is_action_pressed(M0Loop.ACT_SUBMIT) and not event.is_echo():
@@ -2711,6 +2719,7 @@ func _refresh_readouts(from_process: bool = false) -> void:
 	var header_variation: String = "HeaderPanelPaused" if controller.sim_clock.paused else "HeaderPanel"
 	if String(header_panel.theme_type_variation) != header_variation:
 		HudTheme.style_panel(header_panel, header_variation)
+	_refresh_paused_speed_chip()
 	_refresh_resolution()
 	_refresh_sleep()
 	_refresh_settings()
@@ -2724,6 +2733,48 @@ func _refresh_readouts(from_process: bool = false) -> void:
 	_update_scrollers()
 	_refresh_map_layout()
 	_cache_desktop_hit_rects()
+
+
+var _last_paused_speed_sig: Array = []
+
+
+## Highlights the header SPEED chip in OCHRE (with INK text >= 4.5:1) when paused and
+## surfaces the live m0_pause keybind hint without raw unlocalized English literals.
+func _refresh_paused_speed_chip() -> void:
+	if chrome_view == null or chrome_view.hdr.is_empty() or controller == null or controller.sim_clock == null:
+		return
+	var paused: bool = controller.sim_clock.paused
+	var hint: String = InputRemap.prompt_label(M0Loop.ACT_PAUSE) if paused else ""
+	var sig: Array = [paused, hint, Loc.current(), settings.text_scale]
+	var speed_chip: Dictionary = {}
+	for c in (chrome_view.hdr.get("chips", []) as Array):
+		if str(c.get("key", "")) == "SPEED":
+			speed_chip = c
+			break
+	if speed_chip.is_empty():
+		return
+	var plate: HudKit.Plate = speed_chip["plate"] as HudKit.Plate
+	var cap: Label = speed_chip["label"] as Label
+	var val: Label = speed_chip["value"] as Label
+	var base_cap: String = tr("HUD_CHIP_SPEED")
+	var want_cap: String = ("%s [%s]" % [base_cap, hint]) if (paused and hint != "" and hint != "-") else base_cap
+	if sig == _last_paused_speed_sig and cap != null and cap.text == want_cap:
+		return
+	_last_paused_speed_sig = sig
+	var want_fill: Color = HudTheme.OCHRE if paused else Color(0, 0, 0, 0)
+	if plate != null and plate.fill != want_fill:
+		plate.fill = want_fill
+		plate.queue_redraw()
+	if cap != null:
+		cap.add_theme_color_override("font_color", HudTheme.INK if paused else HudTheme.BONE_DIM)
+		var max_w: float = maxf(0.0, cap.size.x)
+		if max_w > 0.0:
+			kit.fit_text(cap, want_cap, max_w)
+			cap.autowrap_mode = TextServer.AUTOWRAP_OFF
+		else:
+			cap.text = want_cap
+	if val != null:
+		val.add_theme_color_override("font_color", HudTheme.INK if paused else HudTheme.BONE)
 
 
 ## One sidebar line for the accepted contract ("" when none).

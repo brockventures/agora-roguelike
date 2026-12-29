@@ -971,3 +971,44 @@ func test_input_mode_switching_and_dynamic_prompt_labels() -> String:
 
 	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_sleep_modal_mouse_click_and_paused_speed_chip_wcag() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	var scene := _scene(1.0)
+	var bad: Array[String] = []
+
+	scene.controller.sim_clock.resume()
+	scene.loop.handle_wake("system_suspend")
+	scene._refresh_readouts()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = scene.sleep_modal.position + scene.sleep_modal.size * 0.5
+	if not scene.handle_input(click) or scene.controller.sim_clock.paused:
+		bad.append("clicking sleep_modal did not resume via ACT_PAUSE")
+
+	# Verify paused SPEED chip remains readable and single-line at 1.3x pseudo.
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	scene.settings.text_scale = 1.3
+	scene.apply_text_scale()
+	scene.controller.sim_clock.set_paused(true)
+	scene._refresh_readouts()
+	for c in (scene.chrome_view.hdr["chips"] as Array):
+		if str(c["key"]) == "SPEED":
+			var plate: HudKit.Plate = c["plate"]
+			var cap: Label = c["label"]
+			var val: Label = c["value"]
+			var r_cap: float = HudTheme.contrast(cap.get_theme_color("font_color"), plate.fill)
+			var r_val: float = HudTheme.contrast(val.get_theme_color("font_color"), plate.fill)
+			if plate.fill != HudTheme.OCHRE or r_cap < HudTheme.MIN_TEXT_CONTRAST or r_val < HudTheme.MIN_TEXT_CONTRAST:
+				bad.append("paused SPEED chip WCAG failed (fill=%s cap=%.2f val=%.2f)" % [str(plate.fill), r_cap, r_val])
+			if cap.autowrap_mode != TextServer.AUTOWRAP_OFF:
+				bad.append("paused SPEED label wrapped unexpectedly at 1.3x pseudo")
+			break
+
+	Loc.set_locale(Loc.LOCALE_EN)
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	scene.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

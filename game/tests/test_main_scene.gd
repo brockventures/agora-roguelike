@@ -1361,3 +1361,75 @@ func test_clip_contents_toast_drydock_clearance_and_hash_changed_gates() -> Stri
 
 	main.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_sleep_banner_click_resumes_and_paused_speed_chip_highlight() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main._refresh_readouts()
+
+	var bad: Array[String] = []
+	# 1. shots_reskin.gd must resume clock before handle_wake("system_suspend") so 07-sleep-banner renders.
+	var shots_src: String = FileAccess.get_file_as_string("res://tools/shots_reskin.gd")
+	var wake_idx: int = shots_src.find("lp.handle_wake(\"system_suspend\")")
+	var before_wake: String = shots_src.substr(maxi(0, wake_idx - 80), 80) if wake_idx > 0 else ""
+	if wake_idx < 0 or not before_wake.contains("rc.sim_clock.resume()"):
+		bad.append("shots_reskin.gd does not call rc.sim_clock.resume() before handle_wake")
+
+	# 2. Clicking inside sleep_modal dispatches M0Loop.ACT_PAUSE and resumes; outside click does not.
+	rc.sim_clock.resume()
+	main.loop.handle_wake("system_suspend")
+	main._refresh_readouts()
+	if not main.sleep_modal.visible:
+		bad.append("sleep_modal not visible after wake from running clock")
+	if main.handle_input(_left_click(Vector2(10.0, 10.0))) or not rc.sim_clock.paused:
+		bad.append("click outside sleep_modal should not resume")
+	var sleep_center: Vector2 = main.sleep_modal.position + main.sleep_modal.size * 0.5
+	if not main.handle_input(_left_click(sleep_center)):
+		bad.append("click inside sleep_modal was not consumed")
+	main._refresh_readouts()
+	if rc.sim_clock.paused or main.sleep_modal.visible:
+		bad.append("click inside sleep_modal did not resume and hide SleepBanner")
+
+	# 3. Paused SPEED chip wears OCHRE plate with >= 4.5:1 INK text and live m0_pause keybind hint.
+	rc.sim_clock.set_paused(true)
+	main._refresh_readouts()
+	var speed_chip: Dictionary = {}
+	for c in (main.chrome_view.hdr["chips"] as Array):
+		if str(c["key"]) == "SPEED":
+			speed_chip = c
+			break
+	if speed_chip.is_empty():
+		bad.append("SPEED header chip missing")
+	else:
+		var plate: HudKit.Plate = speed_chip["plate"]
+		var cap: Label = speed_chip["label"]
+		var val: Label = speed_chip["value"]
+		if plate.fill != HudTheme.OCHRE:
+			bad.append("paused SPEED chip plate fill is %s, want OCHRE" % str(plate.fill))
+		if HudTheme.contrast(cap.get_theme_color("font_color"), plate.fill) < HudTheme.MIN_TEXT_CONTRAST:
+			bad.append("paused SPEED label contrast < 4.5:1")
+		if HudTheme.contrast(val.get_theme_color("font_color"), plate.fill) < HudTheme.MIN_TEXT_CONTRAST:
+			bad.append("paused SPEED value contrast < 4.5:1")
+		if not cap.text.contains(InputRemap.prompt_label(M0Loop.ACT_PAUSE, InputRemap.InputMode.GAMEPAD)):
+			bad.append("paused SPEED label missing gamepad pause hint: '%s'" % cap.text)
+		# Flip to KB+M -> hint switches to Space.
+		InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+		main._on_input_mode_changed()
+		if not cap.text.contains(InputRemap.prompt_label(M0Loop.ACT_PAUSE, InputRemap.InputMode.KEYBOARD_MOUSE)):
+			bad.append("paused SPEED label missing KB+M pause hint: '%s'" % cap.text)
+		# Resume -> clears OCHRE fill and restores plain SPEED label.
+		rc.sim_clock.set_paused(false)
+		main._refresh_readouts()
+		if plate.fill.a > 0.01 or cap.text != main.tr("HUD_CHIP_SPEED"):
+			bad.append("resumed SPEED chip did not reset (alpha=%.2f cap='%s')" % [plate.fill.a, cap.text])
+
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

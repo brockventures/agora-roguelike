@@ -314,6 +314,14 @@ func _change(dir: int) -> void:
 	_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 
 
+## Sets alert volume from a normalized 0..1 slider fraction, snapped to ALERT_VOLUME_STEP.
+func set_alert_volume_fraction(frac: float) -> void:
+	var target: float = snappedf(clampf(frac, 0.0, 1.0), AccessibilitySettings.ALERT_VOLUME_STEP)
+	if not is_equal_approx(settings.alert_volume, target):
+		settings.set_alert_volume(target)
+		_play_sfx(TactileAudio.KEY_CLICK_DOWN)
+
+
 ## The "Orientation program" row (#36, docs/design/onboarding.md section 6). OFF stops the
 ## tutorial; ON again clears the core beats' seen marks, which replays it. Both go through
 ## Onboarding.set_enabled so the live model and the saved settings never disagree.

@@ -47,6 +47,8 @@ var _ctrl_first: int = 0
 var _ctrl_shown: int = 0
 var _pref_count: int = 0
 var _ctrl_count: int = 0
+var _dragging_slider: bool = false
+var _drag_slider_row: int = -1
 
 
 ## Builds the nodes for `menu` on `kit` and lays them out at `p_size`. The model is read live:
@@ -418,8 +420,50 @@ func control_window() -> Vector2i:
 	return Vector2i(_ctrl_first, _ctrl_shown)
 
 
+func _row_dict(mi: int) -> Dictionary:
+	if mi >= 0 and mi < _pref_rows.size():
+		return _pref_rows[mi]
+	var ci: int = mi - _pref_count - _ctrl_first
+	if ci >= 0 and ci < _ctrl_rows.size() and ci < _ctrl_shown:
+		return _ctrl_rows[ci]
+	return {}
+
+
+func _slider_track_rect(mi: int) -> Rect2:
+	if not _row_rects.has(mi):
+		return Rect2()
+	var r: Dictionary = _row_dict(mi)
+	if r.is_empty():
+		return Rect2()
+	var track: HudKit.Plate = r["track"]
+	if not track.visible or track.size.x <= 0.0:
+		return Rect2()
+	var rect: Rect2 = _row_rects[mi]
+	return Rect2(rect.position + track.position, track.size)
+
+
+func _scrub_slider(mi: int, local_pos: Vector2) -> bool:
+	var tr_rect: Rect2 = _slider_track_rect(mi)
+	if tr_rect.size.x <= 0.0:
+		return false
+	var frac: float = clampf((local_pos.x - tr_rect.position.x) / tr_rect.size.x, 0.0, 1.0)
+	_menu.cursor = mi
+	_menu.set_alert_volume_fraction(frac)
+	refresh()
+	return true
+
+
+func _to_local_pos(event_pos: Vector2) -> Vector2:
+	if is_inside_tree():
+		return get_global_transform_with_canvas().affine_inverse() * event_pos
+	if get_parent() is Control:
+		return event_pos - (get_parent() as Control).position - position
+	return event_pos
+
+
 ## Handles a click in view-local coordinates: focuses and activates/toggles the hit row
-## (including RESET and CLOSE buttons). Returns true when a row consumed the click.
+## (including RESET and CLOSE buttons). Choice chips step -1/+1 on their left/right
+## halves; slider bars scrub proportionally. Returns true when a row consumed the click.
 func handle_click(local_pos: Vector2) -> bool:
 	if _menu == null or not _menu.is_open:
 		return false
@@ -427,43 +471,81 @@ func handle_click(local_pos: Vector2) -> bool:
 		return false
 	for mi in _row_rects:
 		var rect: Rect2 = _row_rects[mi]
-		if rect.has_point(local_pos):
-			_menu.cursor = int(mi)
+		if not rect.has_point(local_pos):
+			continue
+		var idx: int = int(mi)
+		var part: Dictionary = _menu.row_parts(idx)
+		var kind: String = str(part["kind"])
+		_menu.cursor = idx
+		if kind == "choice":
+			var r: Dictionary = _row_dict(idx)
+			var chip: HudKit.Plate = r.get("chip") as HudKit.Plate
+			if chip != null and chip.visible:
+				var chip_rect := Rect2(rect.position + chip.position, chip.size)
+				if chip_rect.has_point(local_pos):
+					_menu._change(-1 if local_pos.x < chip_rect.get_center().x else 1)
+					refresh()
+					return true
 			_menu._activate()
 			refresh()
 			return true
+		if kind == "slider":
+			var tr_rect: Rect2 = _slider_track_rect(idx)
+			if tr_rect.size.x > 0.0 and local_pos.x >= tr_rect.position.x - 4.0 and local_pos.x <= tr_rect.end.x + 4.0:
+				_dragging_slider = true
+				_drag_slider_row = idx
+				return _scrub_slider(idx, local_pos)
+			_menu._activate()
+			refresh()
+			return true
+		_menu._activate()
+		refresh()
+		return true
 	return false
 
 
-## Handles a pressed InputEventMouseButton routed from the owner or _gui_input().
+## Handles mouse button and slider-drag events routed from the owner or _gui_input().
 func handle_mouse_event(event: InputEvent) -> bool:
-	if _menu == null or not _menu.is_open or not (event is InputEventMouseButton):
+	if _menu == null or not _menu.is_open:
+		_dragging_slider = false
+		_drag_slider_row = -1
+		return false
+	if event is InputEventMouseMotion:
+		if not _dragging_slider or _drag_slider_row < 0 or _menu.listening_action != "":
+			return false
+		var mm := event as InputEventMouseMotion
+		if (mm.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
+			_dragging_slider = false
+			_drag_slider_row = -1
+			return false
+		return _scrub_slider(_drag_slider_row, _to_local_pos(mm.position))
+	if not (event is InputEventMouseButton):
 		return false
 	var mb := event as InputEventMouseButton
 	if not mb.pressed:
+		if mb.button_index == MOUSE_BUTTON_LEFT and _dragging_slider:
+			_dragging_slider = false
+			_drag_slider_row = -1
+			return true
 		return false
-	var local_pos: Vector2 = mb.position
-	if is_inside_tree():
-		local_pos = get_global_transform_with_canvas().affine_inverse() * mb.position
-	elif get_parent() is Control:
-		local_pos = mb.position - (get_parent() as Control).position - position
+	var local_pos: Vector2 = _to_local_pos(mb.position)
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		return handle_click(local_pos)
-	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and _cards.size() > 1:
+	if (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN) and _cards.size() > 1 and _ctrl_count > 0:
+		if _menu.listening_action != "":
+			return false
 		var rc: HudKit.Plate = _cards[1]
 		if Rect2(rc.position, rc.size).has_point(local_pos):
-			var prev_u: int = _menu.cursor
-			_menu.cursor = maxi(_pref_count, _menu.cursor - 1)
-			if _menu.cursor != prev_u:
-				_menu._play_sfx(TactileAudio.NAV_TICK)
-			refresh()
-			return true
-	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and _cards.size() > 1:
-		var rc2: HudKit.Plate = _cards[1]
-		if Rect2(rc2.position, rc2.size).has_point(local_pos):
-			var prev_d: int = _menu.cursor
-			_menu.cursor = mini(_pref_count + _ctrl_count - 1, _menu.cursor + 1)
-			if _menu.cursor != prev_d:
+			var ctrl_lo: int = _pref_count
+			var ctrl_hi: int = _pref_count + _ctrl_count - 1
+			var prev: int = _menu.cursor
+			if prev < ctrl_lo or prev > ctrl_hi:
+				_menu.cursor = clampi(prev, ctrl_lo, ctrl_hi)
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_menu.cursor = maxi(ctrl_lo, prev - 1)
+			else:
+				_menu.cursor = mini(ctrl_hi, prev + 1)
+			if _menu.cursor != prev:
 				_menu._play_sfx(TactileAudio.NAV_TICK)
 			refresh()
 			return true

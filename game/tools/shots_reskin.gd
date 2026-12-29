@@ -90,6 +90,7 @@ func _run() -> void:
 	main._refresh_readouts()
 	await _shot("06-pause")
 
+	rc.sim_clock.resume()
 	lp.handle_wake("system_suspend")
 	main._refresh_readouts()
 	await _shot("07-sleep-banner")
