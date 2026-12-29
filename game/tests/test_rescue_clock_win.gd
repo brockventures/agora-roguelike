@@ -218,8 +218,14 @@ func test_a_filing_pays_no_consolation_and_keeps_the_progress() -> String:
 		return "no filing"
 	if rc.consolation_severance_award != 0 or rc.rescue_severance_award != 0:
 		return "a filing paid project Severance"
-	if rc.rescue == null or rc.rescue.to_dict() != before:
-		return "the filing disturbed the project (Q5 a)"
+	if rc.rescue == null:
+		return "the filing cleared the project (Q5 a)"
+	var after: Dictionary = rc.rescue.to_dict()
+	for key in ["phase", "deposits", "fee_paid", "completed", "opened_round"]:
+		if after.get(key) != before.get(key):
+			return "the filing disturbed project %s (Q5 a): %s vs %s" % [key, str(after.get(key)), str(before.get(key))]
+	if rc.rescue.keep_bps != RescueProject.FULL_SPEED_BPS:
+		return "keep_bps should revert to FULL_SPEED_BPS (%d) after forfeiting monopoly, got %d" % [RescueProject.FULL_SPEED_BPS, rc.rescue.keep_bps]
 	if rc.is_run_over():
 		return "a filing must not end the run"
 	return "ok"

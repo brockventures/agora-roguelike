@@ -12,7 +12,7 @@ func _session() -> Replay.Session:
 	return Replay.Session.new(5, {}, FRAME, 30, false, true)
 
 
-## A session run to its round 20 grant: the modal is up and the clock is stopped.
+## A session run to its round 10 grant: the modal is up and the clock is stopped.
 func _at_round_20() -> Replay.Session:
 	var s := _session()
 	var guard: int = 0
@@ -54,7 +54,7 @@ func test_the_round_20_grant_raises_the_modal_and_stops_the_clock() -> String:
 	var rc := s.controller
 	if s.loop.overlay_state != M0Loop.OVERLAY_POLICY:
 		return "no modal: overlay %s at round %d" % [s.loop.overlay_state, rc.get_current_round()]
-	if rc.get_current_round() != 20 or not rc.sim_clock.paused or rc.policies.pending() != 1:
+	if rc.get_current_round() != 10 or not rc.sim_clock.paused or rc.policies.pending() != 1:
 		return "round %d paused=%s pending=%d" % [rc.get_current_round(), str(rc.sim_clock.paused), rc.policies.pending()]
 	var rows: Array = s.loop.policy_rows()
 	if rows.size() != 4 or rows.any(func(r): return str(r["state"]) != "offer"):

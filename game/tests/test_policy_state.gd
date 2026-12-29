@@ -42,7 +42,7 @@ func test_milestones_grant_one_pick_each_at_20_50_and_80() -> String:
 	for r in range(0, 121):
 		if s.on_round(r) > 0:
 			got.append(r)
-	if got != [20, 50, 80] or s.earned != 3 or s.pending() != 3 or s.milestones_done != 3:
+	if got != [10, 40, 75] or s.earned != 3 or s.pending() != 3 or s.milestones_done != 3:
 		return "granted at %s, earned %d" % [str(got), s.earned]
 	if s.on_round(120) != 0:
 		return "a milestone fired twice"
@@ -167,16 +167,16 @@ func test_round_20_pauses_through_the_interrupt_path_and_signals() -> String:
 	var seen: Array = []
 	rc.policy_pending.connect(func(n): seen.append(n))
 	_run_to_round(rc, 30)
-	if rc.get_current_round() != 20 or not rc.sim_clock.paused or rc.sim_clock.auto_paused_reason != "interrupt":
+	if rc.get_current_round() != 10 or not rc.sim_clock.paused or rc.sim_clock.auto_paused_reason != "interrupt":
 		return "round %d paused=%s reason=%s" % [rc.get_current_round(), rc.sim_clock.paused, rc.sim_clock.auto_paused_reason]
-	if rc.sim_clock.total_ticks != 20 * TPR:
+	if rc.sim_clock.total_ticks != 10 * TPR:
 		return "stopped on tick %d, not the grant's sub-tick" % rc.sim_clock.total_ticks
 	if seen != [1] or rc.policies.pending() != 1:
 		return "signal %s pending %d" % [str(seen), rc.policies.pending()]
 	# Resuming without choosing trips again at once: picks are mandatory.
 	rc.sim_clock.resume()
 	rc.advance(rc.sim_clock.tick_delta + 0.0001)
-	return "ok" if rc.sim_clock.paused and rc.sim_clock.total_ticks == 20 * TPR + 1 else "the clock ran on past an unmade pick"
+	return "ok" if rc.sim_clock.paused and rc.sim_clock.total_ticks == 10 * TPR + 1 else "the clock ran on past an unmade pick"
 
 
 func test_adopting_stacks_the_modifiers_signals_and_lets_the_clock_run() -> String:
@@ -198,14 +198,14 @@ func test_adopting_stacks_the_modifiers_signals_and_lets_the_clock_run() -> Stri
 func test_every_milestone_pauses_in_turn() -> String:
 	var rc := _rc()
 	var at: Array = []
-	for want in [20, 50, 80]:
+	for want in [10, 40, 75]:
 		_run_to_round(rc, 120)
 		at.append(rc.get_current_round())
 		var o := rc.policies.offers()
 		if o.is_empty() or not rc.adopt_policy(o[0]):
 			return "no pick at %d" % want
 		rc.sim_clock.resume()
-	return "ok" if at == [20, 50, 80] and rc.policies.picks.size() == 3 else "paused at %s" % str(at)
+	return "ok" if at == [10, 40, 75] and rc.policies.picks.size() == 3 else "paused at %s" % str(at)
 
 
 func test_the_first_takeover_grants_one_pick_and_the_second_none() -> String:
@@ -270,8 +270,8 @@ func test_a_filing_with_a_pending_pick_loses_it() -> String:
 func test_no_policies_key_until_the_first_grant_and_the_hash_is_unchanged() -> String:
 	var bare := _rc(false)
 	var attached := _rc()
-	_run_to_round(bare, 19)
-	_run_to_round(attached, 19)
+	_run_to_round(bare, 9)
+	_run_to_round(attached, 9)
 	if RunSave.capture(attached, StationMarket.new(), Bags.new("t", null, 1)).has("policies"):
 		return "a policies key before the first grant"
 	if _hash(bare) != _hash(attached):
