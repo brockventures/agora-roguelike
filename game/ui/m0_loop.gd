@@ -1737,7 +1737,11 @@ func dispatch_action(action: String) -> bool:
 	if overlay_state == OVERLAY_NONE and sleep_trap_active() and action != ACT_PAUSE:
 		return false  # the sleep banner: Start resumes, nothing behind it is live
 	if overlay_state == OVERLAY_COLLAPSED:
-		return _collapsed_action(action)
+		var ok: bool = _collapsed_action(action)
+		if ok:
+			_click()
+			action_handled.emit(action)
+		return ok
 	if overlay_state == OVERLAY_SOVEREIGN_DECREE:
 		match action:
 			ACT_UP:
@@ -2126,6 +2130,8 @@ func start_next_run() -> RunController:
 		rc.world = Barons.for_new_run()  # a new Sol: fresh barons
 	if controller.policies != null:
 		rc.attach_policies()  # a new corp, a new run: no policies held, none pending (#160)
+	if controller.sovereign_enabled:
+		rc.attach_sovereign()  # #33: Secret Final Boss stays active on Run 2+
 	hud.bind_controller(rc)
 	market = StationMarket.new()
 	tab = Tab.MAP
@@ -2170,11 +2176,6 @@ func _on_bankruptcy_pending(_assessment: Dictionary) -> void:
 
 
 func _on_bankruptcy_filed(report: Dictionary) -> void:
-	if controller != null and controller.upgrades != null:
-		var old_bonus: int = controller.upgrades.cargo_bonus()
-		controller.upgrades.reset_for_new_corp()
-		if old_bonus > 0:
-			controller.cargo_capacity = maxi(1, controller.cargo_capacity - old_bonus)
 	_set_overlay(OVERLAY_NONE)
 	for e in report.get("forfeited_barons", []):
 		_post_baron_event(e)  # held barons revert to their own management

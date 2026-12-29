@@ -970,6 +970,10 @@ func file_bankruptcy() -> Dictionary:
 			_refresh_modifiers()
 	if contracts != null:
 		contracts.reset_for_new_corp()
+	if upgrades != null:
+		var old_bonus: int = upgrades.cargo_bonus()
+		upgrades.reset_for_new_corp()
+		cargo_capacity = maxi(1, cargo_capacity - old_bonus)
 	cargo = (new_run["cargo"] as Dictionary).duplicate(true)
 	ships = (new_run["ships"] as Array).duplicate(true)
 	pending_bankruptcy = false
@@ -1223,7 +1227,7 @@ func is_sovereign_buyout() -> bool:
 	return end_reason == "sovereign_buyout" and _banked_corp == corp_number
 
 func has_regulatory_perk() -> bool:
-	if profile != null and profile.has_patent("corrupt_regulator"):
+	if profile != null and (profile.has_unlock("corrupt_regulator") or profile.has_patent("corrupt_regulator")):
 		return true
 	if perk_modifiers.has("corrupt_regulator"):
 		return true
@@ -1232,7 +1236,12 @@ func has_regulatory_perk() -> bool:
 	return false
 
 func has_debt_leverage() -> bool:
-	if profile != null and (profile.has_patent("corrupt_regulator") or profile.has_patent("hostile_buyout_line")):
+	if profile != null and (
+		profile.has_unlock("corrupt_regulator")
+		or profile.has_unlock("hostile_buyout_line")
+		or profile.has_patent("corrupt_regulator")
+		or profile.has_patent("hostile_buyout_line")
+	):
 		return true
 	if perk_modifiers.has("corrupt_regulator") or perk_modifiers.has("hostile_buyout_line"):
 		return true
@@ -1241,7 +1250,12 @@ func has_debt_leverage() -> bool:
 	return false
 
 func has_buyout_perk() -> bool:
-	if profile != null and (profile.has_patent("hostile_buyout_line") or profile.has_patent("corrupt_regulator")):
+	if profile != null and (
+		profile.has_unlock("hostile_buyout_line")
+		or profile.has_unlock("corrupt_regulator")
+		or profile.has_patent("hostile_buyout_line")
+		or profile.has_patent("corrupt_regulator")
+	):
 		return true
 	if perk_modifiers.has("hostile_buyout_line") or perk_modifiers.has("corrupt_regulator"):
 		return true

@@ -17,6 +17,8 @@ extends RefCounted
 ##               first pick has been granted, so a run before that hashes as before.
 ##   contracts   Contracts (#216): timed station-to-station delivery contracts. Present only when
 ##               non-empty, so a run without contracts hashes as before.
+##   upgrades    Upgrades (#214): fitted mid-run ship upgrades. Present only when
+##               non-empty, so a run without upgrades hashes as before.
 ##   bags        Bags (streak counters, drawn/remaining marbles, forced queue),
 ##               so bad-luck protection is never wiped by a save/load cycle
 ##
@@ -44,6 +46,9 @@ static func capture(controller: RunController, market: StationMarket, bags: Bags
 	# #216: omit contracts when null or empty so existing saves and replay goldens hash as before.
 	if controller.contracts != null and controller.contracts.has_any():
 		out["contracts"] = controller.contracts.to_dict()
+	# #214/#222: omit upgrades when null or empty so bare runs keep identical golden hashes.
+	if controller.upgrades != null and controller.upgrades.has_any():
+		out["upgrades"] = controller.upgrades.to_dict()
 	return out
 
 
@@ -79,6 +84,16 @@ static func restore(data: Dictionary) -> Dictionary:
 	var kd = data.get("contracts", null)
 	if kd is Dictionary:
 		rc.contracts = Contracts.from_dict(kd)
+	var ud = data.get("upgrades", null)
+	if ud is Dictionary:
+		rc.upgrades = Upgrades.from_dict(ud)
+		# controller.cargo_capacity already includes the upgrade bonus when captured; ensure
+		# legacy/partial saves carry at least base + bonus without double-counting across loads.
+		var cap_bonus: int = rc.upgrades.cargo_bonus()
+		if cap_bonus > 0:
+			var min_cap: int = RunController.DEFAULT_CARGO_CAPACITY + cap_bonus
+			if rc.cargo_capacity < min_cap:
+				rc.cargo_capacity = min_cap
 	# The world's mods include the open project's site embargo, so they are rebuilt only now.
 	if rc.world != null:
 		mkt.world_mods = rc.world_mods()

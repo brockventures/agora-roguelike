@@ -328,3 +328,69 @@ func test_sovereign_buyout_run_summary_breakdown() -> String:
 	if parts != int(r["severance_awarded"]):
 		return "breakdown %d != award %d (%s)" % [parts, int(r["severance_awarded"]), str(r)]
 	return "ok"
+
+
+func test_real_golden_parachutes_unlocks_grant_sovereign_discounts() -> String:
+	var tree: Parachutes = Parachutes.load()
+	# Profile 1: real Golden Parachutes purchase of corrupt_regulator.
+	var prof_reg := MetaProfile.new()
+	prof_reg.severance_points = 1000
+	var buy_reg: Dictionary = tree.buy(prof_reg, "corrupt_regulator")
+	if not bool(buy_reg.get("ok", false)):
+		return "failed to buy corrupt_regulator: %s" % str(buy_reg)
+	var rc_reg := RunController.new(prof_reg, SEED, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
+	rc_reg.attach_sovereign()
+	rc_reg.world = Barons.for_new_run()
+	for id in rc_reg.world.ids():
+		Takeover.take(rc_reg.world, id, Takeover.PLAYER, rc_reg)
+	rc_reg.open_rescue()
+	if not rc_reg.has_regulatory_perk() or not rc_reg.has_debt_leverage() or not rc_reg.has_buyout_perk():
+		return "real corrupt_regulator unlock must grant sovereign perk checks"
+	if rc_reg.sovereign.get_bribe_cost(rc_reg.has_regulatory_perk()) != 33750:
+		return "expected discounted bribe cost 33,750, got %d" % rc_reg.sovereign.get_bribe_cost(rc_reg.has_regulatory_perk())
+	# Profile 2: real Golden Parachutes purchase of hostile_buyout_line (via seed_capital -> asset_protection).
+	var prof_buy := MetaProfile.new()
+	prof_buy.severance_points = 1000
+	for pid in ["seed_capital", "asset_protection", "hostile_buyout_line"]:
+		var br: Dictionary = tree.buy(prof_buy, pid)
+		if not bool(br.get("ok", false)):
+			return "failed to buy %s: %s" % [pid, str(br)]
+	var rc_buy := RunController.new(prof_buy, SEED + 1, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
+	rc_buy.attach_sovereign()
+	rc_buy.world = Barons.for_new_run()
+	for id in rc_buy.world.ids():
+		Takeover.take(rc_buy.world, id, Takeover.PLAYER, rc_buy)
+	rc_buy.open_rescue()
+	if rc_buy.has_regulatory_perk():
+		return "hostile_buyout_line alone should not grant regulatory perk"
+	if not rc_buy.has_debt_leverage() or not rc_buy.has_buyout_perk():
+		return "real hostile_buyout_line unlock must grant debt leverage and buyout perk"
+	if rc_buy.sovereign.get_debt_choke_cost(rc_buy.has_debt_leverage()) >= rc_buy.sovereign.get_debt_choke_cost(false):
+		return "hostile_buyout_line did not discount debt choke cost"
+	if rc_buy.sovereign.get_privatize_cost(rc_buy.has_buyout_perk()) >= rc_buy.sovereign.get_privatize_cost(false):
+		return "hostile_buyout_line did not discount privatize cost"
+	# Discounts must survive RunController to_dict() / from_dict() roundtrip.
+	var loaded_reg: RunController = RunController.from_dict(JSON.parse_string(JSON.stringify(rc_reg.to_dict())))
+	var loaded_buy: RunController = RunController.from_dict(JSON.parse_string(JSON.stringify(rc_buy.to_dict())))
+	if not loaded_reg.has_regulatory_perk() or loaded_reg.sovereign.get_bribe_cost(loaded_reg.has_regulatory_perk()) != 33750:
+		return "corrupt_regulator sovereign discount did not survive to_dict/from_dict"
+	if not loaded_buy.has_debt_leverage() or not loaded_buy.has_buyout_perk():
+		return "hostile_buyout_line sovereign discounts did not survive to_dict/from_dict"
+	# M0Loop.start_next_run() must keep sovereign attached on Run 2+ (and not attach on bare runs).
+	var hud := OrbitalHUD.new(rc_buy)
+	var lp := M0Loop.new(hud)
+	var next_rc: RunController = lp.start_next_run()
+	if next_rc == null or not next_rc.sovereign_enabled:
+		return "M0Loop.start_next_run() did not keep sovereign attached on Run 2+"
+	for id in next_rc.world.ids():
+		Takeover.take(next_rc.world, id, Takeover.PLAYER, next_rc)
+	if not next_rc.open_rescue() or next_rc.sovereign == null or not next_rc.sovereign.is_active():
+		return "Run 2+ from start_next_run() did not trigger sovereign decree on open_rescue()"
+	if not next_rc.has_debt_leverage() or not next_rc.has_buyout_perk():
+		return "Run 2+ lost Golden Parachutes unlocks for sovereign discounts"
+	var bare_rc := RunController.new(null, SEED + 2)
+	var bare_lp := M0Loop.new(OrbitalHUD.new(bare_rc))
+	var bare_next: RunController = bare_lp.start_next_run()
+	if bare_next == null or bare_next.sovereign_enabled:
+		return "bare M0Loop without sovereign must not gain sovereign_enabled on start_next_run()"
+	return "ok"

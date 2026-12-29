@@ -402,6 +402,8 @@ func _on_run_restarted(rc: RunController) -> void:
 	tactical_map = hud.tactical_map
 	trading_overlay = hud.trading_overlay
 	vector_orrery = hud.vector_orrery
+	if save_store != null:
+		save_all()
 
 
 func _bind_steam_hooks() -> void:

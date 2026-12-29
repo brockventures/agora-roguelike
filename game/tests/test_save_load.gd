@@ -347,3 +347,108 @@ func test_main_without_persistence_never_writes() -> String:
 	var no_store: bool = main.save_store == null
 	main.free()
 	return "ok" if (not wrote and no_store) else "save_all without a store must be a no-op"
+
+
+func test_perk_purchase_and_commission_retain_persist_immediately_via_action_handled() -> String:
+	var st := _store()
+	var main := MainScene.new()
+	main.enable_persistence(st)
+	main.start_new_run(222)
+	main.controller.profile.severance_points = 500
+	main.controller.profile.skeletons = 2
+	var handled: Array[String] = []
+	main.loop.action_handled.connect(func(act: String): handled.append(act))
+	# Trigger collapse -> OVERLAY_COLLAPSED / PHASE_SUMMARY.
+	main.controller.doomsday.ticks_remaining = 1
+	main.loop.advance(FRAME)
+	if main.loop.overlay_state != M0Loop.OVERLAY_COLLAPSED:
+		_cleanup(st)
+		main.free()
+		return "expected OVERLAY_COLLAPSED after collapse, got %s" % main.loop.overlay_state
+	# Advance from PHASE_SUMMARY to PHASE_PERKS.
+	if not main.loop.dispatch_action(M0Loop.ACT_SUBMIT) or main.loop.collapse_phase != M0Loop.PHASE_PERKS:
+		_cleanup(st)
+		main.free()
+		return "failed to open PHASE_PERKS from summary"
+	if handled.is_empty() or handled[handled.size() - 1] != M0Loop.ACT_SUBMIT:
+		_cleanup(st)
+		main.free()
+		return "collapsed summary action did not emit action_handled"
+	# Select and purchase the first affordable perk (e.g. corrupt_regulator).
+	var p_rows: Array = main.loop.perk_rows()
+	var buy_idx: int = -1
+	var bought_id: String = ""
+	for i in p_rows.size():
+		if bool(p_rows[i]["can_buy"]):
+			buy_idx = i
+			bought_id = str(p_rows[i]["id"])
+			break
+	if buy_idx < 0:
+		_cleanup(st)
+		main.free()
+		return "no affordable perk found in perk_rows()"
+	main.loop.perk_cursor = buy_idx
+	handled.clear()
+	if not main.loop.dispatch_action(M0Loop.ACT_SUBMIT):
+		_cleanup(st)
+		main.free()
+		return "perk purchase dispatch_action returned false"
+	if not handled.has(M0Loop.ACT_SUBMIT):
+		_cleanup(st)
+		main.free()
+		return "perk purchase in OVERLAY_COLLAPSED did not emit action_handled"
+	var disk_after_perk: MetaProfile = st.load_profile()
+	if disk_after_perk == null or not disk_after_perk.has_unlock(bought_id):
+		_cleanup(st)
+		main.free()
+		return "perk purchase '%s' did not persist immediately to disk" % bought_id
+	# Open Ministry hearing and retain the first available commissioner.
+	main.loop.open_hearing()
+	var c_rows: Array = main.loop.commission_rows()
+	var retain_idx: int = -1
+	var retained_id: String = ""
+	for i in c_rows.size():
+		if bool(c_rows[i]["can_retain"]):
+			retain_idx = i
+			retained_id = str(c_rows[i]["id"])
+			break
+	if retain_idx < 0:
+		_cleanup(st)
+		main.free()
+		return "no retainable commissioner found in commission_rows()"
+	main.loop.hearing_cursor = retain_idx
+	handled.clear()
+	if not main.loop.dispatch_action(M0Loop.ACT_SUBMIT):
+		_cleanup(st)
+		main.free()
+		return "commissioner retain dispatch_action returned false"
+	if not handled.has(M0Loop.ACT_SUBMIT):
+		_cleanup(st)
+		main.free()
+		return "commissioner retain in OVERLAY_COLLAPSED did not emit action_handled"
+	var disk_after_comm: MetaProfile = st.load_profile()
+	if disk_after_comm == null or not disk_after_comm.consultants.has(retained_id):
+		_cleanup(st)
+		main.free()
+		return "commissioner retainer '%s' did not persist immediately to disk" % retained_id
+	# Advance CONTINUE in hearing to restart into Run 2 and verify _on_run_restarted saves immediately.
+	var old_seed: int = main.controller.run_seed
+	main.loop.hearing_cursor = c_rows.size()
+	if not main.loop.dispatch_action(M0Loop.ACT_SUBMIT):
+		_cleanup(st)
+		main.free()
+		return "CONTINUE in hearing did not restart run"
+	var new_seed: int = main.controller.run_seed
+	var saved_run: Dictionary = st.load_run()
+	_cleanup(st)
+	main.free()
+	if new_seed == old_seed:
+		return "start_next_run did not create a fresh run seed"
+	if not bool(saved_run.get("ok", false)):
+		return "restarted run was not saved immediately: %s" % str(saved_run.get("error", ""))
+	var disk_rc: RunController = saved_run["controller"]
+	if disk_rc.run_seed != new_seed or disk_rc.is_collapsed():
+		return "saved run on disk is stale after restart: seed=%d vs %d collapsed=%s" % [disk_rc.run_seed, new_seed, str(disk_rc.is_collapsed())]
+	if not disk_rc.profile.has_unlock(bought_id) or not disk_rc.profile.consultants.has(retained_id):
+		return "saved restarted run missing persisted perk/retainer"
+	return "ok"

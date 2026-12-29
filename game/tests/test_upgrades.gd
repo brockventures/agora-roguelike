@@ -168,3 +168,89 @@ func test_m0_loop_upgrade_purchase_guards_locked_funds_transit_and_bankruptcy() 
 	if rc.cargo_capacity != RunController.DEFAULT_CARGO_CAPACITY:
 		return "Chapter 11 filing must reset cargo_capacity to default, got %d" % rc.cargo_capacity
 	return "ok"
+
+
+func test_upgrades_roundtrip_through_run_save_without_capacity_stacking() -> String:
+	var ctx := _loop(222)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	var bags := Bags.new("m0", null, 222)
+	# Bare run without upgrades must omit 'upgrades' key so golden hashes stay untouched.
+	var bare_snap: Dictionary = RunSave.capture(rc, lp.market, bags)
+	if bare_snap.has("upgrades"):
+		return "bare run without upgrades must not serialize 'upgrades' key"
+	var bare_hash: String = RunSave.state_hash(rc, lp.market, bags)
+	rc.upgrades = Upgrades.new()
+	if RunSave.capture(rc, lp.market, bags).has("upgrades") or RunSave.state_hash(rc, lp.market, bags) != bare_hash:
+		return "empty Upgrades instance must omit 'upgrades' key and preserve bare hash"
+	# Fit cargo_hold T1 (+50) and bulkheads T1 while docked on Tab.FLEET.
+	rc.cr = 30000
+	lp.set_tab(M0Loop.Tab.FLEET)
+	if not lp.handle_action(M0Loop.ACT_SUBMIT):
+		return "failed to buy cargo_hold T1"
+	lp.handle_action(M0Loop.ACT_RIGHT)
+	if not lp.handle_action(M0Loop.ACT_SUBMIT):
+		return "failed to buy bulkheads T1"
+	var expected_cap: int = RunController.DEFAULT_CARGO_CAPACITY + Upgrades.cargo_bonus_for_tier(1)
+	if rc.cargo_capacity != expected_cap:
+		return "expected cargo_capacity %d before save, got %d" % [expected_cap, rc.cargo_capacity]
+	rc.cargo["ORE"] = 120
+	var snap1: Dictionary = RunSave.capture(rc, lp.market, bags)
+	if not snap1.has("upgrades"):
+		return "RunSave.capture must include 'upgrades' when upgrades are fitted"
+	var hash_before: String = RunSave.state_hash(rc, lp.market, bags)
+	# First JSON save/load cycle.
+	var r1: Dictionary = RunSave.restore(JSON.parse_string(JSON.stringify(snap1)))
+	if not bool(r1.get("ok", false)):
+		return "first restore failed: %s" % str(r1.get("error", ""))
+	var rc1: RunController = r1["controller"]
+	if rc1.upgrades == null or rc1.upgrades.tier(Upgrades.ID_CARGO_HOLD) != 1 or rc1.upgrades.tier(Upgrades.ID_BULKHEADS) != 1:
+		return "restored upgrades tiers mismatch: %s" % str(rc1.upgrades.to_dict() if rc1.upgrades != null else null)
+	if rc1.cargo_capacity != expected_cap:
+		return "first restore stacked or lost cargo_capacity: got %d, wanted %d" % [rc1.cargo_capacity, expected_cap]
+	if int(rc1.cargo.get("ORE", 0)) != 120:
+		return "cargo above base capacity was truncated on restore: %s" % str(rc1.cargo)
+	if RunSave.state_hash(rc1, r1["market"], r1["bags"]) != hash_before:
+		return "state hash changed across first save/load cycle"
+	# Second JSON save/load cycle must never double-count cargo_capacity.
+	var snap2: Dictionary = RunSave.capture(rc1, r1["market"], r1["bags"])
+	var r2: Dictionary = RunSave.restore(JSON.parse_string(JSON.stringify(snap2)))
+	if not bool(r2.get("ok", false)):
+		return "second restore failed: %s" % str(r2.get("error", ""))
+	var rc2: RunController = r2["controller"]
+	if rc2.cargo_capacity != expected_cap:
+		return "second restore stacked cargo_capacity: got %d, wanted %d" % [rc2.cargo_capacity, expected_cap]
+	if RunSave.state_hash(rc2, r2["market"], r2["bags"]) != hash_before:
+		return "state hash changed across second save/load cycle"
+	# Reconcile a save whose controller.cargo_capacity lagged at default while upgrades has cargo_hold T1.
+	var legacy_snap: Dictionary = JSON.parse_string(JSON.stringify(snap1))
+	(legacy_snap["controller"] as Dictionary)["cargo_capacity"] = RunController.DEFAULT_CARGO_CAPACITY
+	var r3: Dictionary = RunSave.restore(legacy_snap)
+	if not bool(r3.get("ok", false)):
+		return "legacy reconcile restore failed: %s" % str(r3.get("error", ""))
+	var rc3: RunController = r3["controller"]
+	if rc3.cargo_capacity != expected_cap:
+		return "legacy save reconciliation expected %d, got %d" % [expected_cap, rc3.cargo_capacity]
+	return "ok"
+
+
+func test_core_run_controller_bankruptcy_forfeits_upgrades_and_capacity() -> String:
+	# Bare RunController without M0Loop: core file_bankruptcy() itself must forfeit upgrades and capacity.
+	var rc := RunController.new(null, 223)
+	rc.upgrades = Upgrades.new()
+	var rec_hold: Dictionary = rc.upgrades.record_purchase(Upgrades.ID_CARGO_HOLD, 0)
+	rc.cargo_capacity += int(rec_hold.get("cargo_delta", 0))
+	rc.upgrades.record_purchase(Upgrades.ID_BULKHEADS, 0)
+	if rc.cargo_capacity != RunController.DEFAULT_CARGO_CAPACITY + Upgrades.cargo_bonus_for_tier(1):
+		return "fixture cargo_capacity was not bumped before bankruptcy"
+	rc.doomsday.add_principal(500000)
+	var report: Dictionary = rc.file_bankruptcy()
+	if report.is_empty():
+		return "core RunController.file_bankruptcy() failed when insolvent"
+	if rc.upgrades.has_any() or rc.upgrades.tier(Upgrades.ID_CARGO_HOLD) != 0 or rc.upgrades.tier(Upgrades.ID_BULKHEADS) != 0:
+		return "core file_bankruptcy() did not forfeit upgrades: %s" % str(rc.upgrades.to_dict())
+	if rc.cargo_capacity != RunController.DEFAULT_CARGO_CAPACITY:
+		return "core file_bankruptcy() did not restore cargo_capacity to %d, got %d" % [RunController.DEFAULT_CARGO_CAPACITY, rc.cargo_capacity]
+	if RunSave.capture(rc, StationMarket.new(), Bags.new()).has("upgrades"):
+		return "forfeited upgrades must not be serialized in RunSave.capture()"
+	return "ok"
