@@ -537,7 +537,8 @@ func _setup_audio() -> void:
 	tactile_audio.bus_mute_changed.connect(_on_bus_mute_changed)
 	sync_audio_buses()
 	tactile_audio.tension_level_changed.connect(_on_tension_changed)
-	_apply_drone(tactile_audio.current_drone_volume_db)
+	tactile_audio.station_ambient_changed.connect(_on_station_ambient_changed)
+	_apply_drone(_current_ambient_volume_db())
 	if is_inside_tree():
 		drone_player.play()
 
@@ -557,7 +558,7 @@ func rearm_audio() -> void:
 		_voice_priority[i] = false
 	if drone_player != null:
 		drone_player.stop()
-		_apply_drone(tactile_audio.current_drone_volume_db)
+		_apply_drone(_current_ambient_volume_db())
 		if is_inside_tree():
 			drone_player.play()
 
@@ -620,8 +621,12 @@ func choose_sfx_voice(priority: bool, busy: Array[bool]) -> int:
 	return best
 
 
+func should_route_to_sfx(sound_id: String) -> bool:
+	return sound_id != TactileAudio.DRONE_TENSION and not TactileAudio.STATION_AMBIENT_SOUNDS.has(sound_id)
+
+
 func _on_sound_played(sound_id: String, bus: String, volume_db: float, pitch: float) -> void:
-	if sound_id == TactileAudio.DRONE_TENSION or not is_inside_tree():
+	if not should_route_to_sfx(sound_id) or not is_inside_tree():
 		return
 	var priority: bool = tactile_audio.is_priority_sound(sound_id)
 	var v: int = pick_sfx_voice(priority)
@@ -641,7 +646,29 @@ func _on_sound_played(sound_id: String, bus: String, volume_db: float, pitch: fl
 
 
 func _on_tension_changed(_stage: int, _freq: float) -> void:
-	_apply_drone(tactile_audio.current_drone_volume_db)
+	_apply_drone(_current_ambient_volume_db())
+
+
+func _on_station_ambient_changed(_station_id: String, profile: Dictionary) -> void:
+	if drone_player == null or tactile_audio == null:
+		return
+	var sid: String = str(profile.get("sound_id", TactileAudio.DRONE_TENSION))
+	if not TactileAudio.STATION_AMBIENT_SOUNDS.has(sid) and sid != TactileAudio.DRONE_TENSION:
+		return
+	var next_stream: AudioStreamWAV = tactile_audio.get_or_generate_waveform(sid)
+	var stream_changed: bool = drone_player.stream != next_stream
+	drone_player.stream = next_stream
+	_apply_drone(tactile_audio.current_drone_volume_db + float(profile.get("volume_offset_db", 0.0)))
+	if is_inside_tree() and (stream_changed or not drone_player.playing):
+		drone_player.play()
+
+
+func _current_ambient_volume_db() -> float:
+	if tactile_audio == null:
+		return 0.0
+	var base_db: float = tactile_audio.current_drone_volume_db
+	var prof: Dictionary = TactileAudio.STATION_AMBIENT_PROFILES.get(tactile_audio.current_station_ambient, {})
+	return base_db + float(prof.get("volume_offset_db", 0.0))
 
 
 ## Drone pitch follows the Doomsday stage frequency, volume its loudness curve.

@@ -283,6 +283,9 @@ func get_drone_pitch_scale() -> float:
 func is_alert_sound(sound_id: String) -> bool:
 	return ALERT_SOUNDS.has(sound_id)
 
+func is_ambient_sound(sound_id: String) -> bool:
+	return sound_id == DRONE_TENSION or STATION_AMBIENT_SOUNDS.has(sound_id)
+
 ## Alerts bus controls used by the settings screen.
 func set_alert_volume(volume_lin: float) -> void:
 	set_bus_volume(BUS_ALERTS, snappedf(volume_lin, ALERT_VOLUME_STEP))
@@ -388,6 +391,112 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 	var raw_bytes := PackedByteArray()
 
 	match sound_id:
+		NAV_BUMP:
+			# Low muted thud dropping 140Hz -> 95Hz (75ms)
+			sample_count = 1654
+			var phase: float = 0.0
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var p := t / 0.075
+				var freq := lerpf(140.0, 95.0, p)
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, t * 400.0)
+				var env := attack * exp(-t * 46.0)
+				var fade := minf(1.0, float(sample_count - i) / 110.0)
+				var wave := 0.82 * sin(phase) + 0.18 * sin(phase * 2.0)
+				var val := clampi(int(wave * env * fade * 25000.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		TAB_SWOOSH:
+			# Crisp rising panel-slide swoosh (90ms, filtered noise + 320->740Hz body)
+			sample_count = 1984
+			var phase: float = 0.0
+			var lp: float = 0.0
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var p := t / 0.09
+				var freq := lerpf(320.0, 740.0, p)
+				phase += TAU * freq / 22050.0
+				var h := sin(float(i + 1) * 12.9898) * 43758.5453
+				var noise := (h - floorf(h)) * 2.0 - 1.0
+				var alpha := lerpf(0.12, 0.42, p)
+				lp += alpha * (noise - lp)
+				var env := sin(p * PI) * exp(-t * 8.0)
+				var wave := 0.55 * lp + 0.45 * sin(phase)
+				var val := clampi(int(wave * env * 22000.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		MODAL_OPEN:
+			# Crisp ascending two-note fifth chime (110ms, G4 392Hz -> D5 587.33Hz)
+			sample_count = 2425
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var second: bool = t >= 0.045
+				var tn := t - (0.045 if second else 0.0)
+				var freq := 587.33 if second else 392.0
+				var attack := minf(1.0, tn * 500.0)
+				var env := attack * exp(-tn * 28.0)
+				var fade := minf(1.0, float(sample_count - i) / 110.0)
+				var wave := 0.8 * sin(t * TAU * freq) + 0.2 * sin(t * TAU * freq * 2.0)
+				var val := clampi(int(wave * env * fade * 22000.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		MODAL_CLOSE:
+			# Crisp descending two-note fifth chime (100ms, C5 523.25Hz -> F4 349.23Hz)
+			sample_count = 2205
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var second: bool = t >= 0.04
+				var tn := t - (0.04 if second else 0.0)
+				var freq := 349.23 if second else 523.25
+				var attack := minf(1.0, tn * 500.0)
+				var env := attack * exp(-tn * 30.0)
+				var fade := minf(1.0, float(sample_count - i) / 110.0)
+				var wave := 0.85 * sin(t * TAU * freq) + 0.15 * sin(t * TAU * freq * 2.0)
+				var val := clampi(int(wave * env * fade * 21000.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		ORDER_BUY:
+			# Affirmative ascending bid confirmation (130ms, C5 523.25Hz -> E5 659.25Hz)
+			sample_count = 2866
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var second: bool = t >= 0.055
+				var tn := t - (0.055 if second else 0.0)
+				var freq := 659.25 if second else 523.25
+				var attack := minf(1.0, tn * 600.0)
+				var env := attack * exp(-tn * 24.0)
+				var fade := minf(1.0, float(sample_count - i) / 140.0)
+				var wave := 0.75 * sin(t * TAU * freq) + 0.25 * sin(t * TAU * freq * 2.0)
+				var val := clampi(int(wave * env * fade * 23500.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		ORDER_SELL:
+			# Grounded descending ask confirmation (130ms, E5 659.25Hz -> A4 440Hz + sub-octave body)
+			sample_count = 2866
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var second: bool = t >= 0.055
+				var tn := t - (0.055 if second else 0.0)
+				var freq := 440.0 if second else 659.25
+				var attack := minf(1.0, tn * 600.0)
+				var env := attack * exp(-tn * 24.0)
+				var fade := minf(1.0, float(sample_count - i) / 140.0)
+				var wave := 0.8 * sin(t * TAU * freq) + 0.2 * sin(t * TAU * freq * 0.5)
+				var val := clampi(int(wave * env * fade * 23500.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		TICKER_BLIP:
+			# Crisp short GalNet data blip (24ms, E6 1320Hz + 1980Hz shimmer)
+			sample_count = 529
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var env := exp(-t * 160.0)
+				var fade := minf(1.0, float(sample_count - i) / 60.0)
+				var wave := 0.85 * sin(t * TAU * 1320.0) + 0.15 * sin(t * TAU * 1980.0)
+				var val := clampi(int(wave * env * fade * 19000.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
 		ROUND_PULSE:
 			# Tactile round commit double-pulse (80ms, 180Hz -> 270Hz)
 			sample_count = 1764

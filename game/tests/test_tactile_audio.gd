@@ -295,3 +295,153 @@ func test_station_ambient_profiles_and_pcm_generation() -> String:
 		return "muted BUS_MASTER must produce silent PCM (RMS=0)"
 
 	return "ok"
+
+func _zero_crossing_freq(pcm: PackedByteArray, mix_rate: float = 22050.0) -> float:
+	var count: int = pcm.size() / 2
+	if count < 4:
+		return 0.0
+	var crossings: int = 0
+	var prev: int = pcm[0] | (pcm[1] << 8)
+	if prev >= 32768:
+		prev -= 65536
+	for i in range(1, count):
+		var cur: int = pcm[i * 2] | (pcm[i * 2 + 1] << 8)
+		if cur >= 32768:
+			cur -= 65536
+		if (prev < 0 and cur >= 0) or (prev >= 0 and cur < 0):
+			crossings += 1
+		prev = cur
+	var duration_sec: float = float(count) / mix_rate
+	return (float(crossings) * 0.5) / duration_sec
+
+func test_distinct_procedural_sfx_waveforms() -> String:
+	var audio := TactileAudio.new()
+	var fallback_wav: AudioStreamWAV = audio.get_or_generate_waveform("__UNKNOWN_TEST_FALLBACK__")
+	var ids: Array[String] = [
+		TactileAudio.NAV_BUMP,
+		TactileAudio.TAB_SWOOSH,
+		TactileAudio.MODAL_OPEN,
+		TactileAudio.MODAL_CLOSE,
+		TactileAudio.ORDER_BUY,
+		TactileAudio.ORDER_SELL,
+		TactileAudio.TICKER_BLIP,
+	]
+	var data_by_id: Dictionary = {}
+	for sid in ids:
+		var wav: AudioStreamWAV = audio.get_or_generate_waveform(sid)
+		if wav == null or wav.data.is_empty():
+			return "waveform %s failed to generate PCM data" % sid
+		if wav.loop_mode != AudioStreamWAV.LOOP_DISABLED:
+			return "waveform %s must not loop" % sid
+		if wav.data == fallback_wav.data:
+			return "waveform %s still uses the 1kHz fallback waveform" % sid
+		if _pcm_rms(wav.data) < 500.0:
+			return "waveform %s RMS too low: %f" % [sid, _pcm_rms(wav.data)]
+		for prev_id in data_by_id:
+			if wav.data == data_by_id[prev_id]:
+				return "waveforms %s and %s are identical" % [sid, prev_id]
+		data_by_id[sid] = wav.data
+
+	# Verify NAV_BUMP is a low-frequency thud (well below 1kHz, near 95-140Hz)
+	var bump_hz: float = _zero_crossing_freq(data_by_id[TactileAudio.NAV_BUMP])
+	if bump_hz < 80.0 or bump_hz > 220.0:
+		return "NAV_BUMP estimated frequency should be low thud (80-220Hz), got %.1fHz" % bump_hz
+
+	return "ok"
+
+func test_ambient_routing_no_sfx_voice_leak() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main: Node = packed.instantiate()
+	var m: Variant = main
+	m.start_new_run(42)
+	m._setup_audio()
+
+	var ambient_ids: Array[String] = [TactileAudio.DRONE_TENSION]
+	for sid in TactileAudio.STATION_AMBIENT_SOUNDS:
+		ambient_ids.append(sid)
+
+	# 1. Verify is_ambient_sound and MainScene.should_route_to_sfx classify pads vs SFX
+	for sid in ambient_ids:
+		if not m.tactile_audio.is_ambient_sound(sid):
+			main.free()
+			return "is_ambient_sound(%s) should be true" % sid
+		if m.should_route_to_sfx(sid):
+			main.free()
+			return "should_route_to_sfx(%s) must be false to prevent voice leak" % sid
+	for sfx_id in [
+		TactileAudio.NAV_BUMP,
+		TactileAudio.TAB_SWOOSH,
+		TactileAudio.MODAL_OPEN,
+		TactileAudio.MODAL_CLOSE,
+		TactileAudio.ORDER_BUY,
+		TactileAudio.ORDER_SELL,
+		TactileAudio.TICKER_BLIP,
+		TactileAudio.MARKET_BELL,
+	]:
+		if m.tactile_audio.is_ambient_sound(sfx_id):
+			main.free()
+			return "is_ambient_sound(%s) should be false" % sfx_id
+		if not m.should_route_to_sfx(sfx_id):
+			main.free()
+			return "should_route_to_sfx(%s) should be true" % sfx_id
+
+	# 2. Emit every ambient sound and ensure none leak onto sfx_players
+	for sid in ambient_ids:
+		m.tactile_audio.advance_time(1.0)
+		m.tactile_audio.play_sfx(sid)
+		for p in m.sfx_players:
+			if p.stream != null:
+				main.free()
+				return "ambient sound %s leaked onto sfx_player %s" % [sid, p.name]
+
+	# 3. Switch stations via set_station_ambient and verify drone_player receives the pad
+	for st in ["mars", "luna", "ceres", "earth"]:
+		m.tactile_audio.advance_time(1.0)
+		if not m.tactile_audio.set_station_ambient(st):
+			main.free()
+			return "set_station_ambient(%s) failed" % st
+		var prof: Dictionary = m.tactile_audio.get_station_ambient(st)
+		var expected_stream: AudioStreamWAV = m.tactile_audio.get_or_generate_waveform(str(prof["sound_id"]))
+		if m.drone_player.stream != expected_stream:
+			main.free()
+			return "drone_player did not switch to %s ambient stream" % st
+		var expected_db: float = m.tactile_audio.current_drone_volume_db + float(prof["volume_offset_db"])
+		if absf(m.drone_player.volume_db - expected_db) > 0.01:
+			main.free()
+			return "drone_player volume mismatch for %s: got %.2f expected %.2f" % [st, m.drone_player.volume_db, expected_db]
+		for p in m.sfx_players:
+			if p.stream != null:
+				main.free()
+				return "set_station_ambient(%s) leaked onto sfx_player %s" % [st, p.name]
+
+	# 4. Verify tension changes preserve the active station's volume offset on drone_player
+	m.tactile_audio.set_station_ambient("mars")
+	var mars_offset: float = float(m.tactile_audio.get_station_ambient("mars")["volume_offset_db"])
+	m.tactile_audio.update_doomsday_stage(DoomsdayClock.Stage.CRITICAL)
+	var expected_mars_db: float = m.tactile_audio.current_drone_volume_db + mars_offset
+	if absf(m.drone_player.volume_db - expected_mars_db) > 0.01:
+		main.free()
+		return "tension change dropped station volume offset: got %.2f expected %.2f" % [m.drone_player.volume_db, expected_mars_db]
+	if absf(m.drone_player.pitch_scale - TactileAudio.DRONE_STAGE_HZ[2] / TactileAudio.PAD_BASE_HZ) > 0.001:
+		main.free()
+		return "tension change did not update drone_player pitch_scale: got %.4f" % m.drone_player.pitch_scale
+
+	main.free()
+	return "ok"
+
+func test_round_advance_no_duplicate_market_bell() -> String:
+	var rc := RunController.new(null, 42)
+	var hud := OrbitalHUD.new(rc)
+	var played: Array = []
+	hud.tactile_audio.sound_played.connect(func(id, _bus, _db, _p): played.append(id))
+	rc.round_advanced.emit(1)
+	if played.has(TactileAudio.MARKET_BELL):
+		return "OrbitalHUD round_advanced emitted duplicate MARKET_BELL on round 1: %s" % str(played)
+	hud.tactile_audio.advance_time(1.0)
+	rc.round_advanced.emit(4)
+	if played.has(TactileAudio.MARKET_BELL):
+		return "OrbitalHUD round_advanced emitted duplicate MARKET_BELL on round 4: %s" % str(played)
+	var recent: Array = hud.get_recent_headlines(1)
+	if recent.is_empty() or str(recent[0].get("key", "")) != "HL_REFINANCE":
+		return "round 4 should still post HL_REFINANCE headline, got %s" % str(recent)
+	return "ok"

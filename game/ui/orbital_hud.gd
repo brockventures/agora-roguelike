@@ -705,8 +705,6 @@ func get_ticker_lines(measure: Callable = Callable(), view_width: float = TICKER
 func _on_controller_round_advanced(r: int) -> void:
 	if r % 4 == 0:
 		post_headline_tr("HL_REFINANCE", [], "DEBT", "INFO")
-	if tactile_audio != null:
-		tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
 
 func _on_controller_bankruptcy_pending(assessment: Dictionary) -> void:
 	var shortfall: int = int(assessment.get("shortfall", 0))
