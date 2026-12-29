@@ -324,14 +324,17 @@ func test_held_state_shows_on_the_speed_chip_and_the_card() -> String:
 	m.enable_onboarding()
 	m._process(FRAME)
 	m._refresh_readouts()
-	var chips: Array = m._hdr["chips"]
-	var speed: String = (chips[3]["value"] as Label).text
+	var speed_chip: Dictionary = {}
+	for c in m._hdr["chips"]:
+		if str(c["key"]) == "SPEED":
+			speed_chip = c
+	var speed: String = (speed_chip["value"] as Label).text
 	var notes: Array = m._onb_notes()
 	var held_chip: String = str(notes[0]["text"]) if not notes.is_empty() else ""
 	var ok: bool = m.is_onboarding_held() and speed == Loc.t("ONB_HELD") and held_chip == "ORIENTATION 1/5 · HELD" and str(notes[1]["text"]) == "A: CONTINUE"
 	m.handle_input(_btn(JOY_BUTTON_A))
 	m._refresh_readouts()
-	var after: String = (chips[3]["value"] as Label).text
+	var after: String = (speed_chip["value"] as Label).text
 	var chip_after: String = str(m._onb_notes()[0]["text"])
 	m.free()
 	if not ok:

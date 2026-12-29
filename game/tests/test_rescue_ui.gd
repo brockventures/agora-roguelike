@@ -158,14 +158,17 @@ func test_header_gains_a_clock_suffix_once_a_phase_is_done() -> String:
 	var c := _ctx("luna")
 	var scene := _scene(c)
 	scene._refresh_readouts()
-	var chips: Array = scene._hdr["chips"]
-	var before: String = (chips[4]["value"] as Label).text
+	var dd_chip: Dictionary = {}
+	for ch in scene._hdr["chips"]:
+		if str(ch["key"]) == "DOOMSDAY":
+			dd_chip = ch
+	var before: String = (dd_chip["value"] as Label).text
 	if before.contains("CLOCK"):
 		scene.free()
 		return "suffix before any phase: %s" % before
 	c["rc"].rescue.keep_bps = 6000
 	scene._refresh_readouts()
-	var after: String = (chips[4]["value"] as Label).text
+	var after: String = (dd_chip["value"] as Label).text
 	scene.free()
 	return "ok" if after.ends_with("CLOCK 60%") and after.begins_with(before.split(" ")[0].substr(0, 1)) else "header value '%s'" % after
 

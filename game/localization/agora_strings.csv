@@ -324,7 +324,6 @@ SET_ACT_PAUSE,Pause / resume
 SET_ACT_LOCALE,Cycle language
 SET_ACT_SHARES,Buy distressed shares
 SET_ACT_CREDIT,Extend credit line
-HUD_CHIP_LANG,LANG
 HUD_CHIP_CREDITS,CREDITS
 HUD_CHIP_DEBT,DEBT
 HUD_CHIP_SPEED,SPEED
@@ -644,12 +643,13 @@ HUD_ACT_DISMISS,DISMISS
 HL_SOVEREIGN_BRIBED,"DECREE REVOKED: Sol Cabinet bought off. Nationalization proceedings terminated."
 HL_SOVEREIGN_DEBT_CHOKED,"DECREE WITHDRAWN: Sol Treasury defaults under corporate debt leverage. State capitulates."
 HL_SOVEREIGN_PRIVATIZED,"STATE PRIVATIZED: Sol System Government acquired as a wholly owned corporate subsidiary!"
-TITLE_SUBTITLE,STATION
-TITLE_NEW,Incorporate
-TITLE_CONTINUE,Reconvene the Board
-TITLE_SETTINGS,Corporate Governance
-TITLE_QUIT,Adjourn
-TITLE_FOOTER,Agora Station Registry of Companies. All filings are final.
+TITLE_WORDMARK,SHORT THE SUN
+TITLE_SUBTITLE,SOL EXCHANGE
+TITLE_NEW,New Run
+TITLE_CONTINUE,Continue
+TITLE_SETTINGS,Settings
+TITLE_QUIT,Quit
+TITLE_FOOTER,Short the Sun — Sol Registry. All filings are final.
 ONB_CHK_CHIP,FLIGHT CHECKLIST %d/%d
 ONB_CHK_DONE,[x] %d. %s
 ONB_CHK_TODO,[ ] %d. %s

@@ -1,9 +1,9 @@
 class_name TitleScreen
 extends Control
 ## The title screen (#192 animated title screen): the approved key art drifting slowly
-## behind a darkened left band, the AGORA wordmark and an HR-voice menu. The whole screen
-## runs under the CRT shader the game's own viewport uses (a SubViewportContainer, as
-## main.tscn does), and hands off to the game through Main.launch_mode.
+## behind a darkened left band, the SHORT THE SUN wordmark and a clean ligne claire menu.
+## The whole screen runs under the CRT shader the game's own viewport uses (a SubViewportContainer,
+## as main.tscn does), and hands off to the game through Main.launch_mode.
 ##
 ## Menu input is read here in _input, before the SubViewport sees it: up/down move the
 ## focus between the buttons, accept presses the focused one. While the settings overlay
@@ -20,15 +20,19 @@ const VIEW_SIZE: Vector2i = Vector2i(1280, 800)
 const DRIFT_SECONDS: float = 40.0
 const DRIFT_SCALE: float = 1.06
 const DRIFT_OFFSET: Vector2 = Vector2(-24.0, -12.0)
-const WORDMARK_SIZE: int = 96
+const WORDMARK_SIZE: int = 50
 const WORDMARK_OUTLINE_SIZE: int = 3
-const WORDMARK_COLOR: Color = Color("e6dcc3")
+const WORDMARK_COLOR: Color = HudTheme.BONE
 const WORDMARK_OUTLINE: Color = Color("1a1410")
-const SUBTITLE_SIZE: int = 28
-const SUBTITLE_SPACING: int = 8
+const SUBTITLE_SIZE: int = 24
+const SUBTITLE_SPACING: int = 6
 const SUBTITLE_COLOR: Color = Color("4fb3a9")
 const BUTTON_SIZE: Vector2 = Vector2(360.0, 56.0)
 const BUTTON_FONT_SIZE: int = 22
+const BUTTON_REST_FILL: Color = HudTheme.SLATE
+const BUTTON_HOVER_FILL: Color = HudTheme.PAPER
+const BUTTON_FOCUS_FILL: Color = HudTheme.OCHRE
+const BUTTON_PRESSED_FILL: Color = HudTheme.OCHRE_DARK
 const FOOTER_SIZE: int = 14
 const FOOTER_ALPHA: float = 0.6
 const SHADE_COLOR: Color = Color(0.07, 0.06, 0.05)
@@ -40,7 +44,7 @@ var change_scene: Callable
 var save_store: SaveStore = null
 var settings: AccessibilitySettings = AccessibilitySettings.new()
 var settings_menu: SettingsMenu = null
-## The menu buttons in display order: Begin, Resume, Settings, Clock Out.
+## The menu buttons in display order: New Run, Continue, Settings, Quit.
 var menu_buttons: Array[Button] = []
 
 var _stage: SubViewport = null
@@ -203,7 +207,7 @@ func _build_column() -> void:
 	var col := VBoxContainer.new()
 	col.anchor_top = 0.5
 	col.anchor_bottom = 0.5
-	col.anchor_right = 0.36
+	col.anchor_right = 0.44
 	col.offset_left = 80.0
 	col.offset_top = -280.0
 	col.offset_bottom = 280.0
@@ -213,7 +217,8 @@ func _build_column() -> void:
 	_page.add_child(col)
 
 	var word := Label.new()
-	word.text = Loc.t("HUD_TITLE")
+	word.text = Loc.t("TITLE_WORDMARK")
+	word.add_theme_font_override("font", HudTheme.role_font(HudTheme.ROLE_DISPLAY))
 	word.add_theme_font_size_override("font_size", WORDMARK_SIZE)
 	word.add_theme_color_override("font_color", WORDMARK_COLOR)
 	word.add_theme_color_override("font_outline_color", WORDMARK_OUTLINE)
@@ -243,12 +248,48 @@ func _build_column() -> void:
 	_menu_button(menu, "TITLE_QUIT", _on_quit_pressed)
 
 
+func _button_style(fill: Color, with_shadow: bool = true) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = HudTheme.INK
+	sb.border_width_left = HudTheme.OUTLINE_CONTROL
+	sb.border_width_top = HudTheme.OUTLINE_CONTROL
+	sb.border_width_right = HudTheme.OUTLINE_CONTROL
+	sb.border_width_bottom = HudTheme.OUTLINE_CONTROL
+	sb.corner_radius_top_left = HudTheme.RADIUS_FRAME
+	sb.corner_radius_top_right = HudTheme.RADIUS_FRAME
+	sb.corner_radius_bottom_right = HudTheme.RADIUS_FRAME
+	sb.corner_radius_bottom_left = HudTheme.RADIUS_FRAME
+	sb.content_margin_left = float(HudTheme.SPACE_4)
+	sb.content_margin_right = float(HudTheme.SPACE_4)
+	sb.content_margin_top = float(HudTheme.SPACE_2)
+	sb.content_margin_bottom = float(HudTheme.SPACE_2)
+	if with_shadow:
+		sb.shadow_color = HudTheme.INK
+		sb.shadow_size = 1
+		sb.shadow_offset = HudTheme.SHADOW_OFFSET
+	return sb
+
+
 func _menu_button(parent: Control, key: String, handler: Callable) -> Button:
 	var b := Button.new()
 	b.text = Loc.t(key)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.custom_minimum_size = BUTTON_SIZE
+	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	b.focus_mode = Control.FOCUS_ALL
 	b.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
+	b.add_theme_stylebox_override("normal", _button_style(BUTTON_REST_FILL, true))
+	b.add_theme_stylebox_override("hover", _button_style(BUTTON_HOVER_FILL, true))
+	b.add_theme_stylebox_override("focus", _button_style(BUTTON_FOCUS_FILL, true))
+	b.add_theme_stylebox_override("pressed", _button_style(BUTTON_PRESSED_FILL, false))
+	b.add_theme_stylebox_override("disabled", _button_style(Color(BUTTON_REST_FILL, 0.55), false))
+	b.add_theme_color_override("font_color", HudTheme.BONE)
+	b.add_theme_color_override("font_hover_color", HudTheme.INK)
+	b.add_theme_color_override("font_focus_color", HudTheme.INK)
+	b.add_theme_color_override("font_hover_focus_color", HudTheme.INK)
+	b.add_theme_color_override("font_pressed_color", HudTheme.INK)
+	b.add_theme_color_override("font_disabled_color", Color(HudTheme.BONE_DIM, 0.5))
 	b.pressed.connect(handler)
 	parent.add_child(b)
 	menu_buttons.append(b)

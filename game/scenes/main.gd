@@ -1228,7 +1228,7 @@ func _build_header() -> void:
 	_hdr["tabs"] = tabs
 	_hdr["view"] = kit.pad_glyph(p, "PadView", tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
 	var chips: Array = []
-	for key in ["LANG", "CREDITS", "DEBT", "SPEED", "DOOMSDAY"]:
+	for key in ["CREDITS", "DEBT", "SPEED", "DOOMSDAY"]:
 		var plate: HudKit.Plate = kit.plate(p, Rect2(), Color(0, 0, 0, 0))
 		var edge: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.INK)
 		var cap: Label = kit.label(p, "Chip%sLabel" % key, HudTheme.ROLE_LABEL, 12, HudTheme.BONE_DIM)
@@ -1242,7 +1242,6 @@ func _refresh_header() -> void:
 	var secs: int = int(h["ticks_remaining"]) / DoomsdayClock.DEFAULT_TICKS_PER_SECOND
 	var stage: String = str(h["stage_name"])
 	var texts: Array = [
-		[tr("HUD_CHIP_LANG"), Loc.locale_label()],
 		[tr("HUD_CHIP_CREDITS"), _fmt(int(h["cr"]))],
 		[tr("HUD_CHIP_DEBT"), _fmt(int(h["total_debt"]))],
 		[tr("HUD_CHIP_SPEED"), tr("ONB_HELD") if _onb_hold != "" else str(h["speed_label"])],
@@ -1255,16 +1254,20 @@ func _refresh_header() -> void:
 	if not _changed("header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current()]):
 		return
 	var chips: Array = _hdr["chips"]
+	var dd_chip: Dictionary = {}
 	for i in chips.size():
 		var c: Dictionary = chips[i]
 		(c["label"] as Label).text = texts[i][0]
 		(c["value"] as Label).text = texts[i][1]
+		if str(c["key"]) == "DOOMSDAY":
+			dd_chip = c
 	var alarm: bool = stage != "NORMAL"
-	(chips[4]["label"] as Label).add_theme_color_override("font_color", HudTheme.BONE if alarm else HudTheme.BONE_DIM)
-	var dd: HudKit.Plate = chips[4]["plate"]
-	dd.fill = HudTheme.RUST_DARK if alarm else (HudTheme.TEAL_DARK if pulsing else Color(0, 0, 0, 0))
-	dd.cut = HudTheme.RUST if alarm else (HudTheme.OCHRE if pulsing else Color(0, 0, 0, 0))
-	dd.cut_size = 48.0
+	if not dd_chip.is_empty():
+		(dd_chip["label"] as Label).add_theme_color_override("font_color", HudTheme.BONE if alarm else HudTheme.BONE_DIM)
+		var dd: HudKit.Plate = dd_chip["plate"]
+		dd.fill = HudTheme.RUST_DARK if alarm else (HudTheme.TEAL_DARK if pulsing else Color(0, 0, 0, 0))
+		dd.cut = HudTheme.RUST if alarm else (HudTheme.OCHRE if pulsing else Color(0, 0, 0, 0))
+		dd.cut_size = 48.0
 	_layout_header(tab_names)
 
 

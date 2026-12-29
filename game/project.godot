@@ -2,7 +2,7 @@
 config_version=5
 
 [application]
-config/name="AGORA Roguelike"
+config/name="Short the Sun"
 config/features=PackedStringArray("4.7")
 run/main_scene="res://scenes/title.tscn"
 run/max_fps=60

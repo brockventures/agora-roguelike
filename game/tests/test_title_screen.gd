@@ -47,8 +47,44 @@ func test_title_scene_has_four_buttons_in_order() -> String:
 	_cleanup(store)
 	if texts != want:
 		return "menu texts %s, want %s" % [str(texts), str(want)]
-	if want != ["Incorporate", "Reconvene the Board", "Corporate Governance", "Adjourn"]:
+	if want != ["New Run", "Continue", "Settings", "Quit"]:
 		return "EN menu copy changed: %s" % str(want)
+	return "ok"
+
+
+func test_title_rebrand_and_ligne_claire_buttons() -> String:
+	var store := _store()
+	var t := _title(store, [])
+	var btn: Button = t.menu_buttons[0]
+	var normal := btn.get_theme_stylebox("normal") as StyleBoxFlat
+	var focus := btn.get_theme_stylebox("focus") as StyleBoxFlat
+	var focus_font: Color = btn.get_theme_color("font_focus_color")
+	var word_text: String = ""
+	for c in t._page.get_children():
+		if c is VBoxContainer:
+			var first := c.get_child(0)
+			if first is Label:
+				word_text = (first as Label).text
+	_release(t)
+	_cleanup(store)
+	if word_text != "SHORT THE SUN":
+		return "title wordmark is '%s', want 'SHORT THE SUN'" % word_text
+	if normal == null or focus == null:
+		return "menu button missing normal/focus StyleBoxFlat"
+	if normal.border_width_left != HudTheme.OUTLINE_CONTROL or normal.corner_radius_top_left != HudTheme.RADIUS_FRAME:
+		return "normal stylebox does not match HudTheme border/radius"
+	if normal.shadow_offset != HudTheme.SHADOW_OFFSET or normal.border_color != HudTheme.INK:
+		return "normal stylebox does not match HudTheme shadow/border color"
+	if focus.bg_color != HudTheme.OCHRE or focus_font != HudTheme.INK:
+		return "focus stylebox/font must be OCHRE fill with INK text (got bg=%s font=%s)" % [focus.bg_color, focus_font]
+	var col_w: float = float(TitleScreen.VIEW_SIZE.x) * 0.44 - 80.0
+	for loc in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(loc)
+		var ww: float = HudTheme.role_font(HudTheme.ROLE_DISPLAY).get_string_size(Loc.t("TITLE_WORDMARK"), HORIZONTAL_ALIGNMENT_LEFT, -1, TitleScreen.WORDMARK_SIZE).x
+		if ww > col_w:
+			Loc.set_locale(Loc.LOCALE_EN)
+			return "%s wordmark width %.1f exceeds column %.1f" % [loc, ww, col_w]
+	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok"
 
 
