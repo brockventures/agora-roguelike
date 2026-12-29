@@ -1394,6 +1394,8 @@ func test_fleet_panel_fits_at_every_text_scale() -> String:
 			var rc: RunController = scene.controller
 			rc.attach_contracts()
 			rc.cr = 50000
+			rc.doomsday.principal_debt = 15000
+			rc.doomsday.accrued_burn = 450
 			rc.ships = []
 			for i in 3:
 				rc.ships.append({"id": "fit_%d" % i, "hull_value_cr": 0, "archetype": FleetView.ARCHETYPES[i % 5], "hull_pct": 88, "shield_pct": 40})
@@ -1458,7 +1460,9 @@ func test_main_panels_and_modals_fit_at_130_pseudo() -> String:
 		judged += 1
 		for f in row[5]:
 			bad.append(f)
-	# 2. FleetPanel on FLEET tab.
+	# 2. FleetPanel on FLEET tab (with live Credit Desk debt & headroom).
+	rc.doomsday.principal_debt = 15000
+	rc.doomsday.accrued_burn = 450
 	lp.set_tab(M0Loop.Tab.FLEET)
 	lp.upgrade_cursor = 2
 	scene._refresh_readouts()

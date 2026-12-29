@@ -504,7 +504,7 @@ func test_main_scene_audio_nodes_follow_the_drone() -> String:
 	if main.sfx_players.size() != main.SFX_POLYPHONY + main.PRIORITY_VOICES or main.drone_player == null:
 		main.free()
 		return "audio players not created"
-	if main.drone_player.stream == null or main.drone_player.volume_db != main.tactile_audio.current_drone_volume_db:
+	if main.drone_player.stream == null or not is_equal_approx(main.drone_player.volume_db, main._current_ambient_volume_db()):
 		main.free()
 		return "drone not primed from the NORMAL stage"
 	var vol0: float = main.drone_player.volume_db
@@ -632,4 +632,58 @@ func test_market_board_marks_selected_commodity_and_hints_right_stick() -> Strin
 		return "selected commodity not uniquely marked at its row: %s" % str(marked)
 	if not hint_ok:
 		return "right-stick commodity control missing from the hints"
+	return "ok"
+
+
+func test_credit_desk_borrow_and_service_debt_on_fleet_tab() -> String:
+	var ctx := _loop()
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	var heard: Array = []
+	hud.tactile_audio.sound_played.connect(func(id, _bus, _db, _pitch): heard.append(id))
+	# Credit desk direct actions stay inert outside Tab.FLEET.
+	if lp.dispatch_action(M0Loop.ACT_BORROW_CR) or lp.dispatch_action(M0Loop.ACT_SERVICE_DEBT):
+		return "credit desk actions must stay inert outside Tab.FLEET"
+	lp.set_tab(M0Loop.Tab.FLEET)
+	# Fresh run: 5000 CR cash, 0 debt -> LTV cap 10000, headroom 10000.
+	var st0: Dictionary = lp.credit_desk_state()
+	if not bool(st0["can_borrow"]) or bool(st0["can_service"]) or int(st0["headroom"]) != 10000:
+		return "initial credit desk state wrong: %s" % str(st0)
+	# Cannot pay when debt is 0.
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if lp.dispatch_action(M0Loop.ACT_SERVICE_DEBT) or lp.last_debt_reason != "NO_DEBT" or not heard.has(TactileAudio.NAV_BUMP):
+		return "service_debt with 0 debt should refuse with NO_DEBT and bump"
+	# Draw 5000 CR via ACT_BORROW_CR.
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if not lp.dispatch_action(M0Loop.ACT_BORROW_CR) or rc.cr != 10000 or rc.doomsday.principal_debt != 5000:
+		return "ACT_BORROW_CR failed: cr=%d debt=%d reason=%s" % [rc.cr, rc.doomsday.principal_debt, lp.last_debt_reason]
+	if not heard.has(TactileAudio.MARKET_BELL):
+		return "ACT_BORROW_CR did not ring market bell: %s" % str(heard)
+	# Draw another 5000 CR via ACT_CREDIT (G / R3) on Fleet tab -> reaches LTV cap 10000.
+	if not lp.dispatch_action(M0Loop.ACT_CREDIT) or rc.cr != 15000 or rc.doomsday.principal_debt != 10000:
+		return "ACT_CREDIT on Fleet tab failed: cr=%d debt=%d" % [rc.cr, rc.doomsday.principal_debt]
+	if lp.dispatch_action(M0Loop.ACT_BORROW_CR) or lp.last_debt_reason != "AT_LIMIT":
+		return "borrowing past LTV cap must refuse with AT_LIMIT, got %s" % lp.last_debt_reason
+	# Accrue some burn and interest, then pay down via ACT_SHARES (F / L3) on Fleet tab.
+	rc.doomsday.accrued_interest = 100
+	rc.doomsday.accrued_burn = 200
+	if not lp.dispatch_action(M0Loop.ACT_SHARES) or rc.cr != 10000:
+		return "ACT_SHARES (pay debt) on Fleet tab failed: cr=%d reason=%s" % [rc.cr, lp.last_debt_reason]
+	if rc.doomsday.accrued_interest != 0 or rc.doomsday.accrued_burn != 0 or rc.doomsday.principal_debt != 5300:
+		return "debt priority wrong after 5000 payment: int=%d burn=%d prin=%d" % [rc.doomsday.accrued_interest, rc.doomsday.accrued_burn, rc.doomsday.principal_debt]
+	# Overlay blocks credit desk actions.
+	lp.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	if lp.dispatch_action(M0Loop.ACT_BORROW_CR) or lp.dispatch_action(M0Loop.ACT_SERVICE_DEBT):
+		return "overlay must block credit desk actions"
+	lp.overlay_state = M0Loop.OVERLAY_NONE
+	# Transit blocks borrow and service.
+	rc.docked_at = ""
+	rc.transit = {"origin": "earth", "destination": "mars", "depart_tick": 0, "arrive_tick": 900, "rounds": 1, "toll": 0}
+	if lp.borrow_credit() or lp.last_debt_reason != "IN_TRANSIT":
+		return "in-transit borrow must refuse with IN_TRANSIT"
+	if lp.service_debt() or lp.last_debt_reason != "IN_TRANSIT":
+		return "in-transit service_debt must refuse with IN_TRANSIT"
 	return "ok"

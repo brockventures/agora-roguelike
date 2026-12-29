@@ -51,6 +51,16 @@ func build(parent: Control, kit: HudKit) -> Panel:
 			"cargo": kit.label(p, "FleetHold%d" % i, HudTheme.ROLE_READOUT, 15, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
 		})
 	nodes["hulls"] = hulls
+	nodes["cd_rule"] = kit.plate(p, Rect2(), HudTheme.INK)
+	nodes["cd_title"] = kit.label(p, "FleetCreditDesk", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	nodes["cd_status"] = kit.label(p, "FleetCreditStatus", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR)
+	var cd_borrow_bg: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+	var cd_service_bg: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+	nodes["cd_borrow_bg"] = cd_borrow_bg
+	nodes["cd_borrow_lbl"] = kit.label(p, "FleetCreditBorrow", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
+	nodes["cd_service_bg"] = cd_service_bg
+	nodes["cd_service_lbl"] = kit.label(p, "FleetCreditService", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
+	nodes["cd_hint"] = kit.label(p, "FleetCreditHint", HudTheme.ROLE_LABEL, 12, HudTheme.SLATE, HORIZONTAL_ALIGNMENT_RIGHT)
 	nodes["divider"] = kit.plate(p, Rect2(), HudTheme.INK)
 	nodes["divider2"] = kit.plate(p, Rect2(), HudTheme.INK)
 	nodes["d_name"] = kit.label(p, "FleetDetailName", HudTheme.ROLE_TITLE, 17, PAPER_TEXT_COLOR)
@@ -138,7 +148,8 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 		ctr_sig.append(["a", a.get("id", ""), a.get("qty_remaining", 0), a.get("commodity", ""), a.get("destination", ""), a.get("rounds_remaining", 0)])
 	for o in station_offers:
 		ctr_sig.append(["o", o.get("id", ""), o.get("qty", 0), o.get("commodity", ""), o.get("destination", ""), o.get("rounds_remaining", 0)])
-	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, Palette.current(), Loc.current(), _kit.text_scale]):
+	var cd: Dictionary = loop.credit_desk_state()
+	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, cd, Palette.current(), Loc.current(), _kit.text_scale]):
 		return
 
 	var p: Panel = panel
@@ -161,13 +172,15 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	var uw: float = x0 + w - ux0
 	var uy: float = _layout_drydock_and_contracts(rc, catalog, upg_cursor, active_ctrs, station_offers, ux0, top, uw, tight)
 
-	var bottom: float = maxf(maxf(ly, ry), uy) + (4.0 if tight else 6.0)
+	var bottom: float = maxf(maxf(ly, ry), uy) + (2.0 if tight else 3.0)
 	var dv: HudKit.Plate = nodes["divider"]
 	dv.position = Vector2(x0 + lw + FLEET_GAP * 0.5 - 1.0, top)
 	dv.size = Vector2(2.0, bottom - top)
 	var dv2: HudKit.Plate = nodes["divider2"]
 	dv2.position = Vector2(rx + rw + FLEET_GAP * 0.5 - 1.0, top)
 	dv2.size = Vector2(2.0, bottom - top)
+	# --- Full-width Credit Desk toolbar row (#252) ---
+	bottom = _layout_credit_desk(cd, p, x0, bottom, w, tight)
 	var fr: HudKit.Plate = nodes["foot_rule"]
 	fr.position = Vector2(HudLayout.BORDER, bottom)
 	fr.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
@@ -187,17 +200,17 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	var udesc_h: float = HudKit.wrapped_height(udesc, udesc.text, udesc_w) if udesc.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(udesc)
 	var ft_h: float = HudKit.wrapped_height(ft, ft.text, ft_w) if ft.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(ft)
 	var foot_h: float = maxf(ft_h, udesc_h)
-	var fy: float = bottom + (4.0 if tight else 8.0)
+	var fy: float = bottom + 2.0 + (2.0 if tight else 3.0)
 	udesc.visible = desc_text != ""
 	udesc.position = Vector2(x0, fy)
 	udesc.size = Vector2(udesc_w, foot_h)
 	ft.position = Vector2(x0 + w - ft_w, fy)
 	ft.size = Vector2(ft_w, foot_h)
-	p.size.y = fy + foot_h + (6.0 if tight else 10.0)
+	p.size.y = fy + foot_h + (4.0 if tight else 6.0)
 
 
 func _layout_header(rc: RunController, p: Panel, x0: float, w: float, tight: bool) -> float:
-	var y: float = HudLayout.BORDER + (5.0 if tight else 8.0)
+	var y: float = HudLayout.BORDER + (3.0 if tight else 5.0)
 	var eb: Label = nodes["eyebrow"]
 	var ti: Label = nodes["title"]
 	var nav: Label = nodes["nav"]
@@ -213,11 +226,11 @@ func _layout_header(rc: RunController, p: Panel, x0: float, w: float, tight: boo
 	nav.visible = rc.ships.size() > 1
 	nav.position = Vector2(x0 + w - 140.0, y + eh + th - HudKit.line_height(nav) - 2.0)
 	nav.size = Vector2(140.0, HudKit.line_height(nav))
-	y += eh + th + (3.0 if tight else 6.0)
+	y += eh + th + (2.0 if tight else 4.0)
 	var rule: HudKit.Plate = nodes["rule"]
 	rule.position = Vector2(HudLayout.BORDER, y)
 	rule.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
-	return y + 2.0 + (4.0 if tight else 8.0)
+	return y + 2.0 + (3.0 if tight else 5.0)
 
 
 func _layout_hull_list(rc: RunController, status: Dictionary, cursor: int, x0: float, top: float, lw: float, tight: bool) -> float:
@@ -253,8 +266,8 @@ func _layout_hull_list(rc: RunController, status: Dictionary, cursor: int, x0: f
 		_kit.set_tag(chip, FleetView.archetype_label(ship), tone[0], tone[1], maxf(84.0, lw - 28.0 - _kit.natural_width(nm, nm.text) - 6.0 - hold_w - 14.0))
 		_kit.fit_text(st, where, status_w)
 		var sth: float = HudKit.wrapped_height(st, st.text, status_w) if st.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(st)
-		var pad_v: float = 4.0 if tight else 5.0
-		var rh: float = HudKit.line_height(nm) + sth + (9.0 if tight else 14.0)
+		var pad_v: float = 3.0 if tight else 4.0
+		var rh: float = HudKit.line_height(nm) + sth + (6.0 if tight else 10.0)
 		st.add_theme_color_override("font_color", HudTheme.INK if sel else (HudTheme.TEAL_DARK if docked else HudTheme.OCHRE_DARK))
 		bg.position = Vector2(x0, ly)
 		bg.size = Vector2(lw, rh)
@@ -274,6 +287,106 @@ func _layout_hull_list(rc: RunController, status: Dictionary, cursor: int, x0: f
 		cg.size = Vector2(hold_w, HudKit.line_height(cg))
 		ly += rh + (2.0 if tight else 4.0)
 	return ly
+
+
+func _layout_credit_desk(cd: Dictionary, p: Panel, x0: float, top_y: float, w: float, tight: bool) -> float:
+	var rule: HudKit.Plate = nodes["cd_rule"]
+	rule.position = Vector2(HudLayout.BORDER, top_y)
+	rule.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
+	var y: float = top_y + 2.0 + (2.0 if tight else 3.0)
+
+	var title: Label = nodes["cd_title"]
+	var status: Label = nodes["cd_status"]
+	var b_lbl: Label = nodes["cd_borrow_lbl"]
+	var s_lbl: Label = nodes["cd_service_lbl"]
+	var b_bg: HudKit.Plate = nodes["cd_borrow_bg"]
+	var s_bg: HudKit.Plate = nodes["cd_service_bg"]
+	var hint: Label = nodes["cd_hint"]
+
+	var can_borrow: bool = bool(cd.get("can_borrow", false))
+	var can_service: bool = bool(cd.get("can_service", false))
+	var borrow_amt: int = int(cd.get("borrow_amount", 0)) if can_borrow else int(cd.get("borrow_step", M0Loop.DEBT_STEP_CR))
+	var service_amt: int = int(cd.get("service_amount", 0)) if can_service else int(cd.get("borrow_step", M0Loop.DEBT_STEP_CR))
+
+	var t_text: String = tr("FLEET_CREDIT_DESK")
+	var st_text: String = tr("FLEET_CREDIT_STATUS") % [Loc.group_digits(int(cd.get("total_debt", 0))), Loc.group_digits(int(cd.get("headroom", 0)))]
+	var b_text: String = tr("FLEET_BTN_BORROW") % Loc.group_digits(borrow_amt)
+	var s_text: String = tr("FLEET_BTN_SERVICE") % Loc.group_digits(service_amt)
+	var h_text: String = tr("FLEET_CREDIT_HINT")
+
+	var b_pad: float = 6.0 if tight else 10.0
+	var gap: float = 10.0 if tight else 12.0
+	var tw: float = _kit.natural_width(title, t_text) + 4.0
+	var sw: float = _kit.natural_width(status, st_text) + 6.0
+	var bw: float = _kit.natural_width(b_lbl, b_text) + 2.0 * b_pad + 4.0
+	var pay_w: float = _kit.natural_width(s_lbl, s_text) + 2.0 * b_pad + 4.0
+	var hw: float = _kit.natural_width(hint, h_text) + 6.0
+	var need_total: float = tw + sw + bw + pay_w + hw + 4.0 * gap
+	if need_total > w:
+		var scale: float = maxf(0.1, (w - 4.0 * gap) / maxf(1.0, tw + sw + bw + pay_w + hw))
+		tw *= scale
+		sw *= scale
+		bw *= scale
+		pay_w *= scale
+		hw = maxf(40.0, w - 4.0 * gap - tw - sw - bw - pay_w)
+
+	_kit.fit_text(title, t_text, tw)
+	_kit.fit_text(status, st_text, sw)
+	_kit.fit_text(b_lbl, b_text, maxf(24.0, bw - 2.0 * b_pad))
+	_kit.fit_text(s_lbl, s_text, maxf(24.0, pay_w - 2.0 * b_pad))
+	_kit.fit_text(hint, h_text, hw)
+
+	var lh: float = maxf(HudKit.line_height(title), maxf(HudKit.line_height(status), HudKit.line_height(hint)))
+	var blh: float = HudKit.line_height(b_lbl)
+	var slh: float = HudKit.line_height(s_lbl)
+	var bh: float = maxf(lh, maxf(blh, slh) + (2.0 if tight else 4.0))
+
+	var cx: float = x0
+	title.position = Vector2(cx, y + (bh - HudKit.line_height(title)) * 0.5)
+	title.size = Vector2(tw, HudKit.line_height(title))
+	cx += tw + gap
+
+	status.position = Vector2(cx, y + (bh - HudKit.line_height(status)) * 0.5)
+	status.size = Vector2(sw, HudKit.line_height(status))
+	cx += sw + gap
+
+	b_bg.position = Vector2(cx, y)
+	b_bg.size = Vector2(bw, bh)
+	b_bg.fill = HudTheme.OCHRE if can_borrow else HudTheme.PAPER_DEEP
+	b_bg.edge = HudTheme.INK
+	b_bg.border = 2.0 if can_borrow else 1.0
+	b_bg.queue_redraw()
+	b_lbl.add_theme_color_override("font_color", HudTheme.INK if can_borrow else HudTheme.SLATE)
+	b_lbl.position = Vector2(cx + b_pad, y + (bh - blh) * 0.5)
+	b_lbl.size = Vector2(maxf(24.0, bw - 2.0 * b_pad), blh)
+	cx += bw + gap
+
+	s_bg.position = Vector2(cx, y)
+	s_bg.size = Vector2(pay_w, bh)
+	s_bg.fill = HudTheme.TEAL_DARK if can_service else HudTheme.PAPER_DEEP
+	s_bg.edge = HudTheme.INK
+	s_bg.border = 2.0 if can_service else 1.0
+	s_bg.queue_redraw()
+	s_lbl.add_theme_color_override("font_color", HudTheme.BONE if can_service else HudTheme.SLATE)
+	s_lbl.position = Vector2(cx + b_pad, y + (bh - slh) * 0.5)
+	s_lbl.size = Vector2(maxf(24.0, pay_w - 2.0 * b_pad), slh)
+
+	var hint_x: float = x0 + w - hw
+	hint.position = Vector2(hint_x, y + (bh - HudKit.line_height(hint)) * 0.5)
+	hint.size = Vector2(hw, HudKit.line_height(hint))
+	return y + bh + (2.0 if tight else 3.0)
+
+
+func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
+	if panel == null or not panel.visible or loop == null or loop.tab != M0Loop.Tab.FLEET:
+		return false
+	var b_bg: HudKit.Plate = nodes.get("cd_borrow_bg") as HudKit.Plate
+	var s_bg: HudKit.Plate = nodes.get("cd_service_bg") as HudKit.Plate
+	if b_bg != null and Rect2(b_bg.position, b_bg.size).has_point(local_pos):
+		return loop.handle_action(M0Loop.ACT_BORROW_CR)
+	if s_bg != null and Rect2(s_bg.position, s_bg.size).has_point(local_pos):
+		return loop.handle_action(M0Loop.ACT_SERVICE_DEBT)
+	return false
 
 
 func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, manifest: Array, rx: float, top: float, rw: float, tight: bool) -> float:

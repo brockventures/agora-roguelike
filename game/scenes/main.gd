@@ -243,6 +243,9 @@ func handle_input(event: InputEvent) -> bool:
 	if resolution_modal != null and resolution_modal.visible and event is InputEventMouseButton and event.is_pressed():
 		if handle_resolution_mouse_event(event):
 			return true
+	if fleet_panel != null and fleet_panel.visible and event is InputEventMouseButton and event.is_pressed():
+		if handle_fleet_mouse_event(event):
+			return true
 	if _onb_hold != "":
 		_onb_update()  # a modal or Start since the last frame has already ended the hold
 		if _onb_hold != "" and event.is_action_pressed(M0Loop.ACT_SUBMIT) and not event.is_echo():
@@ -3402,6 +3405,18 @@ func _build_fleet() -> void:
 func _refresh_fleet() -> void:
 	fleet_view.refresh(controller, loop, settings.text_scale)
 	_park_below_map_status(fleet_panel)
+
+
+func handle_fleet_mouse_event(event: InputEvent) -> bool:
+	if fleet_panel == null or fleet_view == null or not fleet_panel.visible or not (event is InputEventMouseButton):
+		return false
+	var mb := event as InputEventMouseButton
+	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	var local_pos: Vector2 = mb.position - fleet_panel.position
+	if is_inside_tree():
+		local_pos = fleet_panel.get_global_transform_with_canvas().affine_inverse() * mb.position
+	return fleet_view.handle_mouse_event(local_pos, loop)
 
 
 # --- Modals: the title-band variant (Modal.dc.html variant A) ---

@@ -750,3 +750,17 @@ CONTRACT_MARS_LUNA_MACHINERY_NAME,Lunar Yard Heavy Freight
 CONTRACT_MARS_LUNA_MACHINERY_DESC,Oversized multi-bay machinery charter from Mars to Lunar shipyards.
 CONTRACT_CERES_LUNA_ORE_NAME,Orbital Smelter Convoy
 CONTRACT_CERES_LUNA_ORE_DESC,Oversized bulk ore convoy from Ceres to Lunar zero-g smelters.
+FLEET_CREDIT_DESK,CREDIT DESK
+FLEET_CREDIT_STATUS,DEBT %s · LINE %s
+FLEET_BTN_BORROW,BORROW +%s
+FLEET_BTN_SERVICE,PAY -%s
+FLEET_CREDIT_HINT,R3 OR G BORROW · L3 OR F PAY
+HL_BORROW_CR,CREDIT DRAWN: %s CR added to cash and principal debt.
+HL_DEBT_SERVICED,DEBT PAID: %s CR paid toward corporate debt.
+HL_CREDIT_DESK_REFUSED,Credit desk refused: %s
+FLEET_DEBT_IN_TRANSIT,not docked
+FLEET_DEBT_RUN_OVER,run unavailable
+FLEET_DEBT_AT_LIMIT,credit line maxed
+FLEET_DEBT_NO_DEBT,no debt owed
+FLEET_DEBT_NO_CR,not enough CR
+FLEET_DEBT_INVALID,amount must be positive

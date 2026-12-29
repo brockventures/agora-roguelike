@@ -299,3 +299,55 @@ func test_fleet_panel_shows_upgrade_desc_locked_prices_and_palette_bars() -> Str
 	Palette.set_current(Palette.DEFAULT)
 	scene.free()
 	return "ok" if err == "" else err
+
+
+func test_fleet_panel_credit_desk_renders_and_handles_clicks() -> String:
+	var scene := _scene(_fleet_of(3))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 10000
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.fleet_cursor = 1
+	lp.upgrade_cursor = 2
+	scene._refresh_readouts()
+	var t: Array = _texts(scene.fleet_panel)
+	for want in ["CREDIT DESK", "R3 OR G BORROW · L3 OR F PAY"]:
+		if not t.has(want):
+			scene.free()
+			return "missing '%s' in %s" % [want, str(t)]
+	var p_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	for key in ["cd_title", "cd_status", "cd_borrow_lbl", "cd_service_lbl", "cd_hint"]:
+		var l: Label = scene._fleet[key]
+		if not l.visible or not p_rect.encloses(Rect2(l.position, l.size)):
+			var err: String = "%s escapes FleetPanel %s: %s" % [l.name, str(p_rect), str(Rect2(l.position, l.size))]
+			scene.free()
+			return err
+	var bottom: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
+	if bottom > scene.ticker_panel.position.y:
+		var err: String = "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, scene.ticker_panel.position.y]
+		scene.free()
+		return err
+	# Click Borrow plate -> borrows 5,000 CR without disturbing hull/upgrade cursors.
+	var b_bg: HudKit.Plate = scene._fleet["cd_borrow_bg"]
+	var click_b := InputEventMouseButton.new()
+	click_b.button_index = MOUSE_BUTTON_LEFT
+	click_b.pressed = true
+	click_b.position = scene.fleet_panel.position + b_bg.position + b_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_b) or rc.cr != 15000 or rc.doomsday.principal_debt != 5000:
+		scene.free()
+		return "clicking borrow plate failed: cr=%d debt=%d" % [rc.cr, rc.doomsday.principal_debt]
+	if lp.fleet_cursor != 1 or lp.upgrade_cursor != 2:
+		scene.free()
+		return "credit desk click disturbed hull/upgrade cursors"
+	scene._refresh_readouts()
+	# Click Pay plate -> pays 5,000 CR back down to 0 debt.
+	var s_bg: HudKit.Plate = scene._fleet["cd_service_bg"]
+	var click_s := InputEventMouseButton.new()
+	click_s.button_index = MOUSE_BUTTON_LEFT
+	click_s.pressed = true
+	click_s.position = scene.fleet_panel.position + s_bg.position + s_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_s) or rc.cr != 10000 or rc.doomsday.principal_debt != 0:
+		scene.free()
+		return "clicking pay plate failed: cr=%d debt=%d" % [rc.cr, rc.doomsday.principal_debt]
+	scene.free()
+	return "ok"

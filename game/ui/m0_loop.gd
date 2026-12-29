@@ -63,6 +63,10 @@ const ACT_SOVEREIGN_BRIBE: String = "sovereign_bribe"
 const ACT_SOVEREIGN_DEBT_CHOKE: String = "sovereign_debt_choke"
 const ACT_SOVEREIGN_PRIVATIZE: String = "sovereign_privatize"
 const ACT_SOVEREIGN_DISMISS: String = "sovereign_dismiss"
+## Credit Desk actions on the Fleet tab (borrow CR / service doomsday debt).
+const ACT_BORROW_CR: String = "fleet_borrow_cr"
+const ACT_SERVICE_DEBT: String = "fleet_service_debt"
+const DEBT_STEP_CR: int = 5000
 
 ## A corporate policy pick has been granted (#160 section 9): the Policy Committee modal halts the
 ## clock until A adopts the policy under the cursor. There is no B: a pick cannot be declined.
@@ -112,6 +116,10 @@ const ALL_ACTIONS: Array[String] = [
 
 const SOVEREIGN_ACTIONS: Array[String] = [
 	ACT_SOVEREIGN_BRIBE, ACT_SOVEREIGN_DEBT_CHOKE, ACT_SOVEREIGN_PRIVATIZE, ACT_SOVEREIGN_DISMISS,
+]
+
+const CREDIT_DESK_ACTIONS: Array[String] = [
+	ACT_BORROW_CR, ACT_SERVICE_DEBT,
 ]
 
 ## Actions that stay live while a resolution overlay is up.
@@ -1176,6 +1184,137 @@ func move_fleet_cursor(delta: int) -> bool:
 ## Cursor over Upgrades.ids() on the Fleet tab's station drydock (#215). UI only: never saved.
 var upgrade_cursor: int = 0
 var last_upgrade_reason: String = ""
+## Why the last Credit Desk borrow/service action was refused ("" when it worked).
+var last_debt_reason: String = ""
+
+
+static func debt_reason_key(reason: String) -> String:
+	match reason:
+		"IN_TRANSIT":
+			return "FLEET_DEBT_IN_TRANSIT"
+		"RUN_OVER":
+			return "FLEET_DEBT_RUN_OVER"
+		"AT_LIMIT":
+			return "FLEET_DEBT_AT_LIMIT"
+		"NO_DEBT":
+			return "FLEET_DEBT_NO_DEBT"
+		"NO_CR":
+			return "FLEET_DEBT_NO_CR"
+		_:
+			return "FLEET_DEBT_INVALID"
+
+
+## Read-only Credit Desk state for the Fleet tab UI.
+func credit_desk_state() -> Dictionary:
+	if controller == null or controller.doomsday == null:
+		return {
+			"docked": false,
+			"total_debt": 0,
+			"principal_debt": 0,
+			"accrued_burn": 0,
+			"accrued_interest": 0,
+			"max_principal": 0,
+			"headroom": 0,
+			"borrow_step": DEBT_STEP_CR,
+			"borrow_amount": 0,
+			"service_amount": 0,
+			"can_borrow": false,
+			"can_service": false,
+		}
+	var dd: DoomsdayClock = controller.doomsday
+	var docked: bool = not controller.is_in_transit() and controller.docked_at != ""
+	var active_run: bool = not controller.is_run_over() and not controller.pending_bankruptcy
+	var total_debt: int = dd.get_total_debt()
+	var max_principal: int = maxi(5000, controller.net_worth() * 2)
+	var headroom: int = maxi(0, max_principal - dd.principal_debt)
+	var borrow_amt: int = mini(DEBT_STEP_CR, headroom) if (docked and active_run) else 0
+	var service_amt: int = mini(DEBT_STEP_CR, mini(maxi(0, controller.cr), total_debt)) if (docked and active_run) else 0
+	return {
+		"docked": docked,
+		"total_debt": total_debt,
+		"principal_debt": dd.principal_debt,
+		"accrued_burn": dd.accrued_burn,
+		"accrued_interest": dd.accrued_interest,
+		"max_principal": max_principal,
+		"headroom": headroom,
+		"borrow_step": DEBT_STEP_CR,
+		"borrow_amount": borrow_amt,
+		"service_amount": service_amt,
+		"can_borrow": borrow_amt > 0,
+		"can_service": service_amt > 0,
+	}
+
+
+## Draws liquid CR against the corporation's doomsday debt credit line while docked (#252).
+func borrow_credit(amount: int = DEBT_STEP_CR) -> bool:
+	if controller == null or controller.doomsday == null or controller.is_run_over() or controller.pending_bankruptcy:
+		last_debt_reason = "RUN_OVER"
+		_bump()
+		return false
+	if controller.is_in_transit() or controller.docked_at == "":
+		last_debt_reason = "IN_TRANSIT"
+		if hud != null:
+			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
+		_bump()
+		return false
+	if amount <= 0:
+		last_debt_reason = "INVALID_AMOUNT"
+		_bump()
+		return false
+	var added: int = controller.borrow_cr(amount)
+	if added <= 0:
+		last_debt_reason = "AT_LIMIT"
+		if hud != null:
+			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
+		_bump()
+		return false
+	last_debt_reason = ""
+	if hud != null:
+		hud.post_headline_tr("HL_BORROW_CR", [Loc.group_digits(added)], "DEBT", "INFO")
+		if hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+	return true
+
+
+## Pays down corporate doomsday debt from liquid CR while docked (#252).
+func service_debt(amount: int = DEBT_STEP_CR) -> bool:
+	if controller == null or controller.doomsday == null or controller.is_run_over() or controller.pending_bankruptcy:
+		last_debt_reason = "RUN_OVER"
+		_bump()
+		return false
+	if controller.is_in_transit() or controller.docked_at == "":
+		last_debt_reason = "IN_TRANSIT"
+		if hud != null:
+			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
+		_bump()
+		return false
+	if amount <= 0:
+		last_debt_reason = "INVALID_AMOUNT"
+		_bump()
+		return false
+	if controller.doomsday.get_total_debt() <= 0:
+		last_debt_reason = "NO_DEBT"
+		if hud != null:
+			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
+		_bump()
+		return false
+	if controller.cr <= 0:
+		last_debt_reason = "NO_CR"
+		if hud != null:
+			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
+		_bump()
+		return false
+	var paid: int = controller.service_debt(amount)
+	if paid <= 0:
+		last_debt_reason = "NO_CR"
+		_bump()
+		return false
+	last_debt_reason = ""
+	if hud != null:
+		hud.post_headline_tr("HL_DEBT_SERVICED", [Loc.group_digits(paid)], "DEBT", "INFO")
+		if hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+	return true
 
 
 ## The drydock upgrade id selected on the Fleet tab, clamped into Upgrades.ids().
@@ -1271,7 +1410,7 @@ func handle_action(action: String) -> bool:
 
 ## Applies one m0_* action. Returns true when it did something.
 func dispatch_action(action: String) -> bool:
-	if hud == null or not (ALL_ACTIONS.has(action) or SOVEREIGN_ACTIONS.has(action)):
+	if hud == null or not (ALL_ACTIONS.has(action) or SOVEREIGN_ACTIONS.has(action) or CREDIT_DESK_ACTIONS.has(action)):
 		return false
 	if action == ACT_LOCALE:
 		Loc.cycle_locale()
@@ -1423,6 +1562,23 @@ func dispatch_action(action: String) -> bool:
 			_click()
 			action_handled.emit(action)
 		return moved_upg
+	if CREDIT_DESK_ACTIONS.has(action):
+		if tab != Tab.FLEET:
+			return false
+		var ok_cd: bool = borrow_credit() if action == ACT_BORROW_CR else service_debt()
+		if ok_cd:
+			action_handled.emit(action)
+		return ok_cd
+	if tab == Tab.FLEET and action == ACT_CREDIT:
+		var ok_borrow: bool = borrow_credit()
+		if ok_borrow:
+			action_handled.emit(action)
+		return ok_borrow
+	if tab == Tab.FLEET and action == ACT_SHARES:
+		var ok_pay: bool = service_debt()
+		if ok_pay:
+			action_handled.emit(action)
+		return ok_pay
 	if tab == Tab.FLEET and action == ACT_SUBMIT:
 		var bought: bool = buy_selected_upgrade()
 		if bought:
@@ -1727,6 +1883,7 @@ func start_next_run() -> RunController:
 	hud.gamepad_focus.last_rejection_payload = {}
 	last_depart_reason = ""
 	last_depart_check = {}
+	last_debt_reason = ""
 	total_fills = 0
 	bind_hud(hud)
 	dock_at(M0_STATION)

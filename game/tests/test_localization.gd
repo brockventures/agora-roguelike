@@ -418,3 +418,33 @@ func test_project_preserves_legacy_user_dir() -> String:
 	if dir_name != "AGORA Roguelike":
 		return "application/config/custom_user_dir_name must be 'AGORA Roguelike', got '%s'" % dir_name
 	return "ok"
+
+
+func test_credit_desk_copy_present() -> String:
+	var rows := csv_rows()
+	var want_exact: Dictionary = {
+		"FLEET_CREDIT_DESK": "CREDIT DESK",
+		"FLEET_CREDIT_STATUS": "DEBT %s · LINE %s",
+		"FLEET_BTN_BORROW": "BORROW +%s",
+		"FLEET_BTN_SERVICE": "PAY -%s",
+		"FLEET_CREDIT_HINT": "R3 OR G BORROW · L3 OR F PAY",
+		"HL_BORROW_CR": "CREDIT DRAWN: %s CR added to cash and principal debt.",
+		"HL_DEBT_SERVICED": "DEBT PAID: %s CR paid toward corporate debt.",
+		"HL_CREDIT_DESK_REFUSED": "Credit desk refused: %s",
+		"FLEET_DEBT_IN_TRANSIT": "not docked",
+		"FLEET_DEBT_RUN_OVER": "run unavailable",
+		"FLEET_DEBT_AT_LIMIT": "credit line maxed",
+		"FLEET_DEBT_NO_DEBT": "no debt owed",
+		"FLEET_DEBT_NO_CR": "not enough CR",
+		"FLEET_DEBT_INVALID": "amount must be positive",
+	}
+	Loc.set_locale(Loc.LOCALE_EN)
+	for k in want_exact:
+		var v: String = str(rows.get(k, ""))
+		if v != str(want_exact[k]):
+			return "%s mismatch: got '%s', want '%s'" % [k, v, str(want_exact[k])]
+		if v.contains("—") or v.contains("/"):
+			return "%s contains forbidden em dash or slash: '%s'" % [k, v]
+		if Loc.t(k) != v:
+			return "compiled translation for %s is '%s', expected '%s'" % [k, Loc.t(k), v]
+	return "ok"
