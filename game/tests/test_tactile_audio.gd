@@ -506,3 +506,67 @@ func test_phase_continuous_envelopes_zero_volume_guard_and_burst_stagger() -> St
 	if not audio.play_sfx(TactileAudio.KEY_CLICK_DOWN) or audio.last_stagger_msec != 0:
 		return "post-window sound should reset stagger_ms to 0, got %d" % audio.last_stagger_msec
 	return "ok"
+
+
+func test_missing_sfx_arms_and_fade_to_zero_envelopes() -> String:
+	var audio := TactileAudio.new()
+	var fallback_wav: AudioStreamWAV = audio.get_or_generate_waveform("__UNKNOWN_TEST_FALLBACK__")
+
+	# 1. KEY_CLICK_UP, ORDER_FILL, and ORDER_CANCEL must have dedicated non-fallback waveforms
+	var new_ids: Array[String] = [
+		TactileAudio.KEY_CLICK_UP,
+		TactileAudio.ORDER_FILL,
+		TactileAudio.ORDER_CANCEL,
+	]
+	var seen_data: Dictionary = {}
+	for sid in new_ids:
+		var wav: AudioStreamWAV = audio.get_or_generate_waveform(sid)
+		if wav == null or wav.data.is_empty():
+			return "%s waveform failed to generate" % sid
+		if wav.loop_mode != AudioStreamWAV.LOOP_DISABLED:
+			return "%s waveform must not loop" % sid
+		if wav.data == fallback_wav.data:
+			return "%s still uses fallback waveform" % sid
+		if _pcm_rms(wav.data) < 500.0:
+			return "%s RMS too low: %.1f" % [sid, _pcm_rms(wav.data)]
+		for prev_id in seen_data:
+			if wav.data == seen_data[prev_id]:
+				return "%s and %s waveforms are identical" % [sid, prev_id]
+		seen_data[sid] = wav.data
+
+	# 2. All newly armed and envelope-patched waveforms must start/end smoothly at zero
+	var envelope_ids: Array[String] = [
+		TactileAudio.KEY_CLICK_DOWN,
+		TactileAudio.KEY_CLICK_UP,
+		TactileAudio.ORDER_FILL,
+		TactileAudio.ORDER_CANCEL,
+		TactileAudio.MARKET_BELL,
+		TactileAudio.BARON_TAKEOVER,
+		TactileAudio.ALARM_WARNING,
+		"__UNKNOWN_TEST_FALLBACK__",
+	]
+	for sid in envelope_ids:
+		var wav: AudioStreamWAV = audio.get_or_generate_waveform(sid)
+		var count: int = wav.data.size() / 2
+		if count < 50:
+			return "%s waveform too short: %d" % [sid, count]
+		var first_abs: int = absi(_sample_at(wav.data, 0))
+		var last_abs: int = absi(_sample_at(wav.data, count - 1))
+		if first_abs > 100 or last_abs > 100:
+			return "%s missing attack/tail fade-to-zero envelope (first=%d last=%d)" % [sid, first_abs, last_abs]
+
+	# 3. ALARM_WARNING must be phase-continuous across the 0.13s step
+	var warn_wav: AudioStreamWAV = audio.get_or_generate_waveform(TactileAudio.ALARM_WARNING)
+	var warn_count: int = warn_wav.data.size() / 2
+	var max_warn_delta: int = 0
+	var prev_w: int = _sample_at(warn_wav.data, 0)
+	for i in range(1, warn_count):
+		var cur_w: int = _sample_at(warn_wav.data, i)
+		max_warn_delta = maxi(max_warn_delta, absi(cur_w - prev_w))
+		prev_w = cur_w
+	if max_warn_delta > 4500:
+		return "ALARM_WARNING has phase/envelope step jump: max_delta=%d" % max_warn_delta
+	if _pcm_rms(warn_wav.data) < 1000.0:
+		return "ALARM_WARNING RMS too low: %.1f" % _pcm_rms(warn_wav.data)
+
+	return "ok"

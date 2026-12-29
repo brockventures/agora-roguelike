@@ -507,6 +507,43 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 				var val := clampi(int(wave * env * fade * 23500.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
+		ORDER_FILL:
+			# Crisp ascending trade-fill triad chime (160ms, C5 -> E5 -> G5), phase-continuous
+			sample_count = 3528
+			var phase: float = 0.0
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var seg: int = 0 if t < 0.05 else (1 if t < 0.10 else 2)
+				var seg_start: float = 0.0 if seg == 0 else (0.05 if seg == 1 else 0.10)
+				var tn := t - seg_start
+				var freq := 523.25 if seg == 0 else (659.25 if seg == 1 else 783.99)
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, tn * 500.0)
+				var seg_fade := minf(1.0, maxf(0.0, 0.05 - tn) * 400.0) if seg < 2 else 1.0
+				var fade := minf(1.0, float(sample_count - 1 - i) / 180.0)
+				var env := attack * seg_fade * exp(-tn * (22.0 if seg < 2 else 16.0)) * fade
+				var wave := 0.78 * sin(phase) + 0.22 * sin(phase * 2.0)
+				var val := clampi(int(wave * env * 24000.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		ORDER_CANCEL:
+			# Muted descending double-blip (120ms, G4 -> D4), phase-continuous
+			sample_count = 2646
+			var phase: float = 0.0
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var second: bool = t >= 0.06
+				var tn := t - (0.06 if second else 0.0)
+				var freq := 293.66 if second else 392.0
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, tn * 450.0)
+				var seg_fade := minf(1.0, maxf(0.0, 0.052 - tn) * 400.0) if not second else 1.0
+				var fade := minf(1.0, float(sample_count - 1 - i) / 160.0)
+				var env := attack * seg_fade * exp(-tn * 36.0) * fade
+				var wave := 0.9 * sin(phase) + 0.1 * sin(phase * 0.5)
+				var val := clampi(int(wave * env * 19500.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
 		TICKER_BLIP:
 			# Crisp short GalNet data blip (24ms, E6 1320Hz + 1980Hz shimmer)
 			sample_count = 529
@@ -573,9 +610,11 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 			sample_count = 7056
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
-				var env := exp(-t * 7.5)
+				var attack := minf(1.0, t * 400.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 240.0)
+				var env := attack * exp(-t * 7.5) * fade
 				var chord := (sin(t * TAU * 440.0) + sin(t * TAU * 554.37) + sin(t * TAU * 659.25)) / 3.0
-				var val := int(chord * env * 26000.0)
+				var val := clampi(int(chord * env * 26000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		KEY_CLICK_DOWN:
@@ -583,8 +622,25 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 			sample_count = 330
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
-				var env := exp(-t * 220.0)
-				var val := int(sin(t * TAU * 1800.0) * env * 24000.0)
+				var attack := minf(1.0, t * 1200.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 66.0)
+				var env := attack * exp(-t * 220.0) * fade
+				var val := clampi(int(sin(t * TAU * 1800.0) * env * 24000.0), -32767, 32767)
+				raw_bytes.append(val & 0xFF)
+				raw_bytes.append((val >> 8) & 0xFF)
+		KEY_CLICK_UP:
+			# Short soft mechanical key release click (12ms, 1250Hz -> 920Hz)
+			sample_count = 265
+			var phase: float = 0.0
+			for i in range(sample_count):
+				var t := float(i) / 22050.0
+				var p := clampf(t / 0.012, 0.0, 1.0)
+				var freq := lerpf(1250.0, 920.0, p)
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, t * 1200.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 64.0)
+				var env := attack * exp(-t * 240.0) * fade
+				var val := clampi(int(sin(phase) * env * 16500.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		MARKET_BELL:
@@ -592,8 +648,10 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 			sample_count = 6615
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
-				var env := exp(-t * 8.0)
-				var val := int((sin(t * TAU * 880.0) * 0.6 + sin(t * TAU * 1760.0) * 0.4) * env * 26000.0)
+				var attack := minf(1.0, t * 500.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 220.0)
+				var env := attack * exp(-t * 8.0) * fade
+				var val := clampi(int((sin(t * TAU * 880.0) * 0.6 + sin(t * TAU * 1760.0) * 0.4) * env * 26000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		ALARM_CRITICAL:
@@ -610,14 +668,20 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		ALARM_WARNING:
-			# One-shot soft two-note rising chime (260ms): lower and gentler than the critical pulse
+			# One-shot soft two-note rising chime (260ms): phase-continuous, gentler than critical pulse
 			sample_count = 5733
+			var phase: float = 0.0
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
 				var second: bool = t >= 0.13
 				var tn := t - (0.13 if second else 0.0)
 				var freq := 660.0 if second else 523.25
-				var val := int(sin(t * TAU * freq) * exp(-tn * 14.0) * minf(1.0, tn * 400.0) * 20000.0)
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, tn * 400.0)
+				var seg_fade := minf(1.0, maxf(0.0, 0.13 - tn) * 300.0) if not second else 1.0
+				var fade := minf(1.0, float(sample_count - 1 - i) / 220.0)
+				var env := attack * seg_fade * exp(-tn * 14.0) * fade
+				var val := clampi(int(sin(phase) * env * 20000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		DRONE_TENSION:
@@ -650,8 +714,10 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 			sample_count = 441
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
-				var env := exp(-t * 120.0)
-				var val := int(sin(t * TAU * 1000.0) * env * 20000.0)
+				var attack := minf(1.0, t * 1000.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 88.0)
+				var env := attack * exp(-t * 120.0) * fade
+				var val := clampi(int(sin(t * TAU * 1000.0) * env * 20000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 

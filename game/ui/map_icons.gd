@@ -91,7 +91,9 @@ static func vessel_texture(archetype: String) -> Texture2D:
 	var cache_key: String = "vessel:" + stem
 	if _cache.has(cache_key):
 		return _cache[cache_key]
-	var path: String = DIR + stem + "_256.png"
+	var path: String = DIR + stem + "_128.png"
+	if not ResourceLoader.exists(path):
+		path = DIR + stem + "_256.png"
 	if not ResourceLoader.exists(path):
 		path = DIR + stem + ".png"
 	var tex: Texture2D = null

@@ -69,3 +69,23 @@ func test_cache_and_clear_cache() -> String:
 	if tex3 == null:
 		return "MapIcons should reload cleanly after clear_cache"
 	return "ok"
+
+
+func test_vessel_textures_prefer_128px_assets() -> String:
+	MapIcons.clear_cache()
+	var archetypes: Array[String] = [
+		FleetView.HAULER,
+		FleetView.INTERCEPTOR,
+		FleetView.FREIGHTER,
+		FleetView.SCOUT,
+		FleetView.SCRAP_BARGE,
+	]
+	for a in archetypes:
+		var tex: Texture2D = MapIcons.vessel_texture(a)
+		if tex == null:
+			return "MapIcons.vessel_texture('%s') returned null" % a
+		if tex.get_width() != 128 or tex.get_height() != 128:
+			return "vessel texture for '%s' should load _128 asset (128x128), got %dx%d" % [a, tex.get_width(), tex.get_height()]
+		if not tex.resource_path.ends_with("_128.png"):
+			return "vessel texture for '%s' should reference _128.png, got '%s'" % [a, tex.resource_path]
+	return "ok"

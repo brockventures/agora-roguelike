@@ -56,13 +56,16 @@ static var _cache: Dictionary = {}
 
 
 static func _load_png(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var res := load(path) as Texture2D
+		if res != null:
+			return res
 	var abs_path: String = ProjectSettings.globalize_path(path)
 	if FileAccess.file_exists(abs_path):
 		var img := Image.load_from_file(abs_path)
 		if img != null and not img.is_empty():
+			img.generate_mipmaps()
 			return ImageTexture.create_from_image(img)
-	if ResourceLoader.exists(path):
-		return load(path) as Texture2D
 	return null
 
 
@@ -73,11 +76,16 @@ static func texture(card_id: String) -> Texture2D:
 	var norm_id: String = card_id.strip_edges()
 	if norm_id.is_empty():
 		return null
-	if _cache.has(norm_id):
-		return _cache[norm_id]
 	var lower_id: String = norm_id.to_lower().replace("-", "_")
 	var stem: String = str(CARDS.get(norm_id, CARDS.get(lower_id, norm_id)))
+	if _cache.has(stem):
+		return _cache[stem]
 	var path: String = "%s%s.png" % [DIR, stem]
 	var tex: Texture2D = _load_png(path)
-	_cache[norm_id] = tex
+	_cache[stem] = tex
 	return tex
+
+
+## Clears the texture cache (useful for tests or hot-reloading).
+static func clear_cache() -> void:
+	_cache.clear()

@@ -136,3 +136,25 @@ func test_salvage_and_hazard_encounter_aliases_load_4x3_art() -> String:
 	return "ok"
 
 
+func test_alias_stem_cache_identity_and_clear_cache() -> String:
+	CardArt.clear_cache()
+	if not CardArt._cache.is_empty():
+		return "CardArt.clear_cache() must empty _cache"
+	var tex_cme: Texture2D = CardArt.texture("cme_flare")
+	var tex_storm: Texture2D = CardArt.texture("solar_storm")
+	var tex_breach: Texture2D = CardArt.texture("hull_breach")
+	if tex_cme == null or tex_storm == null or tex_breach == null:
+		return "cme_flare aliases returned null"
+	if tex_cme != tex_storm or tex_cme != tex_breach:
+		return "aliases cme_flare, solar_storm, and hull_breach must share one cached Texture2D"
+	if CardArt._cache.size() != 1 or not CardArt._cache.has("cme_flare"):
+		return "CardArt._cache must be keyed by resolved stem 'cme_flare', got keys %s" % str(CardArt._cache.keys())
+	CardArt.clear_cache()
+	if not CardArt._cache.is_empty():
+		return "CardArt.clear_cache() must clear cached stems"
+	var tex_reloaded: Texture2D = CardArt.texture("cme_flare")
+	if tex_reloaded == null:
+		return "CardArt.texture('cme_flare') must reload cleanly after clear_cache()"
+	return "ok"
+
+
