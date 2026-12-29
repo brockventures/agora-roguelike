@@ -238,3 +238,76 @@ func test_round_calculation_and_pacing() -> String:
 		return "ticks_per_round not restored in from_dict"
 
 	return "ok"
+
+
+func test_hulls_catalog_profile_unlocks_and_modifiers() -> String:
+	RunController.reset_hulls_cache()
+	var data: Dictionary = RunController.load_hulls_data()
+	if int(data.get("version", 0)) != 1:
+		return "hulls.json version mismatch"
+	var ids: Array[String] = RunController.hull_ids()
+	for arch in FleetView.ARCHETYPES:
+		if not ids.has(arch):
+			return "hulls.json missing FleetView archetype %s" % arch
+		var spec: Dictionary = RunController.hull_entry(arch)
+		for k in ["hold", "transit_ticks_bps", "fuel_bps", "piracy_bps", "salvage_bps"]:
+			if not spec.has(k) or int(spec[k]) <= 0:
+				return "hull %s missing positive %s" % [arch, k]
+
+	# Default profile omits unlocked_hulls and selected_hull from to_dict().
+	var prof := MetaProfile.new()
+	if prof.to_dict().has("unlocked_hulls") or prof.to_dict().has("selected_hull"):
+		return "default MetaProfile must omit hull keys"
+	if not prof.has_hull("HAULER") or prof.has_hull("INTERCEPTOR"):
+		return "only HAULER should be unlocked by default"
+	if prof.select_hull("INTERCEPTOR"):
+		return "must not select locked hull"
+	if not prof.unlock_hull("INTERCEPTOR") or prof.unlock_hull("interceptor"):
+		return "unlock_hull should return true once, normalized"
+	if not prof.select_hull("INTERCEPTOR"):
+		return "selecting unlocked hull failed"
+	var prof_rt: MetaProfile = MetaProfile.from_dict(JSON.parse_string(JSON.stringify(prof.to_dict())))
+	if not prof_rt.has_hull("INTERCEPTOR") or prof_rt.selected_hull != "INTERCEPTOR":
+		return "MetaProfile hull roundtrip failed: %s" % str(prof_rt.to_dict())
+
+	# Default HAULER start_new_run matches baseline and omits hull_id in to_dict().
+	var base := RunController.start_new_run(MetaProfile.new(), 42)
+	if base.hull_id != "HAULER" or base.cargo_capacity != 100 or base.to_dict().has("hull_id"):
+		return "default HAULER run altered baseline state"
+	if base.hull_transit_ticks_bps() != 10000 or base.hull_fuel_bps() != 10000 or base.hull_piracy_bps() != 10000 or base.hull_salvage_bps() != 10000:
+		return "HAULER must have neutral 10000 bps modifiers"
+	# Locked hull arg is ignored on start_new_run.
+	var locked := RunController.start_new_run(MetaProfile.new(), 42, "FREIGHTER")
+	if locked.hull_id != "HAULER":
+		return "start_new_run must ignore locked hull"
+
+	# Unlocked INTERCEPTOR applies hold=70, ticks=7000 bps, fuel=12000 bps, piracy=7000 bps.
+	var mkt := StationMarket.new(["earth", "mars"])
+	var fast := RunController.start_new_run(prof_rt, 42, "", 60)
+	if fast.hull_id != "INTERCEPTOR" or fast.cargo_capacity != 70 or str(fast.ships[0].get("archetype", "")) != "INTERCEPTOR":
+		return "INTERCEPTOR hull not applied: id=%s cap=%d ships=%s" % [fast.hull_id, fast.cargo_capacity, str(fast.ships)]
+	var dep_base: Dictionary = base.can_depart("mars", mkt)
+	var dep_fast: Dictionary = fast.can_depart("mars", mkt)
+	if int(dep_fast["ticks"]) >= int(dep_base["ticks"]) or int(dep_fast["fuel_units"]) <= int(dep_base["fuel_units"]):
+		return "INTERCEPTOR must be faster and burn more fuel: fast=%s base=%s" % [str(dep_fast), str(dep_base)]
+	if fast.piracy_odds_bps() != 7000:
+		return "INTERCEPTOR piracy_odds_bps expected 7000, got %d" % fast.piracy_odds_bps()
+
+	# SCRAP_BARGE boosts salvage_bps (15000 = +50%).
+	var barge_prof := MetaProfile.new()
+	barge_prof.unlock_hull("SCRAP_BARGE")
+	var barge := RunController.start_new_run(barge_prof, 42, "SCRAP_BARGE")
+	if barge.hull_salvage_bps() != 15000 or barge.cargo_capacity != 130:
+		return "SCRAP_BARGE modifiers mismatch"
+	var barge_rt := RunController.from_dict(JSON.parse_string(JSON.stringify(barge.to_dict())))
+	if barge_rt.hull_id != "SCRAP_BARGE" or barge_rt.cargo_capacity != 130 or barge_rt.hull_salvage_bps() != 15000:
+		return "hull_id did not survive RunController roundtrip"
+
+	# Chapter 11 keeps chosen starting hull and resets cargo_capacity to hull hold.
+	barge.cargo_capacity = 180
+	barge.doomsday.add_principal(500000)
+	if barge.file_bankruptcy().is_empty():
+		return "expected ch11 filing to succeed"
+	if barge.hull_id != "SCRAP_BARGE" or barge.cargo_capacity != 130 or str(barge.ships[0].get("archetype", "")) != "SCRAP_BARGE":
+		return "Chapter 11 did not preserve starting hull chassis: id=%s cap=%d" % [barge.hull_id, barge.cargo_capacity]
+	return "ok"

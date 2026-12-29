@@ -375,12 +375,16 @@ func test_fleet_view_active_contracts_and_station_offers_board() -> String:
 	if bool(act[0].get("deliverable_now", true)):
 		return "contract must not report deliverable_now without required ORE in hold"
 
-	# Docked at earth (destination of ceres_earth_ore) with enough ORE -> deliverable_now becomes true.
+	# Docked at earth (destination of ceres_earth_ore) with enough ORE: requires visiting origin (ceres) first (#233/#259).
 	rc.docked_at = "earth"
 	rc.cargo["ORE"] = int(act[0]["qty_remaining"])
+	var act_unvisited: Array[Dictionary] = FleetView.active_contracts_of(rc)
+	if bool(act_unvisited[0].get("deliverable_now", true)):
+		return "contract must not report deliverable_now before visiting origin: %s" % str(act_unvisited[0])
+	rc.contracts.mark_origin_visited("ceres")
 	var act_ready: Array[Dictionary] = FleetView.active_contracts_of(rc)
 	if not bool(act_ready[0].get("deliverable_now", false)):
-		return "contract should report deliverable_now when docked at destination with cargo: %s" % str(act_ready[0])
+		return "contract should report deliverable_now when docked at destination with cargo after visiting origin: %s" % str(act_ready[0])
 	act_ready[0]["reward_cr"] = 0
 	if int(rc.contracts.active[0]["reward_cr"]) == 0:
 		return "active_contracts_of leaked mutable reference to Contracts.active"
@@ -612,4 +616,60 @@ func test_fulfill_at_station_charges_audit_fee_and_respects_audit_cap() -> Strin
 		return "expected 20 audit units traded and ORE erased: traded=%d cargo=%s" % [rc.audit_units_traded, str(rc.cargo)]
 	if fulfilled_events.size() != 2 or int(fulfilled_events[0]["pay"]) != 450 or int(fulfilled_events[1]["pay"]) != 450:
 		return "contract_fulfilled signals should emit net payouts (450 each): %s" % str(fulfilled_events)
+	return "ok"
+
+
+func test_synodic_flash_contracts_on_alignment_window_openings() -> String:
+	# Verify opening_alignment_windows matches Transit.ALIGNMENT_WINDOWS offsets exactly:
+	# earth_mars opens at r=4,12 (period 8, offset 4); mars_ceres at r=5 (period 10, offset 5); earth_ceres at r=6 (period 12, offset 6).
+	if not Contracts.opening_alignment_windows(0).is_empty() or not Contracts.opening_alignment_windows(3).is_empty():
+		return "no alignment windows should open at rounds 0 or 3"
+	var w4: Array[Dictionary] = Contracts.opening_alignment_windows(4)
+	if w4.size() != 1 or str(w4[0]["corridor_id"]) != "earth_mars":
+		return "expected earth_mars opening at round 4, got %s" % str(w4)
+	if not Contracts.opening_alignment_windows(5).size() == 1 or str(Contracts.opening_alignment_windows(5)[0]["corridor_id"]) != "mars_ceres":
+		return "expected mars_ceres opening at round 5"
+	if not Contracts.opening_alignment_windows(6).size() == 1 or str(Contracts.opening_alignment_windows(6)[0]["corridor_id"]) != "earth_ceres":
+		return "expected earth_ceres opening at round 6"
+	if not Contracts.opening_alignment_windows(7).is_empty():
+		return "continuation round 7 must not re-open earth_ceres"
+
+	var a := Contracts.new()
+	var b := Contracts.new()
+	var f4a: Array[Dictionary] = a.post_flash_offers(4, 235)
+	var f4b: Array[Dictionary] = b.post_flash_offers(4, 235)
+	if f4a.size() != 1 or RunSave.canonical(f4a) != RunSave.canonical(f4b):
+		return "flash offer generation not deterministic at round 4: %s" % str(f4a)
+	var fl: Dictionary = f4a[0]
+	if str(fl.get("lot_type", "")) != Contracts.LOT_FLASH or not bool(fl.get("flash", false)):
+		return "flash offer missing LOT_FLASH / flash flag: %s" % str(fl)
+	if str(fl.get("corridor_id", "")) != "earth_mars":
+		return "flash offer corridor_id wrong: %s" % str(fl)
+	var base_px: float = float(Transit.BASE_PRICES[str(fl["destination"])][str(fl["commodity"])])
+	var expected_unit: int = maxi(1, Transit.py_round(base_px * float(Contracts.FLASH_PREMIUM_BPS) / float(Contracts.BPS)))
+	if int(fl["reward_cr"]) != int(fl["qty"]) * expected_unit:
+		return "flash offer premium reward mismatch: %s" % str(fl)
+
+	# JSON roundtrip preserves flash fields; standard contract omits them.
+	var std_c: Dictionary = Contracts.make_contract("ORE", 20, "ceres", "earth", 700, 175, 10, "std_1")
+	if std_c.has("flash") or std_c.has("corridor_id"):
+		return "standard contract must omit flash/corridor_id"
+	var rt: Contracts = Contracts.from_dict(_json(a.to_dict()))
+	if RunSave.canonical(rt.to_dict()) != RunSave.canonical(a.to_dict()):
+		return "flash offer did not survive JSON roundtrip: %s" % str(rt.to_dict())
+
+	# RunController auto-posts Synodic Flash-Contract when round 4 opens earth_mars corridor.
+	var rc := RunController.new(null, 235, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.attach_contracts(true)
+	var guard: int = 0
+	while rc.get_current_round() < 4 and guard < 100:
+		rc.sim_clock.paused = false
+		rc.advance(rc.sim_clock.tick_delta + 0.0001)
+		guard += 1
+	var found_flash: bool = false
+	for o in rc.contracts.available:
+		if str(o.get("lot_type", "")) == Contracts.LOT_FLASH and str(o.get("corridor_id", "")) == "earth_mars":
+			found_flash = true
+	if not found_flash:
+		return "RunController did not auto-post earth_mars flash offer at round 4: %s" % str(rc.contracts.available)
 	return "ok"

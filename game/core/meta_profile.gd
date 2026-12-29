@@ -8,6 +8,8 @@ extends RefCounted
 ## profile (non-arrays become empty, non-strings dropped, duplicates removed,
 ## negative counts clamped to 0).
 
+const DEFAULT_HULL: String = "HAULER"
+
 var patents: Array[String] = []
 var unlocks: Array[String] = []
 var contracts: Array[String] = []
@@ -23,6 +25,10 @@ var rescues_completed: int = 0
 ## Both saved only when non-empty, like barons_broken, so old profiles hash as before.
 var skeletons: int = 0
 var consultants: Array[String] = []
+## Playable starting chassis unlocked across runs (#235). Saved only when non-empty / non-default
+## so existing profiles hash identically. DEFAULT_HULL ("HAULER") is always available.
+var unlocked_hulls: Array[String] = []
+var selected_hull: String = DEFAULT_HULL
 ## Runs (corps) finished under this profile, bumped when a corp ends.
 var runs_completed: int = 0
 
@@ -43,6 +49,23 @@ func add_contract(id: String) -> bool:
 
 func has_contract(id: String) -> bool:
 	return contracts.has(id)
+
+func has_hull(hull_id: String) -> bool:
+	var norm: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	return norm == DEFAULT_HULL or unlocked_hulls.has(norm)
+
+func unlock_hull(hull_id: String) -> bool:
+	var norm: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	if norm.is_empty() or norm == DEFAULT_HULL:
+		return false
+	return _add(unlocked_hulls, norm)
+
+func select_hull(hull_id: String) -> bool:
+	var norm: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	if not has_hull(norm):
+		return false
+	selected_hull = norm
+	return true
 
 ## Appends id unless empty or already present. Returns true if it was added.
 func _add(list: Array[String], id: String) -> bool:
@@ -68,6 +91,10 @@ func to_dict() -> Dictionary:
 		out["skeletons"] = skeletons
 	if not consultants.is_empty():
 		out["consultants"] = consultants.duplicate()
+	if not unlocked_hulls.is_empty():
+		out["unlocked_hulls"] = unlocked_hulls.duplicate()
+	if selected_hull != "" and selected_hull != DEFAULT_HULL:
+		out["selected_hull"] = selected_hull
 	return out
 
 static func from_dict(d: Dictionary) -> MetaProfile:
@@ -88,6 +115,13 @@ static func from_dict(d: Dictionary) -> MetaProfile:
 	var sk = d.get("skeletons", 0)
 	p.skeletons = maxi(0, int(sk)) if (sk is int or sk is float) else 0
 	p.consultants = _sanitise_ids(d.get("consultants", []))
+	var raw_hulls = _sanitise_ids(d.get("unlocked_hulls", []))
+	for h in raw_hulls:
+		var norm_h: String = h.strip_edges().to_upper().replace(" ", "_")
+		if norm_h != "" and norm_h != DEFAULT_HULL and not p.unlocked_hulls.has(norm_h):
+			p.unlocked_hulls.append(norm_h)
+	var sel_raw: String = str(d.get("selected_hull", DEFAULT_HULL)).strip_edges().to_upper().replace(" ", "_")
+	p.selected_hull = sel_raw if p.has_hull(sel_raw) else DEFAULT_HULL
 	return p
 
 static func _sanitise_ids(raw) -> Array[String]:

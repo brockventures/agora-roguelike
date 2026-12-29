@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "default_hull": "HAULER",
+  "hulls": [
+    {
+      "id": "HAULER",
+      "name": "Hauler",
+      "name_key": "FLEET_ARCH_HAULER",
+      "desc": "Balanced Sol freight chassis with no trade-off penalties.",
+      "hold": 100,
+      "transit_ticks_bps": 10000,
+      "fuel_bps": 10000,
+      "piracy_bps": 10000,
+      "salvage_bps": 10000,
+      "unlock_cost": 0,
+      "default_unlocked": true
+    },
+    {
+      "id": "INTERCEPTOR",
+      "name": "Interceptor",
+      "name_key": "FLEET_ARCH_INTERCEPTOR",
+      "desc": "High-speed runner with smaller hold, lower raid profile, and heavier fuel burn.",
+      "hold": 70,
+      "transit_ticks_bps": 7000,
+      "fuel_bps": 12000,
+      "piracy_bps": 7000,
+      "salvage_bps": 9000,
+      "unlock_cost": 40,
+      "default_unlocked": false
+    },
+    {
+      "id": "FREIGHTER",
+      "name": "Freighter",
+      "name_key": "FLEET_ARCH_FREIGHTER",
+      "desc": "Heavy bulk carrier with massive cargo bays, slow burns, and high piracy exposure.",
+      "hold": 160,
+      "transit_ticks_bps": 12500,
+      "fuel_bps": 12500,
+      "piracy_bps": 13000,
+      "salvage_bps": 10000,
+      "unlock_cost": 50,
+      "default_unlocked": false
+    },
+    {
+      "id": "SCOUT",
+      "name": "Scout",
+      "name_key": "FLEET_ARCH_SCOUT",
+      "desc": "Long-range pathfinder tuned for fuel economy, evasion, and derelict recovery.",
+      "hold": 80,
+      "transit_ticks_bps": 8500,
+      "fuel_bps": 6500,
+      "piracy_bps": 8000,
+      "salvage_bps": 12500,
+      "unlock_cost": 45,
+      "default_unlocked": false
+    },
+    {
+      "id": "SCRAP_BARGE",
+      "name": "Scrap Barge",
+      "name_key": "FLEET_ARCH_SCRAP_BARGE",
+      "desc": "Belt breaker hulk with extra bays, overlooked by raiders, built for salvage yields.",
+      "hold": 130,
+      "transit_ticks_bps": 12000,
+      "fuel_bps": 9500,
+      "piracy_bps": 7500,
+      "salvage_bps": 15000,
+      "unlock_cost": 60,
+      "default_unlocked": false
+    }
+  ]
+}

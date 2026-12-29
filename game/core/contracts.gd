@@ -28,6 +28,13 @@ const MAX_LOADED_CONTRACTS: int = 64
 
 const LOT_STANDARD: String = "standard"
 const LOT_OVERSIZED: String = "oversized"
+const LOT_FLASH: String = "flash"
+
+## Synodic Flash-Contract bonus parameters when Transit.ALIGNMENT_WINDOWS opens (#235).
+const FLASH_PREMIUM_BPS: int = 19500
+const FLASH_QTY_LO: int = 25
+const FLASH_QTY_HI: int = 50
+const FLASH_DEADLINE_BUFFER_ROUNDS: int = 1
 
 const STATUS_AVAILABLE: String = "available"
 const STATUS_ACTIVE: String = "active"
@@ -439,7 +446,12 @@ static func sanitize_contract(raw, prior_lapses: int = 0) -> Dictionary:
 
 	var posted: int = clampi(_int_or(d.get("posted_round", 0), 0), 0, deadline)
 	var accepted: int = clampi(_int_or(d.get("accepted_round", 0), 0), 0, MAX_LOADED_ROUND)
-	var lot: String = LOT_OVERSIZED if str(d.get("lot_type", "")).strip_edges().to_lower() == LOT_OVERSIZED else LOT_STANDARD
+	var lot_raw: String = str(d.get("lot_type", "")).strip_edges().to_lower()
+	var lot: String = LOT_STANDARD
+	if lot_raw == LOT_OVERSIZED:
+		lot = LOT_OVERSIZED
+	elif lot_raw == LOT_FLASH:
+		lot = LOT_FLASH
 	var cid: String = str(d.get("id", "")).strip_edges()
 	var st_raw: String = str(d.get("status", STATUS_AVAILABLE)).strip_edges().to_lower()
 	var status: String = st_raw if st_raw in [STATUS_AVAILABLE, STATUS_ACTIVE, STATUS_FULFILLED, STATUS_EXPIRED] else STATUS_AVAILABLE
@@ -462,6 +474,11 @@ static func sanitize_contract(raw, prior_lapses: int = 0) -> Dictionary:
 	}
 	if d.has("origin_visited") and d["origin_visited"] is bool and bool(d["origin_visited"]):
 		norm["origin_visited"] = true
+	if lot == LOT_FLASH:
+		norm["flash"] = true
+		var corr_id: String = str(d.get("corridor_id", "")).strip_edges().to_lower()
+		if corr_id != "":
+			norm["corridor_id"] = corr_id
 	var tmpl: String = canonical_id(str(d.get("template_id", "")))
 	if tmpl != "":
 		norm["template_id"] = tmpl
@@ -680,6 +697,74 @@ func post_round_offers(round_num: int, run_seed: int = 0) -> Array[Dictionary]:
 	var posted_list: Array[Dictionary] = []
 	if round_num > 0 and (round_num % post_every_rounds()) == 0:
 		var offer: Dictionary = generate_offer(run_seed, round_num)
+		if not offer.is_empty():
+			posted_list.append(offer)
+	return posted_list
+
+
+## Returns Transit.ALIGNMENT_WINDOWS entries whose synodic launch window opens exactly on `round_num`.
+static func opening_alignment_windows(round_num: int) -> Array[Dictionary]:
+	var opening: Array[Dictionary] = []
+	if round_num <= 0:
+		return opening
+	for w in Transit.ALIGNMENT_WINDOWS:
+		var period: int = int(w.get("period_rounds", 0))
+		var offsets = w.get("window_offsets", [])
+		if period <= 0 or not (offsets is Array) or (offsets as Array).is_empty():
+			continue
+		if (round_num % period) == int((offsets as Array)[0]):
+			opening.append(w)
+	return opening
+
+
+## Generates and posts one high-premium Synodic Flash-Contract along an opening alignment corridor (#235).
+func generate_flash_offer(corridor_window: Dictionary, run_seed: int, current_round: int) -> Dictionary:
+	var routes = corridor_window.get("routes", [])
+	if not (routes is Array) or (routes as Array).is_empty():
+		return {}
+	var corr_id: String = str(corridor_window.get("corridor_id", "corridor")).strip_edges().to_lower()
+	var rnd: int = clampi(current_round, 0, MAX_LOADED_ROUND)
+	var draw := NativeDrawSource.new(StableHash.hash32("flash-contract-%d-%d-%s" % [run_seed, rnd, corr_id]))
+	var pair = draw.choice(routes)
+	if not (pair is Array) or (pair as Array).size() < 2:
+		return {}
+	var orig: String = str(pair[0]).strip_edges().to_lower()
+	var dest: String = str(pair[1]).strip_edges().to_lower()
+	var comm: String = str(draw.choice(Transit.COMMODITIES))
+	var qty: int = draw.randint(FLASH_QTY_LO, FLASH_QTY_HI)
+	var offsets = corridor_window.get("window_offsets", [])
+	var win_len: int = (offsets as Array).size() if offsets is Array else 2
+	var lead_rounds: int = maxi(2, win_len + FLASH_DEADLINE_BUFFER_ROUNDS)
+	var base_px: float = float(Transit.BASE_PRICES.get(dest, {}).get(comm, 10.0))
+	var unit_px: int = maxi(1, Transit.py_round(base_px * float(FLASH_PREMIUM_BPS) / float(BPS)))
+	var reward: int = qty * unit_px
+	var pen: int = penalty_for_reward(reward, expired_count)
+	var cid: String = _alloc_id("kf_r%d_%s" % [rnd, corr_id])
+	var offer: Dictionary = sanitize_contract({
+		"id": cid,
+		"commodity": comm,
+		"qty": qty,
+		"origin": orig,
+		"destination": dest,
+		"reward_cr": reward,
+		"penalty_cr": pen,
+		"deadline_round": rnd + lead_rounds,
+		"posted_round": rnd,
+		"lot_type": LOT_FLASH,
+		"corridor_id": corr_id,
+		"status": STATUS_AVAILABLE,
+	}, expired_count)
+	if offer.is_empty():
+		return {}
+	_push_offer(offer)
+	return offer.duplicate(true)
+
+
+## Posts bonus Synodic Flash-Contract offers for any alignment windows opening on `round_num`.
+func post_flash_offers(round_num: int, run_seed: int = 0) -> Array[Dictionary]:
+	var posted_list: Array[Dictionary] = []
+	for w in opening_alignment_windows(round_num):
+		var offer: Dictionary = generate_flash_offer(w, run_seed, round_num)
 		if not offer.is_empty():
 			posted_list.append(offer)
 	return posted_list
@@ -939,6 +1024,11 @@ static func _serialize_entry(c: Dictionary, forced_status: String) -> Dictionary
 	}
 	if bool(c.get("origin_visited", false)):
 		entry_out["origin_visited"] = true
+	if str(c.get("lot_type", "")) == LOT_FLASH:
+		entry_out["flash"] = true
+		var corr_id: String = str(c.get("corridor_id", "")).strip_edges().to_lower()
+		if corr_id != "":
+			entry_out["corridor_id"] = corr_id
 	var tmpl: String = canonical_id(str(c.get("template_id", "")))
 	if tmpl != "":
 		entry_out["template_id"] = tmpl

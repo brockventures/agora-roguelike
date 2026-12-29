@@ -57,10 +57,16 @@ signal upgrade_purchased(id: String, tier: int, price: int)
 signal contract_accepted(contract: Dictionary)
 signal contract_fulfilled(contract: Dictionary, reward_cr: int)
 signal contract_expired(contract: Dictionary, penalty_cr: int)
+## Collateralized commodity short-selling desk ("Short the Sun", #235).
+signal short_opened(position: Dictionary)
+signal short_covered(position: Dictionary, pnl_cr: int)
+signal short_margin_call(amount_cr: int, liquidated: int)
 
 ## 15 seconds per round at 1x (60 ticks per second).
 const DEFAULT_TICKS_PER_ROUND: int = DoomsdayClock.TICKS_PER_ROUND
 const DEFAULT_CARGO_CAPACITY: int = 100
+const HULLS_DATA_PATH: String = "res://data/hulls.json"
+const DEFAULT_HULL_ID: String = "HAULER"
 ## Sanity ceilings applied to loaded saves (D12). Far above anything reachable
 ## in play; they exist so a tampered file cannot carry absurd values.
 const MAX_LOADED_CR: int = 1 << 40
@@ -114,6 +120,14 @@ var contracts: Contracts = null
 ## Persistent marble bags for corridor piracy/hazard anti-streak protection (#139, #228).
 ## Null until a live corridor roll occurs; omitted from to_dict() when null or empty.
 var corridor_bags: Bags = null
+## Collateralized commodity short-selling desk (#235). Null until attached or a short is
+## opened; omitted from to_dict() when null or empty so existing runs hash identically.
+var short_desk: ShortDesk = null
+## Active starting ship hull id (#235). Defaults to "HAULER" and omitted from to_dict()
+## when default so existing runs and golden hashes stay byte-identical.
+var hull_id: String = DEFAULT_HULL_ID
+var _hull_spec: Dictionary = {}
+static var _hulls_cache: Dictionary = {}
 
 # --- Travel (Epic 3 task 0, #111) ---
 
@@ -155,6 +169,9 @@ func can_depart(destination: String, mkt: StationMarket = null, lane: String = "
 		var rounds: int = Transit.calculate_trip_rounds(docked_at, dest, get_current_round(), eng_tier)
 		var raw_ticks: int = Transit.calculate_transit_ticks(rounds, ticks_per_round)
 		var eff_ticks: int = upgrades.apply_transit_ticks(raw_ticks) if (upgrades != null and upgrades.has_any()) else raw_ticks
+		var h_ticks_bps: int = hull_transit_ticks_bps()
+		if eff_ticks > 0 and h_ticks_bps != Parachutes.BPS:
+			eff_ticks = maxi(1, eff_ticks * h_ticks_bps / Parachutes.BPS)
 		out["ticks"] = eff_ticks
 		out["rounds"] = maxi(1, (eff_ticks + ticks_per_round - 1) / ticks_per_round) if (eff_ticks > 0 and ticks_per_round > 0) else rounds
 		out["toll"] = Transit.calculate_toll(docked_at, dest, 0.0, toll_discount_bps())
@@ -169,6 +186,9 @@ func can_depart(destination: String, mkt: StationMarket = null, lane: String = "
 			var short_of_fuel: bool = false
 			if mkt != null:
 				var units: int = Transit.calculate_fuel_burn(docked_at, dest, get_current_round(), eng_tier, false, 0.0, fuel_discount_bps())
+				var h_fuel_bps: int = hull_fuel_bps()
+				if units > 0 and h_fuel_bps != Parachutes.BPS:
+					units = maxi(1, units * h_fuel_bps / Parachutes.BPS)
 				var from_hold: int = mini(units, maxi(0, int(cargo.get("FUEL", 0))))
 				var to_buy: int = units - from_hold
 				var cost: int = 0
@@ -441,8 +461,102 @@ func _init(p_profile: MetaProfile = null, p_seed: int = 0, p_doomsday: DoomsdayC
 	if not mods.is_empty():
 		apply_modifiers(mods)
 		cr = Parachutes.apply_stat(modifiers, "starting_cr", Chapter11.FRESH_START_CR)
+	if profile.selected_hull != "" and profile.selected_hull != DEFAULT_HULL_ID and profile.has_hull(profile.selected_hull):
+		apply_hull(profile.selected_hull)
 	_apply_commission()  # no-op on the default path; apply_modifiers() covers the rest (#149)
 	_track_peak(assess())
+
+## Starts a new run from `p_profile`, applying `p_hull_id` (or `profile.selected_hull`,
+## defaulting to HAULER) when unlocked (#235).
+static func start_new_run(p_profile: MetaProfile = null, p_seed: int = 0, p_hull_id: String = "", p_ticks_per_round: int = DEFAULT_TICKS_PER_ROUND) -> RunController:
+	var rc := RunController.new(p_profile, p_seed, null, {}, p_ticks_per_round)
+	if p_hull_id != "":
+		var norm: String = p_hull_id.strip_edges().to_upper().replace(" ", "_")
+		if rc.profile.has_hull(norm):
+			rc.apply_hull(norm)
+	return rc
+
+# --- Playable Ship Hulls (#235) ---
+
+static func reset_hulls_cache() -> void:
+	_hulls_cache = {}
+
+static func load_hulls_data(path: String = HULLS_DATA_PATH) -> Dictionary:
+	if path == HULLS_DATA_PATH and not _hulls_cache.is_empty():
+		return _hulls_cache
+	var loaded: Dictionary = {}
+	if FileAccess.file_exists(path):
+		var raw: String = FileAccess.get_file_as_string(path)
+		var parsed = JSON.parse_string(raw)
+		if parsed is Dictionary and (parsed as Dictionary).get("hulls") is Array:
+			loaded = parsed
+	if loaded.is_empty():
+		loaded = {
+			"version": 1,
+			"default_hull": DEFAULT_HULL_ID,
+			"hulls": [
+				{"id": "HAULER", "name": "Hauler", "name_key": "FLEET_ARCH_HAULER", "hold": 100, "transit_ticks_bps": 10000, "fuel_bps": 10000, "piracy_bps": 10000, "salvage_bps": 10000, "unlock_cost": 0, "default_unlocked": true},
+				{"id": "INTERCEPTOR", "name": "Interceptor", "name_key": "FLEET_ARCH_INTERCEPTOR", "hold": 70, "transit_ticks_bps": 7000, "fuel_bps": 12000, "piracy_bps": 7000, "salvage_bps": 9000, "unlock_cost": 40, "default_unlocked": false},
+				{"id": "FREIGHTER", "name": "Freighter", "name_key": "FLEET_ARCH_FREIGHTER", "hold": 160, "transit_ticks_bps": 12500, "fuel_bps": 12500, "piracy_bps": 13000, "salvage_bps": 10000, "unlock_cost": 50, "default_unlocked": false},
+				{"id": "SCOUT", "name": "Scout", "name_key": "FLEET_ARCH_SCOUT", "hold": 80, "transit_ticks_bps": 8500, "fuel_bps": 6500, "piracy_bps": 8000, "salvage_bps": 12500, "unlock_cost": 45, "default_unlocked": false},
+				{"id": "SCRAP_BARGE", "name": "Scrap Barge", "name_key": "FLEET_ARCH_SCRAP_BARGE", "hold": 130, "transit_ticks_bps": 12000, "fuel_bps": 9500, "piracy_bps": 7500, "salvage_bps": 15000, "unlock_cost": 60, "default_unlocked": false},
+			],
+		}
+	if path == HULLS_DATA_PATH:
+		_hulls_cache = loaded
+	return loaded
+
+static func hull_ids() -> Array[String]:
+	var out: Array[String] = []
+	var rows = load_hulls_data().get("hulls", [])
+	if rows is Array:
+		for row in rows:
+			if row is Dictionary and str(row.get("id", "")) != "":
+				out.append(str(row["id"]).to_upper())
+	return out
+
+static func hull_entry(p_hull_id: String) -> Dictionary:
+	var norm: String = p_hull_id.strip_edges().to_upper().replace(" ", "_")
+	var rows = load_hulls_data().get("hulls", [])
+	if rows is Array:
+		for row in rows:
+			if row is Dictionary and str(row.get("id", "")).to_upper() == norm:
+				return (row as Dictionary).duplicate(true)
+	return {}
+
+func apply_hull(p_hull_id: String) -> bool:
+	var norm: String = p_hull_id.strip_edges().to_upper().replace(" ", "_")
+	var spec: Dictionary = RunController.hull_entry(norm)
+	if spec.is_empty():
+		return false
+	hull_id = str(spec["id"]).to_upper()
+	_hull_spec = spec
+	var upg_bonus: int = upgrades.cargo_bonus() if upgrades != null else 0
+	cargo_capacity = maxi(1, int(spec.get("hold", DEFAULT_CARGO_CAPACITY)) + upg_bonus)
+	if not ships.is_empty() and ships[0] is Dictionary:
+		if hull_id == DEFAULT_HULL_ID:
+			(ships[0] as Dictionary).erase("archetype")
+		else:
+			ships[0]["archetype"] = hull_id
+	return true
+
+func hull_spec() -> Dictionary:
+	if _hull_spec.is_empty():
+		var loaded: Dictionary = RunController.hull_entry(hull_id)
+		_hull_spec = loaded if not loaded.is_empty() else {"id": DEFAULT_HULL_ID, "hold": DEFAULT_CARGO_CAPACITY, "transit_ticks_bps": Parachutes.BPS, "fuel_bps": Parachutes.BPS, "piracy_bps": Parachutes.BPS, "salvage_bps": Parachutes.BPS}
+	return _hull_spec.duplicate(true)
+
+func hull_transit_ticks_bps() -> int:
+	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(1, int(hull_spec().get("transit_ticks_bps", Parachutes.BPS)))
+
+func hull_fuel_bps() -> int:
+	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(1, int(hull_spec().get("fuel_bps", Parachutes.BPS)))
+
+func hull_piracy_bps() -> int:
+	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(0, int(hull_spec().get("piracy_bps", Parachutes.BPS)))
+
+func hull_salvage_bps() -> int:
+	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(0, int(hull_spec().get("salvage_bps", Parachutes.BPS)))
 
 ## Set the active modifiers and apply the live doomsday knobs (interest_bps,
 ## burn_rate) from their pre-modifier base. Idempotent. Does not touch cr:
@@ -518,11 +632,18 @@ func piracy_odds_bps() -> int:
 	var base: int = maxi(0, Parachutes.apply_stat(modifiers, "piracy_odds_bps", Parachutes.BPS))
 	if upgrades != null and upgrades.has_any():
 		base = base * upgrades.piracy_odds_bps() / Parachutes.BPS
+	var h_pir_bps: int = hull_piracy_bps()
+	if h_pir_bps != Parachutes.BPS:
+		base = base * h_pir_bps / Parachutes.BPS
 	return base
 
-## Transit tick duration factor in bps (10000 = x1.0) from Thruster Overdrive.
+## Transit tick duration factor in bps (10000 = x1.0) from Thruster Overdrive and starting hull.
 func transit_ticks_bps() -> int:
-	return upgrades.transit_ticks_bps() if (upgrades != null and upgrades.has_any()) else Parachutes.BPS
+	var base: int = upgrades.transit_ticks_bps() if (upgrades != null and upgrades.has_any()) else Parachutes.BPS
+	var h_ticks_bps: int = hull_transit_ticks_bps()
+	if h_ticks_bps != Parachutes.BPS:
+		base = maxi(1, base * h_ticks_bps / Parachutes.BPS)
+	return base
 
 ## Transit engine tier (0, 1, or 2) from Thruster Overdrive.
 func engine_upgrade_tier() -> int:
@@ -785,6 +906,10 @@ func resolve_salvage_encounter(choice: String, station: String = "earth") -> Dic
 		return res
 	var delta_cr: int = int(res.get("delta_cr", 0))
 	if delta_cr > 0:
+		var h_sal_bps: int = hull_salvage_bps()
+		if h_sal_bps != Parachutes.BPS:
+			delta_cr = maxi(0, delta_cr * h_sal_bps / Parachutes.BPS)
+			res["delta_cr"] = delta_cr
 		cr += delta_cr
 	elif delta_cr < 0:
 		var owed: int = -delta_cr
@@ -1101,6 +1226,101 @@ func attach_contracts(auto_post: bool = false) -> void:
 	if auto_post:
 		contracts.auto_post_offers = true
 
+# --- Short-Selling Desk ("Short the Sun", #235) ---
+
+## Attach a fresh ShortDesk (idempotent). Bare controllers and replay goldens leave it null.
+func attach_short_desk() -> void:
+	if short_desk == null:
+		short_desk = ShortDesk.new()
+
+func _short_price_for(commodity: String, side: String, explicit_price: int, mkt: StationMarket) -> int:
+	if explicit_price > 0:
+		return explicit_price
+	var comm: String = Transit.normalize_commodity(commodity)
+	if mkt != null and docked_at != "":
+		var lad: Dictionary = mkt.ladder(docked_at, comm, 1)
+		if not lad.is_empty():
+			var key: String = "best_bid" if side == "OPEN" else "best_ask"
+			var px: float = float(lad.get(key, 0.0))
+			if px <= 0.0:
+				px = float(lad.get("mid_price", 0.0))
+			if px > 0.0:
+				return maxi(1, Transit.py_round(px))
+	var base_map: Dictionary = Transit.BASE_PRICES.get(docked_at, {})
+	if base_map.has(comm):
+		return maxi(1, Transit.py_round(float(base_map[comm])))
+	return 0
+
+## Opens a collateralized short position while docked (30% initial margin, <= 50% hold cap).
+## Guards against self-insolvency via Chapter11.assess (WOULD_BANKRUPT).
+func open_short(commodity: String, qty: int, price: int = -1, mkt: StationMarket = null) -> Dictionary:
+	var comm: String = Transit.normalize_commodity(commodity)
+	var docked: bool = not is_in_transit() and docked_at != ""
+	var over: bool = is_run_over() or pending_bankruptcy
+	var entry_px: int = _short_price_for(comm, "OPEN", price, mkt)
+	var desk_probe: ShortDesk = short_desk if short_desk != null else ShortDesk.new()
+	var check: Dictionary = desk_probe.can_open(comm, qty, entry_px, docked_at, cr, cargo_capacity, docked, over)
+	if not bool(check["ok"]):
+		return check
+	var margin: int = int(check["margin_cr"])
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - margin
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		check["ok"] = false
+		check["reason"] = "WOULD_BANKRUPT"
+		return check
+	if short_desk == null:
+		short_desk = desk_probe
+	var res: Dictionary = short_desk.open_position(comm, qty, entry_px, docked_at, get_current_round(), cr, cargo_capacity, docked, over)
+	if bool(res["ok"]):
+		cr -= int(res["margin_cr"])
+		short_opened.emit(res["position"])
+	return res
+
+## Covers an open short position at any docked station.
+func cover_short(position_id: String, price: int = -1, mkt: StationMarket = null) -> Dictionary:
+	var docked: bool = not is_in_transit() and docked_at != ""
+	var over: bool = is_run_over() or pending_bankruptcy
+	if short_desk == null:
+		return {"ok": false, "reason": "NOT_FOUND", "position": {}, "pnl_cr": 0, "settlement_cr": 0, "cr_delta": 0, "shortfall_cr": 0}
+	var existing: Dictionary = short_desk.get_position(position_id)
+	if existing.is_empty():
+		return {"ok": false, "reason": "NOT_FOUND", "position": {}, "pnl_cr": 0, "settlement_cr": 0, "cr_delta": 0, "shortfall_cr": 0}
+	var cover_px: int = _short_price_for(str(existing["commodity"]), "COVER", price, mkt)
+	var res: Dictionary = short_desk.cover_position(position_id, docked_at, cover_px, get_current_round(), cr, docked, over)
+	if bool(res["ok"]):
+		cr += int(res["cr_delta"])
+		var shortfall: int = int(res["shortfall_cr"])
+		if shortfall > 0 and doomsday != null:
+			doomsday.add_principal(shortfall)
+		_track_peak(assess())
+		reassess()
+		short_covered.emit(res["position"], int(res["pnl_cr"]))
+	return res
+
+## Advances open short positions by one round (borrow fee + mark-to-market margin call).
+func advance_short_desk(round_num: int = -1, mark_prices: Dictionary = {}) -> Dictionary:
+	if short_desk == null or not short_desk.has_open() or is_run_over():
+		return {"borrow_fee_cr": 0, "fees_paid_cr": 0, "margin_call_cr": 0, "shortfall_cr": 0, "cr_delta": 0, "net_pnl": 0, "liquidated": [], "margin_calls": [], "positions_open": 0}
+	var rnd: int = get_current_round() if round_num < 0 else round_num
+	var marks: Dictionary = mark_prices
+	if marks.is_empty():
+		marks = {}
+		var st: String = docked_at if docked_at != "" else "earth"
+		var base_map: Dictionary = Transit.BASE_PRICES.get(st, {})
+		for comm in base_map:
+			marks[str(comm)] = maxi(1, Transit.py_round(float(base_map[comm])))
+	var res: Dictionary = short_desk.advance_round(rnd, marks, cr)
+	cr = maxi(0, cr + int(res["cr_delta"]))
+	var shortfall: int = int(res["shortfall_cr"])
+	if shortfall > 0 and doomsday != null:
+		doomsday.add_principal(shortfall)
+	var liq_count: int = (res["liquidated"] as Array).size()
+	var call_amt: int = int(res["margin_call_cr"])
+	if call_amt > 0 or liq_count > 0:
+		short_margin_call.emit(call_amt, liq_count)
+	return res
+
 ## Accept a station-to-station delivery contract (offer ID or Dictionary) on this controller (#216).
 func accept_contract(contract_or_id) -> Dictionary:
 	var over: bool = is_run_over() or pending_bankruptcy
@@ -1314,12 +1534,18 @@ func file_bankruptcy() -> Dictionary:
 			_refresh_modifiers()
 	if contracts != null:
 		contracts.reset_for_new_corp()
+	if short_desk != null and short_desk.has_any():
+		if short_desk.has_open():
+			report["forfeited"]["shorts"] = short_desk.open_positions()
+		short_desk.reset_for_new_corp()
 	if upgrades != null:
 		var old_bonus: int = upgrades.cargo_bonus()
 		upgrades.reset_for_new_corp()
 		cargo_capacity = maxi(1, cargo_capacity - old_bonus)
 	cargo = (new_run["cargo"] as Dictionary).duplicate(true)
 	ships = (new_run["ships"] as Array).duplicate(true)
+	if hull_id != DEFAULT_HULL_ID:
+		apply_hull(hull_id)
 	pending_bankruptcy = false
 	_monopoly_signalled = false
 	sim_clock.accumulator = 0.0
@@ -1411,6 +1637,10 @@ func to_dict() -> Dictionary:
 		out["sovereign_severance_award"] = sovereign_severance_award
 	if corridor_bags != null and not corridor_bags._bags.is_empty():
 		out["corridor_bags"] = corridor_bags.to_dict()
+	if short_desk != null and short_desk.has_any():
+		out["short_desk"] = short_desk.to_dict()
+	if hull_id != "" and hull_id != DEFAULT_HULL_ID:
+		out["hull_id"] = hull_id
 	return out
 
 static func from_dict(d: Dictionary) -> RunController:
@@ -1454,6 +1684,15 @@ static func from_dict(d: Dictionary) -> RunController:
 	if d.has("corridor_bags") and d["corridor_bags"] is Dictionary:
 		rc.corridor_bags = Bags.new("corridors", null, rc.run_seed)
 		rc.corridor_bags.from_dict(d["corridor_bags"])
+	if d.has("short_desk") and d["short_desk"] is Dictionary:
+		rc.short_desk = ShortDesk.from_dict(d["short_desk"])
+	var h_raw: String = str(d.get("hull_id", DEFAULT_HULL_ID)).strip_edges().to_upper().replace(" ", "_")
+	if h_raw != "" and h_raw != DEFAULT_HULL_ID and not RunController.hull_entry(h_raw).is_empty():
+		rc.hull_id = h_raw
+		rc._hull_spec = RunController.hull_entry(h_raw)
+	else:
+		rc.hull_id = DEFAULT_HULL_ID
+		rc._hull_spec = {}
 	rc._corp_start_tick = maxi(0, int(d.get("corp_start_tick", 0)))
 	rc.end_reason = str(d.get("end_reason", ""))
 	var co = d.get("carry_over", {})
@@ -1548,6 +1787,9 @@ func _on_sub_ticked(total: int) -> void:
 				expire_overdue_contracts(round_num)
 			if contracts.auto_post_offers:
 				contracts.post_round_offers(round_num, run_seed)
+				contracts.post_flash_offers(round_num, run_seed)
+		if short_desk != null and short_desk.has_open():
+			advance_short_desk(round_num)
 		if crisis_deck != null:
 			_advance_crisis_deck(round_num)
 		round_advanced.emit(round_num)
