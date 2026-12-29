@@ -53,16 +53,42 @@ var ticket_panel: Panel = null
 var card_panel: Panel = null
 var ticker_panel: Panel = null
 
+## Extracted Part A view/driver controllers (#229, #261).
+var audio_driver: AudioDriver = AudioDriver.new()
+var onboarding_ctrl: OnboardingController = OnboardingController.new()
+var map_view: TacticalMapView = TacticalMapView.new()
+var chrome_view: HudChromeView = HudChromeView.new()
+
 ## The component kit; every HUD text node is a Label it made and registered, built in
 ## _build_readouts (a scene instantiated outside the tree, as the unit tests do, never
 ## creates them).
 var kit: HudKit = HudKit.new()
-var wordmark_label: Label = null
-var ticker_labels: Array[Label] = []
-var ticker_chips: Array = []
+var wordmark_label: Label:
+	get:
+		return chrome_view.wordmark_label
+	set(v):
+		chrome_view.wordmark_label = v
+var ticker_labels: Array[Label]:
+	get:
+		return chrome_view.ticker_labels
+	set(v):
+		chrome_view.ticker_labels = v
+var ticker_chips: Array:
+	get:
+		return chrome_view.ticker_chips
+	set(v):
+		chrome_view.ticker_chips = v
 ## Per row, the plate that hides the not-yet-wiped part of a fresh line.
-var ticker_wipes: Array = []
-var map_label: Label = null
+var ticker_wipes: Array:
+	get:
+		return chrome_view.ticker_wipes
+	set(v):
+		chrome_view.ticker_wipes = v
+var map_label: Label:
+	get:
+		return map_view.map_label
+	set(v):
+		map_view.map_label = v
 ## Shared readable palette: every HUD label and every opaque modal body uses these.
 const HUD_TEXT_COLOR := HudTheme.BONE
 const MODAL_BG_COLOR := Color(0.1725, 0.2078, 0.2314, 1.0)
@@ -80,24 +106,32 @@ const FOCUS_BAR_DARK_EDGE := HudTheme.OCHRE
 var sleep_modal: Panel = null
 var sleep_label: Label = null
 ## How many times audio has been re-armed after a wake (read by tests).
-var audio_rearm_count: int = 0
+var audio_rearm_count: int:
+	get:
+		return audio_driver.audio_rearm_count
+	set(v):
+		audio_driver.audio_rearm_count = v
 
 ## The Market tab's quote board (a paper panel over the map).
 var market_modal: Panel = null
 var resolution_modal: Panel = null
 ## Body text of the Chapter 11 / crisis / contract modals.
 var resolution_label: Label = null
-var sfx_players: Array[AudioStreamPlayer] = []
-var drone_player: AudioStreamPlayer = null
+var sfx_players: Array[AudioStreamPlayer]:
+	get:
+		return audio_driver.sfx_players
+	set(v):
+		audio_driver.sfx_players = v
+var drone_player: AudioStreamPlayer:
+	get:
+		return audio_driver.drone_player
+	set(v):
+		audio_driver.drone_player = v
 var market_highlight: ColorRect = null
 ## Focus bars (rows) and zone frames, built in _build_readouts.
 var sidebar_focus_bar: ColorRect = null
 var resolution_focus_bar: ColorRect = null
 var focus_frames: Dictionary = {}
-## Per-voice bookkeeping for stealing: play order and whether it carries a priority sound.
-var _voice_order: Array[int] = []
-var _voice_priority: Array[bool] = []
-var _voice_counter: int = 0
 
 ## Fixed seed for tests and replays: start_new_run() with no argument uses it, so
 ## headless callers stay deterministic. A real new game does NOT: _ready() asks
@@ -107,8 +141,8 @@ const DEFAULT_RUN_SEED: int = 84
 const RUN_SEED_ENV: String = "AGORA_RUN_SEED"
 ## Voices for routine UI feedback. PRIORITY_VOICES more are reserved for alarms and
 ## market bells, which may also steal the oldest routine voice if all are busy.
-const SFX_POLYPHONY: int = 4
-const PRIORITY_VOICES: int = 2
+const SFX_POLYPHONY: int = AudioDriver.SFX_POLYPHONY
+const PRIORITY_VOICES: int = AudioDriver.PRIORITY_VOICES
 
 var is_initialized: bool = false
 
@@ -128,7 +162,7 @@ const SIDEBAR_DWELL_TOP: float = 4.0
 const SIDEBAR_DWELL_BOTTOM: float = 2.5
 const SIDEBAR_SCROLL_SPEED: float = 36.0
 ## Font size of the tactical map's station names at 100% text scale.
-const MAP_FONT_SIZE: int = 14
+const MAP_FONT_SIZE: int = TacticalMapView.MAP_FONT_SIZE
 
 ## Persistence (#35). Null until enable_persistence(); headless runs (tests,
 ## smoke) never enable it, so they never touch the real user:// directory.
@@ -146,18 +180,37 @@ var _saved_profile_dict: Dictionary = {}
 ## freeze like the settings screen, so the SimClock is never written. `_onb_shown` holds the
 ## beats whose first show has happened (hold raised or deliberately skipped), runtime only.
 var onboarding: Onboarding = null
-var _onb_hold: String = ""
-var _onb_shown: Dictionary = {}
-const ROUND_PULSE_DURATION: float = 0.35
+var _onb_hold: String:
+	get:
+		return onboarding_ctrl.hold
+	set(v):
+		onboarding_ctrl.hold = v
+var _onb_shown: Dictionary:
+	get:
+		return onboarding_ctrl.shown
+	set(v):
+		onboarding_ctrl.shown = v
+const ROUND_PULSE_DURATION: float = OnboardingController.ROUND_PULSE_DURATION
 const CRT_FLICKER_UPDATE_INTERVAL: float = 1.0 / 30.0
-var round_pulse_timer: float = 0.0
-var round_pulse_count: int = 0
+var round_pulse_timer: float:
+	get:
+		return onboarding_ctrl.round_pulse_timer
+	set(v):
+		onboarding_ctrl.round_pulse_timer = v
+var round_pulse_count: int:
+	get:
+		return onboarding_ctrl.round_pulse_count
+	set(v):
+		onboarding_ctrl.round_pulse_count = v
 var _pulse_ctrl: RunController = null
-var _last_pulse_round: int = -1
+var _last_pulse_round: int:
+	get:
+		return onboarding_ctrl._last_pulse_round
+	set(v):
+		onboarding_ctrl._last_pulse_round = v
 var _onb_ctrl: RunController = null
 var _crt_flicker_time: float = 0.0
 var _crt_flicker_accum: float = 0.0
-var _last_ambient_dock: String = "__init__"
 
 ## Set by TitleScreen just before the scene change: "new" starts a fresh run even when a
 ## save exists, "continue" (or "") keeps the resume-if-possible start. Reset once Main has
@@ -208,8 +261,7 @@ func _process(delta: float) -> void:
 	# settings screen and the sim speed never move them.
 	advance_motion(delta)
 	_update_crt_flicker(delta)
-	if round_pulse_timer > 0.0 and not SimClock.is_wake_delta(delta):
-		round_pulse_timer = maxf(0.0, round_pulse_timer - maxf(0.0, delta))
+	onboarding_ctrl.advance_pulse(delta)
 	# Toasts age on UI time alone (a modal, the settings screen or a pause does not hold them).
 	# A toast waits (neither drawn nor aged) while a modal owns the screen, so it never
 	# covers the dialog and is still there when the dialog closes.
@@ -398,6 +450,9 @@ func _on_action_handled(_action: String) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		save_all()
+	elif what == NOTIFICATION_PREDELETE:
+		if audio_driver != null:
+			audio_driver.release_players()
 	# Secondary wake triggers (mobile/minimise, focus loss): same path as the delta spike.
 	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT \
 			or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
@@ -530,6 +585,13 @@ func _resolve_child_nodes() -> void:
 			card_panel = hud_container.get_node("CardPanel") as Panel
 		if ticker_panel == null and hud_container.has_node("TickerPanel"):
 			ticker_panel = hud_container.get_node("TickerPanel") as Panel
+	if chrome_view != null:
+		if header_panel != null:
+			chrome_view.header_panel = header_panel
+		if ticker_panel != null:
+			chrome_view.ticker_panel = ticker_panel
+	if map_view != null and tactical_map_panel != null:
+		map_view.map_panel = tactical_map_panel
 
 
 func get_viewport_container() -> SubViewportContainer:
@@ -655,23 +717,11 @@ func to_dict() -> Dictionary:
 	}
 
 
-# --- Audio (headless-safe: players are only driven while inside the tree) ---
+# --- Audio (delegated to AudioDriver; headless-safe) ---
 
 func _setup_audio() -> void:
-	if tactile_audio == null or not sfx_players.is_empty():
+	if not audio_driver.setup(self, tactile_audio):
 		return
-	for i in SFX_POLYPHONY + PRIORITY_VOICES:
-		var p := AudioStreamPlayer.new()
-		p.name = "Sfx%d" % i
-		add_child(p)
-		sfx_players.append(p)
-		_voice_order.append(0)
-		_voice_priority.append(false)
-	drone_player = AudioStreamPlayer.new()
-	drone_player.name = "Drone"
-	drone_player.stream = tactile_audio.get_or_generate_waveform(TactileAudio.DRONE_TENSION)
-	drone_player.bus = _bus_or_master(TactileAudio.BUS_AMBIENT)
-	add_child(drone_player)
 	tactile_audio.sound_played.connect(_on_sound_played)
 	tactile_audio.bus_volume_changed.connect(_on_bus_volume_changed)
 	tactile_audio.bus_mute_changed.connect(_on_bus_mute_changed)
@@ -679,7 +729,7 @@ func _setup_audio() -> void:
 	tactile_audio.tension_level_changed.connect(_on_tension_changed)
 	tactile_audio.station_ambient_changed.connect(_on_station_ambient_changed)
 	_sync_station_ambient(true)
-	if is_inside_tree() and not drone_player.playing:
+	if is_inside_tree() and drone_player != null and not drone_player.playing:
 		drone_player.play()
 
 
@@ -690,79 +740,35 @@ func _on_woke_from_sleep(_source: String) -> void:
 ## Wake recovery: stop every player (flushing stale buffers and any stuck tone) and
 ## restart the drone so the audio server gets fresh streams.
 func rearm_audio() -> void:
-	audio_rearm_count += 1
-	for p in sfx_players:
-		p.stop()
-	for i in _voice_order.size():
-		_voice_order[i] = 0
-		_voice_priority[i] = false
-	if drone_player != null:
-		drone_player.stop()
-		_apply_drone(_current_ambient_volume_db())
-		if is_inside_tree():
-			drone_player.play()
+	audio_driver.rearm_audio(tactile_audio, controller, is_inside_tree())
 
 
 func _bus_or_master(bus_name: String) -> String:
-	return bus_name if AudioServer.get_bus_index(bus_name) >= 0 else "Master"
+	return AudioDriver.bus_or_master(bus_name)
 
 
-## Pushes the model's volumes and mutes onto the AudioServer buses declared in
-## res://default_bus_layout.tres. Players then play at their dB offset only; the
-## bus carries the volume. Buses missing from the layout are skipped.
 func sync_audio_buses() -> void:
-	if tactile_audio == null:
-		return
-	for bus_name in TactileAudio.ALL_BUSES:
-		_on_bus_volume_changed(bus_name, tactile_audio.get_bus_volume(bus_name))
-		_on_bus_mute_changed(bus_name, tactile_audio.is_bus_muted(bus_name))
+	audio_driver.sync_audio_buses(tactile_audio)
 
 
 func _on_bus_volume_changed(bus_name: String, volume: float) -> void:
-	var idx: int = AudioServer.get_bus_index(bus_name)
-	if idx >= 0:
-		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.0001, volume)))
+	audio_driver.on_bus_volume_changed(bus_name, volume)
 
 
 func _on_bus_mute_changed(bus_name: String, muted: bool) -> void:
-	var idx: int = AudioServer.get_bus_index(bus_name)
-	if idx >= 0:
-		AudioServer.set_bus_mute(idx, muted)
+	audio_driver.on_bus_mute_changed(bus_name, muted)
 
 
-## Chooses the sfx voice for a sound, or -1 to drop it. Routine sounds use only the
-## first SFX_POLYPHONY voices and are dropped when those are busy. Priority sounds
-## (alarms, market bells) may use any free voice, else steal the oldest routine
-## voice, else the oldest voice of all.
 func pick_sfx_voice(priority: bool) -> int:
-	var busy: Array[bool] = []
-	for p in sfx_players:
-		busy.append(p.playing)
-	return choose_sfx_voice(priority, busy)
+	return audio_driver.pick_sfx_voice(priority)
 
 
-## Pure voice choice over a busy mask (index per voice); see pick_sfx_voice.
 func choose_sfx_voice(priority: bool, busy: Array[bool]) -> int:
-	var routine_count: int = mini(SFX_POLYPHONY, busy.size())
-	var limit: int = busy.size() if priority else routine_count
-	for i in limit:
-		if not busy[i]:
-			return i
-	if not priority:
-		return -1
-	var best: int = -1
-	for i in busy.size():
-		if not _voice_priority[i] and (best == -1 or _voice_order[i] < _voice_order[best]):
-			best = i
-	if best == -1:
-		for i in busy.size():
-			if best == -1 or _voice_order[i] < _voice_order[best]:
-				best = i
-	return best
+	return audio_driver.choose_sfx_voice(priority, busy)
 
 
 func should_route_to_sfx(sound_id: String) -> bool:
-	return sound_id != TactileAudio.DRONE_TENSION and not TactileAudio.STATION_AMBIENT_SOUNDS.has(sound_id)
+	return AudioDriver.should_route_to_sfx(sound_id)
 
 
 func _on_sound_played(sound_id: String, bus: String, volume_db: float, pitch: float) -> void:
@@ -778,7 +784,7 @@ func _on_sound_played(sound_id: String, bus: String, volume_db: float, pitch: fl
 	if stagger_ms > 0 and get_tree() != null:
 		var epoch: int = audio_rearm_count
 		get_tree().create_timer(float(stagger_ms) / 1000.0).timeout.connect(func() -> void:
-			if epoch != audio_rearm_count or not is_inside_tree():
+			if not is_instance_valid(self) or epoch != audio_rearm_count or not is_inside_tree():
 				return
 			_play_sfx_now(priority, stream, bus_target, play_db, pitch)
 		)
@@ -787,75 +793,27 @@ func _on_sound_played(sound_id: String, bus: String, volume_db: float, pitch: fl
 
 
 func _play_sfx_now(priority: bool, stream: AudioStreamWAV, bus_target: String, play_db: float, pitch: float) -> void:
-	var v: int = pick_sfx_voice(priority)
-	if v < 0:
-		return
-	var p: AudioStreamPlayer = sfx_players[v]
-	p.stream = stream
-	p.bus = bus_target
-	p.volume_db = play_db
-	p.pitch_scale = pitch
-	p.play()
-	_voice_counter += 1
-	_voice_order[v] = _voice_counter
-	_voice_priority[v] = priority
+	audio_driver.play_sfx_now(priority, stream, bus_target, play_db, pitch)
 
 
 func _on_tension_changed(_stage: int, _freq: float) -> void:
-	_apply_drone(_current_ambient_volume_db())
+	audio_driver.on_tension_changed(tactile_audio, controller)
 
 
 func _on_station_ambient_changed(_station_id: String, profile: Dictionary) -> void:
-	if drone_player == null or tactile_audio == null:
-		return
-	var sid: String = str(profile.get("sound_id", TactileAudio.DRONE_TENSION))
-	if not TactileAudio.STATION_AMBIENT_SOUNDS.has(sid) and sid != TactileAudio.DRONE_TENSION:
-		return
-	var next_stream: AudioStreamWAV = tactile_audio.get_or_generate_waveform(sid)
-	var stream_changed: bool = drone_player.stream != next_stream
-	drone_player.stream = next_stream
-	_apply_drone(tactile_audio.current_drone_volume_db + float(profile.get("volume_offset_db", 0.0)))
-	if is_inside_tree() and (stream_changed or not drone_player.playing):
-		drone_player.play()
+	audio_driver.on_station_ambient_changed(tactile_audio, profile, is_inside_tree())
 
 
 func _current_ambient_volume_db() -> float:
-	if tactile_audio == null:
-		return 0.0
-	var base_db: float = tactile_audio.current_drone_volume_db
-	if controller == null or controller.is_in_transit() or controller.docked_at == "":
-		return base_db
-	var prof: Dictionary = TactileAudio.STATION_AMBIENT_PROFILES.get(tactile_audio.current_station_ambient, {})
-	return base_db + float(prof.get("volume_offset_db", 0.0))
+	return audio_driver.current_ambient_volume_db(tactile_audio, controller)
 
 
 func _sync_station_ambient(force: bool = false) -> void:
-	if tactile_audio == null:
-		return
-	var dock: String = ""
-	if controller != null and not controller.is_in_transit():
-		dock = controller.docked_at.strip_edges().to_lower()
-	if not force and dock == _last_ambient_dock:
-		return
-	_last_ambient_dock = dock
-	if dock != "" and TactileAudio.STATION_AMBIENT_PROFILES.has(dock):
-		tactile_audio.set_station_ambient(dock)
-	elif drone_player != null:
-		# Undocked / in transit: clear station-specific pad back to the neutral tension drone.
-		var fallback: AudioStreamWAV = tactile_audio.get_or_generate_waveform(TactileAudio.DRONE_TENSION)
-		var stream_changed: bool = drone_player.stream != fallback
-		drone_player.stream = fallback
-		_apply_drone(tactile_audio.current_drone_volume_db)
-		if is_inside_tree() and (stream_changed or not drone_player.playing):
-			drone_player.play()
+	audio_driver.sync_station_ambient(tactile_audio, controller, is_inside_tree(), force)
 
 
-## Drone pitch follows the Doomsday stage frequency, volume its loudness curve.
 func _apply_drone(volume_db: float) -> void:
-	if drone_player == null:
-		return
-	drone_player.pitch_scale = tactile_audio.get_drone_pitch_scale()
-	drone_player.volume_db = volume_db
+	audio_driver.apply_drone(tactile_audio, volume_db)
 
 
 # --- UI motion (Epic 6 #124): the stepped ring march and the ticker wipe-in ---
@@ -874,10 +832,17 @@ var ui_time: float = 0.0
 var _motion_mode: int = -1
 ## UI time is held where set_ui_time() put it (a capture or a test of a chosen phase).
 var _motion_held: bool = false
-## Ticker row wipes: headline seq -> ui_time it first showed. A line seen on the very first
-## refresh counts as old; later ones wipe in.
-var _wipe_born: Dictionary = {}
-var _wipe_primed: bool = false
+## Ticker row wipes: delegated to HudChromeView.
+var _wipe_born: Dictionary:
+	get:
+		return chrome_view._wipe_born
+	set(v):
+		chrome_view._wipe_born = v
+var _wipe_primed: bool:
+	get:
+		return chrome_view._wipe_primed
+	set(v):
+		chrome_view._wipe_primed = v
 ## Single active focus bar receiving HudMotion.boil_offset() in live 12 fps mode.
 var _active_focus_bar: ColorRect = null
 ## Stepped modal drop tracking (ag-drop): ui_time when the modal opened (-1 when settled).
@@ -945,10 +910,7 @@ func ring_march_px() -> float:
 ## Share of a ticker line revealed, in whole thirds: 0 on the line's first drawing, 1
 ## once its three drawings have passed (always 1 when motion is off or the line is old).
 func wipe_fraction(seq: int) -> float:
-	if not motion_active() or not _wipe_born.has(seq):
-		return 1.0
-	var drawings: int = HudMotion.step_index(ui_time - float(_wipe_born[seq]), MOTION_FPS)
-	return clampf(float(drawings) / float(WIPE_DRAWINGS), 0.0, 1.0)
+	return chrome_view.wipe_fraction(seq, ui_time, motion_active())
 
 
 ## The single active focus bar eligible for 12 fps micro-boil (Motion.dc.html: one boiling
@@ -1058,18 +1020,14 @@ func map_beacon_radius(base_radius: float = SolTacticalMap.STATION_NODE_RADIUS_P
 	return base_radius + map_pulse_phase() * spread_px
 
 
-# --- First-hour tutorial wiring (#36, docs/design/onboarding.md sections 4, 5, 8) ---
+# --- First-hour tutorial wiring (delegated to OnboardingController; #36) ---
 
-## Builds the tutorial model and wires it to the signals that already fire. Called by
-## enable_persistence(), so only a real (persisting) game has one; a test builds it explicitly.
-## Everything here reads; nothing writes the sim, the clock, a draw stream or a save.
 func enable_onboarding(model: Onboarding = null) -> Onboarding:
 	if onboarding != null:
 		return onboarding
 	onboarding = model if model != null else Onboarding.new(settings)
 	settings_menu.onboarding = onboarding
-	_onb_hold = ""
-	_onb_shown.clear()
+	onboarding_ctrl.reset_for_enable()
 	if loop != null:
 		loop.tab_changed.connect(_onb_on_tab_changed)
 		loop.overlay_changed.connect(_onb_on_overlay_changed)
@@ -1086,19 +1044,10 @@ func enable_onboarding(model: Onboarding = null) -> Onboarding:
 	return onboarding
 
 
-## After a saved run is loaded: recompute the active beat from live state (the current tab,
-## fills, cargo, the route card). A load resumes mid-beat, and the beat that is active now
-## counts as already shown, so a load never raises a hold (design section 5).
 func _onb_resume() -> void:
-	if onboarding == null:
-		return
-	_onb_hold = ""
-	_onb_sync_context()
-	if onboarding.active_id() != "":
-		_onb_shown[onboarding.active_id()] = true
+	onboarding_ctrl.resume(onboarding, loop, controller, _route_card_active())
 
 
-## (Re)connects the RunController signals; the controller is replaced on a new run or a load.
 func _onb_bind_controller() -> void:
 	if onboarding == null:
 		return
@@ -1132,16 +1081,12 @@ func _onb_bind_controller() -> void:
 		_onb_ctrl.policy_adopted.connect(_onb_on_policy_adopted)
 
 
+func _route_card_active() -> bool:
+	return market_modal != null and not _route_card_plan().is_empty()
+
+
 func _onb_event(type: String, extra: Dictionary = {}) -> void:
-	if onboarding == null:
-		return
-	var e: Dictionary = extra.duplicate()
-	e["type"] = type
-	# Events are folded against the HUD as it is right now. The fill count is left to the model
-	# while it folds an order (it counts that fill itself), then resynced from the loop.
-	_onb_sync_context(type == "order_executed")
-	onboarding.handle(e)
-	_onb_sync_context()
+	onboarding_ctrl.handle_event(onboarding, loop, controller, _route_card_active(), type, extra)
 
 
 func _onb_on_tab_changed(tab_name: String) -> void:
@@ -1166,20 +1111,13 @@ func _bind_round_pulse_controller() -> void:
 	if _pulse_ctrl != null and _pulse_ctrl.round_advanced.is_connected(trigger_round_pulse):
 		_pulse_ctrl.round_advanced.disconnect(trigger_round_pulse)
 	_pulse_ctrl = controller
-	_last_pulse_round = -1
+	onboarding_ctrl.reset_pulse_round()
 	if _pulse_ctrl != null and not _pulse_ctrl.round_advanced.is_connected(trigger_round_pulse):
 		_pulse_ctrl.round_advanced.connect(trigger_round_pulse)
 
 
 func trigger_round_pulse(round_num: int = 0) -> void:
-	if round_num > 0 and round_num == _last_pulse_round:
-		return
-	if round_num > 0:
-		_last_pulse_round = round_num
-	round_pulse_count += 1
-	round_pulse_timer = 0.0 if settings.reduced_motion else ROUND_PULSE_DURATION
-	if tactile_audio != null:
-		tactile_audio.play_sfx(TactileAudio.ROUND_PULSE)
+	onboarding_ctrl.trigger_round_pulse(round_num, settings.reduced_motion, tactile_audio)
 
 
 func _onb_on_round_advanced(round_num: int) -> void:
@@ -1211,12 +1149,8 @@ func _onb_on_policy_adopted(_id: String) -> void:
 
 
 func _onb_on_run_ended() -> void:
-	if onboarding != null and controller != null and controller.profile != null:
-		_onb_sync_context()
-		var lifted: int = onboarding.apply_first_run_severance_lift(controller.profile, controller.severance_award)
-		if lifted > 0:
-			save_all()
-	_onb_event("run_ended")
+	if onboarding_ctrl.handle_run_ended(onboarding, loop, controller, _route_card_active()):
+		save_all()
 
 
 func _onb_on_corp_ended(summary: Dictionary) -> void:
@@ -1224,7 +1158,6 @@ func _onb_on_corp_ended(summary: Dictionary) -> void:
 		_onb_on_run_ended()
 
 
-## A corridor raid or hazard is the lane's own GalNet headline (GalnetFeed.post_corridor_headline).
 func _onb_on_headline(item: Dictionary) -> void:
 	var key: String = str(item.get("key", ""))
 	if ["HL_RAID_PAID", "HL_RAID_TAKEN", "HL_RAID_SPARED"].has(key):
@@ -1241,115 +1174,36 @@ func _onb_on_phase_changed(phase: String) -> void:
 	_onb_event("perk_screen_opened" if phase == M0Loop.PHASE_PERKS else "perk_screen_closed")
 
 
-## What the HUD can show right now, read from values it already computes.
 func _onb_sync_context(skip_fills: bool = false) -> void:
-	if onboarding == null or loop == null or controller == null:
-		return
-	var ctx: Dictionary = {
-		"tab": loop.tab_name(),
-		"hold_empty": controller.get_total_cargo() <= 0,
-		"route_card": market_modal != null and not _route_card_plan().is_empty(),
-		"in_transit": controller.is_in_transit(),
-	}
-	if not skip_fills:
-		ctx["fills"] = loop.total_fills
-	var run_num: int = controller.corp_number
-	if controller.profile != null:
-		run_num = maxi(run_num, controller.profile.runs_completed + 1)
-	onboarding.set_run_number(run_num)
-	onboarding.set_context(ctx)
+	onboarding_ctrl.sync_context(onboarding, loop, controller, _route_card_active(), skip_fills)
 
 
-## Once a frame (and on overlay changes): refresh the context, end a hold that no longer
-## applies, and raise the hold for a beat that is showing its row for the first time.
 func _onb_update() -> void:
-	if onboarding == null or loop == null or controller == null:
-		return
-	_onb_sync_context()
-	var active: String = onboarding.active_id()
-	var clock_paused: bool = controller.sim_clock.paused
-	if _onb_hold != "" and (active != _onb_hold or loop.overlay_state != M0Loop.OVERLAY_NONE or clock_paused):
-		_onb_hold = ""  # done by the player, a modal opened, or Start paused the clock
-	if active == "" or _onb_shown.has(active) or _modal_has_focus():
-		return  # a beat waits for the modal to close; it is not "shown" until then
-	_onb_shown[active] = true
-	if onboarding.holds_now() and not clock_paused:
-		_onb_hold = active
+	onboarding_ctrl.update(onboarding, loop, controller, _route_card_active(), _modal_has_focus())
 
 
-## True while a tutorial hold is freezing the sim.
 func is_onboarding_held() -> bool:
-	return _onb_hold != ""
+	return onboarding_ctrl.is_held()
 
 
-## The active beat as desk-notes entries: the chip, the A: CONTINUE line while held, the beat's
-## action headline, its detail lines and the permanent opt-out hint. Hidden while a modal owns
-## the screen, and after the tutorial has nothing to say. Stored as keys, rendered here, so a
-## language swap re-translates a live row.
 func _onb_notes() -> Array:
-	var out: Array = []
-	if onboarding == null or _modal_has_focus():
-		return out
-	var b: Dictionary = onboarding.active_beat()
-	if b.is_empty():
-		return out
-	var held: bool = _onb_hold != ""
-	var chip: String
-	if str(b["kind"]) == Onboarding.KIND_CORE:
-		chip = tr("ONB_CHIP_HELD" if held else "ONB_CHIP") % [int(b["index"]) + 1, _onb_core_count()]
-	else:
-		chip = tr("ONB_CHIP_NOTE_HELD" if held else "ONB_CHIP_NOTE")
-	out.append({"kind": "chip", "text": chip, "bg": HudTheme.TEAL_DARK, "fg": HudTheme.BONE})
-	if held:
-		out.append({"kind": "line", "text": tr("ONB_CONTINUE"), "color": HudTheme.INK})
-	out.append({"kind": "line", "text": _onb_text(str(b["title_key"])), "color": HudTheme.INK})
-	for k in b["line_keys"]:
-		out.append({"kind": "line", "text": _onb_text(str(k)), "color": HudTheme.INK})
-	out.append({"kind": "line", "text": tr("ONB_HINT"), "color": HudTheme.TEAL_DARK})
-	return out
+	return onboarding_ctrl.notes(onboarding, loop, controller, _modal_has_focus())
 
 
-## A beat string by key. The few that carry a number take it from values the HUD already shows.
 func _onb_text(key: String) -> String:
-	match key:
-		"ONB_CH11_2":
-			return tr(key) % (controller.profile.severance_points if controller != null else 0)
-		"ONB_PERKS_1":
-			return tr(key) % _onb_cheapest_perk()
-	return tr(key)
+	return onboarding_ctrl.beat_text(key, loop, controller)
 
 
-## The lowest price on the perk screen (the rows the modal already lists), 0 with none.
 func _onb_cheapest_perk() -> int:
-	var best: int = 0
-	if loop == null:
-		return best
-	for row in loop.perk_rows():
-		var cost: int = int((row as Dictionary)["cost"])
-		best = cost if best == 0 else mini(best, cost)
-	return best
+	return onboarding_ctrl.cheapest_perk(loop)
 
 
 func _onb_core_count() -> int:
-	var n: int = 0
-	for b in onboarding.beats:
-		if str((b as Dictionary)["kind"]) == Onboarding.KIND_CORE:
-			n += 1
-	return n
+	return onboarding_ctrl.core_count(onboarding)
 
 
-## Interactive 3-step first-run flight checklist rows (#194), empty once completed or on Run 2+.
 func get_flight_checklist_notes() -> Array:
-	var out: Array = []
-	if onboarding == null or _modal_has_focus() or not onboarding.is_checklist_active():
-		return out
-	var st: Dictionary = onboarding.checklist_state()
-	out.append({"kind": "chip", "text": tr("ONB_CHK_CHIP") % [int(st["completed_count"]), int(st["total_steps"])], "bg": HudTheme.TEAL_DARK, "fg": HudTheme.BONE})
-	for step in st["steps"]:
-		var sd: Dictionary = step as Dictionary
-		var tpl: String = tr("ONB_CHK_DONE" if bool(sd["done"]) else "ONB_CHK_TODO")
-		out.append({"kind": "line", "text": tpl % [int(sd["step"]), tr(str(sd["title_key"]))], "color": HudTheme.TEAL_DARK if bool(sd["done"]) else HudTheme.INK})
-	return out
+	return onboarding_ctrl.flight_checklist_notes(onboarding, _modal_has_focus())
 
 
 # --- Accessibility settings (#37) ---
@@ -1519,6 +1373,8 @@ func apply_text_scale() -> void:
 		return
 	kit.apply_scale(settings.text_scale)
 	_sig.clear()
+	chrome_view.clear_sig()
+	map_view.clear_sig()
 	_mark_ui_dirty()
 	for l in kit.labels:
 		if l.has_meta(SCROLLS_META):
@@ -1537,28 +1393,16 @@ func text_labels() -> Array[Label]:
 ## The text of the visible labels under `root`, one per line, in node order: what a
 ## player reads on that part of the screen.
 func panel_text(root: Node) -> String:
-	var out: PackedStringArray = []
-	_collect_text(root, out)
-	return "\n".join(out)
+	return HudChromeView.panel_text(root)
 
 
 func _collect_text(n: Node, out: PackedStringArray) -> void:
-	for c in n.get_children():
-		if c is CanvasItem and not (c as CanvasItem).visible:
-			continue
-		if c is Label and (c as Label).text != "":
-			out.append((c as Label).text)
-		_collect_text(c, out)
+	HudChromeView.collect_text(n, out)
 
 
 ## Whether a registry label is on screen: it and every ancestor up to the HUD container visible.
 func label_shown(l: Label) -> bool:
-	var n: Node = l
-	while n != null and n != hud_container:
-		if n is CanvasItem and not (n as CanvasItem).visible:
-			return false
-		n = n.get_parent()
-	return true
+	return HudChromeView.label_shown(l, hud_container)
 
 
 # --- Building the HUD ---
@@ -1590,762 +1434,112 @@ func _make_panel(name: String, rect: Rect2, variation: String) -> Panel:
 	return p
 
 
-# --- Header: wordmark, paper tabs, stacked stat chips ---
+# --- Header: wordmark, paper tabs, stacked stat chips (delegated to HudChromeView) ---
 
-var _hdr: Dictionary = {}
+var _hdr: Dictionary:
+	get:
+		return chrome_view.hdr
+	set(v):
+		chrome_view.hdr = v
 
 func _build_header() -> void:
-	var p: Panel = header_panel
-	wordmark_label = kit.label(p, "Wordmark", HudTheme.ROLE_TITLE, 22, HudTheme.OCHRE)
-	wordmark_label.text = tr("HUD_TITLE")
-	_hdr["rule"] = kit.plate(p, Rect2(0, 0, 3, 56), HudTheme.INK)
-	_hdr["lb"] = kit.label(p, "PadLB", HudTheme.ROLE_LABEL, 12, HudTheme.BONE_DIM, HORIZONTAL_ALIGNMENT_CENTER)
-	_hdr["rb"] = kit.label(p, "PadRB", HudTheme.ROLE_LABEL, 12, HudTheme.BONE_DIM, HORIZONTAL_ALIGNMENT_CENTER)
-	var tabs: Array = []
-	for i in M0Loop.TAB_NAMES.size():
-		var plate: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.PAPER, HudTheme.INK, 3.0)
-		var patch: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.PAPER)
-		var l: Label = kit.label(p, "Tab%d" % i, HudTheme.ROLE_LABEL, 14, HudTheme.BONE, HORIZONTAL_ALIGNMENT_CENTER)
-		tabs.append({"plate": plate, "patch": patch, "label": l})
-	_hdr["tabs"] = tabs
-	_hdr["view"] = kit.pad_glyph(p, "PadView", tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
-	var chips: Array = []
-	for key in ["CREDITS", "DEBT", "SPEED", "DOOMSDAY"]:
-		var plate: HudKit.Plate = kit.plate(p, Rect2(), Color(0, 0, 0, 0))
-		var edge: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.INK)
-		var cap: Label = kit.label(p, "Chip%sLabel" % key, HudTheme.ROLE_LABEL, 12, HudTheme.BONE_DIM)
-		var val: Label = kit.label(p, "Chip%sValue" % key, HudTheme.ROLE_READOUT, 20, HudTheme.BONE)
-		chips.append({"key": key, "plate": plate, "edge": edge, "label": cap, "value": val})
-	_hdr["chips"] = chips
+	chrome_view.build_header(header_panel, kit)
 
 
 func _refresh_header() -> void:
-	var h: Dictionary = hud.get_header_telemetry()
-	var secs: int = int(h["ticks_remaining"]) / DoomsdayClock.DEFAULT_TICKS_PER_SECOND
-	var stage: String = str(h["stage_name"])
-	var texts: Array = [
-		[tr("HUD_CHIP_CREDITS"), Loc.group_digits(int(h["cr"]))],
-		[tr("HUD_CHIP_DEBT"), Loc.group_digits(int(h["total_debt"]))],
-		[tr("HUD_CHIP_SPEED"), tr("ONB_HELD") if _onb_hold != "" else str(h["speed_label"])],
-		[tr("HUD_CHIP_DOOMSDAY") % Loc.stage(stage), "%d:%02d" % [secs / 60, secs % 60] + (" " + tr("HUD_CLOCK_SPEED") % loop.rescue_clock_pct() if loop.rescue_clock_pct() < 100 else "")],
-	]
-	var tab_names: Array = []
-	for i in M0Loop.TAB_NAMES.size():
-		tab_names.append(Loc.tab(i))
-	var pulsing: bool = round_pulse_timer > 0.0 and not settings.reduced_motion
-	if not _changed("header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current()]):
-		return
-	wordmark_label.text = tr("HUD_TITLE")
-	var chips: Array = _hdr["chips"]
-	var dd_chip: Dictionary = {}
-	for i in chips.size():
-		var c: Dictionary = chips[i]
-		(c["label"] as Label).text = texts[i][0]
-		(c["value"] as Label).text = texts[i][1]
-		if str(c["key"]) == "DOOMSDAY":
-			dd_chip = c
-	var alarm: bool = stage != "NORMAL"
-	if not dd_chip.is_empty():
-		(dd_chip["label"] as Label).add_theme_color_override("font_color", HudTheme.BONE if alarm else HudTheme.BONE_DIM)
-		var dd: HudKit.Plate = dd_chip["plate"]
-		dd.fill = HudTheme.RUST_DARK if alarm else (HudTheme.TEAL_DARK if pulsing else Color(0, 0, 0, 0))
-		dd.cut = HudTheme.RUST if alarm else (HudTheme.OCHRE if pulsing else Color(0, 0, 0, 0))
-		dd.cut_size = 48.0
-	_layout_header(tab_names)
+	chrome_view.refresh_header(hud, loop, _onb_hold != "", round_pulse_timer, settings.reduced_motion)
 
 
 func _layout_header(tab_names: Array) -> void:
-	# Natural chip widths first: when they cannot share the bar with the tabs, the lowest
-	# priority furniture goes (the menu prompt, then the wordmark) before any chip narrows.
-	var chips: Array = _hdr["chips"]
-	var nat: Array = []
-	var total: float = 0.0
-	for c in chips:
-		var cl: Label = c["label"]
-		var cv: Label = c["value"]
-		var w: float = maxf(kit.natural_width(cl, cl.text), kit.natural_width(cv, cv.text)) + 32.0
-		nat.append(w)
-		total += w
-	var wl: float = kit.text_width(wordmark_label, wordmark_label.text)
-	var lh: float = HudKit.line_height(wordmark_label)
-	var lb: Label = _hdr["lb"]
-	var rb: Label = _hdr["rb"]
-	lb.text = tr("HUD_PAD_LB")
-	rb.text = tr("HUD_PAD_RB")
-	var tab_h: float = 40.0
-	var padw: float = HudKit.text_width(lb, lb.text) + 12.0
-	var tabs_w: float = 2.0 * (padw + 2.0) + 14.0
-	for i in M0Loop.TAB_NAMES.size():
-		var tl: Label = (_hdr["tabs"] as Array)[i]["label"]
-		tabs_w += HudKit.text_width(tl, tab_names[i]) + 28.0 + 2.0
-	var view: Control = _hdr["view"]
-	kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
-	var show_mark: bool = true
-	var show_view: bool = true
-	var view_compact: bool = false
-	var start: float = 20.0 + wl + 20.0 + 3.0 + 12.0
-	var min_chips: float = 0.0
-	for k in chips.size():
-		var cl_m: Label = chips[k]["label"]
-		var cv_m: Label = chips[k]["value"]
-		min_chips += maxf(kit.narrowest_width(cl_m, cl_m.text), kit.narrowest_width(cv_m, cv_m.text)) + 16.0
-	# Preserve the functional (VIEW) Menu prompt ahead of the decorative wordmark.
-	if start + tabs_w + 16.0 + view.size.x + 16.0 + total > 1276.0:
-		show_mark = false
-		start = 20.0
-	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
-		view_compact = true
-		kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), "", HudTheme.BONE_DIM)
-	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
-		show_view = false
-	if not view_compact:
-		kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
-	wordmark_label.visible = show_mark
-	(_hdr["rule"] as CanvasItem).visible = show_mark
-	view.visible = show_view
-	wordmark_label.position = Vector2(20.0, 4.0 + (56.0 - lh) * 0.5)
-	wordmark_label.size = Vector2(wl + 2.0, lh)
-	var rule: HudKit.Plate = _hdr["rule"]
-	rule.position = Vector2(20.0 + wl + 20.0, 4.0)
-	var x: float = start
-	lb.position = Vector2(x, 64.0 - tab_h + 3.0)
-	lb.size = Vector2(padw, tab_h - 10.0)
-	x += padw + 2.0
-	var tabs: Array = _hdr["tabs"]
-	for i in tabs.size():
-		var t: Dictionary = tabs[i]
-		var l: Label = t["label"]
-		l.text = tab_names[i]
-		var w: float = HudKit.text_width(l, l.text) + 28.0
-		var selected: bool = i == int(loop.tab)
-		var plate: HudKit.Plate = t["plate"]
-		var patch: HudKit.Plate = t["patch"]
-		plate.visible = selected
-		patch.visible = selected
-		plate.position = Vector2(x, 64.0 - tab_h)
-		plate.size = Vector2(w, tab_h)
-		patch.position = Vector2(x + 3.0, 56.0)
-		patch.size = Vector2(w - 6.0, 8.0)
-		plate.queue_redraw()
-		patch.queue_redraw()
-		l.add_theme_color_override("font_color", HudTheme.INK if selected else HudTheme.BONE)
-		l.position = Vector2(x, 64.0 - tab_h + 3.0)
-		l.size = Vector2(w, tab_h - 10.0)
-		x += w + 2.0
-	rb.position = Vector2(x, 64.0 - tab_h + 3.0)
-	rb.size = Vector2(padw, tab_h - 10.0)
-	x += padw + 16.0
-	view.position = Vector2(x, 4.0 + (56.0 - view.size.y) * 0.5)
-	var free_from: float = x + (view.size.x if show_view else 0.0) + 16.0
-	# Chips fill from the right edge. When they would meet the tabs they give up padding first
-	# (16 px a side down to 8), then narrow on the width axis, each by its own slack: a cell never
-	# gets less than its text needs at the narrowest width axis, so no cell wraps or clips.
-	var budget: float = 1276.0 - free_from
-	var widths: Array = _header_chip_widths(chips, nat, total, budget)
-	var right: float = 1276.0
-	for k in range(chips.size() - 1, -1, -1):
-		var c: Dictionary = chips[k]
-		var cl: Label = c["label"]
-		var cv: Label = c["value"]
-		var w: float = float(widths[k][0])
-		var pad: float = float(widths[k][1])
-		kit.fit_text(cl, cl.text, w - 2.0 * pad)
-		kit.fit_text(cv, cv.text, w - 2.0 * pad)
-		var lh1: float = HudKit.line_height(cl)
-		var lh2: float = HudKit.line_height(cv)
-		var top: float = 4.0 + (56.0 - lh1 - lh2) * 0.5
-		var plate: HudKit.Plate = c["plate"]
-		plate.position = Vector2(right - w, 4.0)
-		plate.size = Vector2(w, 56.0)
-		plate.queue_redraw()
-		var edge: HudKit.Plate = c["edge"]
-		edge.position = Vector2(right - w, 4.0)
-		edge.size = Vector2(3.0 if k == chips.size() - 1 else 2.0, 56.0)
-		cl.position = Vector2(right - w + pad, top)
-		cl.size = Vector2(w - 2.0 * pad, lh1)
-		cv.position = Vector2(right - w + pad, top + lh1)
-		cv.size = Vector2(w - 2.0 * pad, lh2)
-		right -= w
+	chrome_view.layout_header(tab_names, int(loop.tab))
 
 
-## Header stat cells as [width, side padding] each, for `budget` px. `nat` holds each cell's
-## natural width with 32 px of padding; `total` is their sum.
 func _header_chip_widths(chips: Array, nat: Array, total: float, budget: float) -> Array:
-	var out: Array = []
-	if total <= budget:
-		for w in nat:
-			out.append([float(w), 16.0])
-		return out
-	var n: int = chips.size()
-	var pad: float = 8.0
-	var content: Array = []
-	var least: Array = []
-	var sum_c: float = 0.0
-	var sum_l: float = 0.0
-	for k in n:
-		var cl: Label = chips[k]["label"]
-		var cv: Label = chips[k]["value"]
-		var c: float = float(nat[k]) - 32.0
-		var l: float = maxf(kit.narrowest_width(cl, cl.text), kit.narrowest_width(cv, cv.text))
-		content.append(c)
-		least.append(minf(c, l))
-		sum_c += c
-		sum_l += minf(c, l)
-	# Padding comes off first; what remains is shared by each cell's slack above its least width.
-	var room: float = budget - 2.0 * pad * float(n)
-	var t: float = clampf((room - sum_l) / maxf(0.001, sum_c - sum_l), 0.0, 1.0)
-	if room >= sum_c:
-		# Only the padding had to give: keep as much of it as fits.
-		pad = clampf((budget - sum_c) / (2.0 * float(n)), 8.0, 16.0)
-	for k in n:
-		var cw: float = float(least[k]) + (float(content[k]) - float(least[k])) * t
-		out.append([cw + 2.0 * pad, pad])
-	return out
+	return chrome_view.header_chip_widths(chips, nat, total, budget)
 
 
+# --- Map: status text & route preview card (delegated to TacticalMapView) ---
 
-# --- Map: status text over the tactical map ---
+const ROUTE_CARD_MAX_W: float = TacticalMapView.ROUTE_CARD_MAX_W
+const ROUTE_CARD_PAD: float = TacticalMapView.ROUTE_CARD_PAD
+const ROUTE_CARD_GAP: float = TacticalMapView.ROUTE_CARD_GAP
+var _route_card: Dictionary:
+	get:
+		return map_view.route_card
+	set(v):
+		map_view.route_card = v
+
 
 func _build_map_overlay() -> void:
-	map_label = kit.label(tactical_map_panel, "MapStatus", HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR)
-	map_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	map_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# A paper halo keeps the text legible where an orbit ring passes behind it.
-	map_label.add_theme_constant_override("outline_size", 6)
-	map_label.add_theme_color_override("font_outline_color", HudTheme.PAPER)
-	tactical_map_panel.clip_contents = true
-	# Map icons are 256px art drawn at 40-68px; mipmaps keep the minified edges clean.
-	tactical_map_panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	map_view.build(tactical_map_panel, kit)
 	tactical_map_panel.draw.connect(_draw_map)
-	_build_route_card()
-
-
-# --- Route preview card (Epic 6 #124): where the LT/RT selection would take the ship ---
-
-const ROUTE_CARD_MAX_W: float = 340.0
-const ROUTE_CARD_PAD: float = 10.0
-const ROUTE_CARD_GAP: float = 8.0
-var _route_card: Dictionary = {}
 
 
 func _build_route_card() -> void:
-	var c: HudKit.Plate = kit.plate(tactical_map_panel, Rect2(), HudTheme.PAPER, HudTheme.INK, HudTheme.OUTLINE_CONTROL)
-	c.name = "RouteCard"
-	c.shadow = true
-	c.visible = false
-	_route_card["plate"] = c
-	_route_card["title"] = kit.label(c, "RouteCardTitle", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
-	for k in ["from", "to", "eta", "fuel"]:
-		_route_card[k + "_cap"] = kit.label(c, "RouteCard_%s_cap" % k, HudTheme.ROLE_LABEL, 12, HudTheme.SLATE)
-		_route_card[k + "_val"] = kit.label(c, "RouteCard_%s_val" % k, HudTheme.ROLE_TITLE, 16 if k == "fuel" else 18, PAPER_TEXT_COLOR)
-	_route_card["belt"] = kit.tag(c, "RouteCardBelt")
-	_route_card["hedge"] = kit.label(c, "RouteCardHedge", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
-	# #139: the lane's two risks as one line, then the black_market_corridors perk line and the open alignment window's hazard cut.
-	_route_card["risk"] = kit.label(c, "RouteCardRisk", HudTheme.ROLE_TITLE, 13, PAPER_TEXT_COLOR)
-	_route_card["edge"] = kit.label(c, "RouteCardEdge", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
-	_route_card["escort"] = kit.label(c, "RouteCardEscort", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
-	_route_card["insure"] = kit.label(c, "RouteCardInsure", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
-	_route_card["market"] = kit.label(c, "RouteCardMarket", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
-	_route_card["aligned"] = kit.label(c, "RouteCardAligned", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
+	map_view.build_route_card()
 
 
-## The route the selection would take, when the card is up: {} otherwise. The card is up
-## on the Map tab while docked with another station picked (LT/RT) and a lane to it.
 func _route_card_plan() -> Dictionary:
-	if controller == null or loop == null or hud == null or controller.is_in_transit() or controller.docked_at == "":
-		return {}
-	if loop.tab != M0Loop.Tab.MAP or loop.overlay_state != M0Loop.OVERLAY_NONE or market_modal.visible:
-		return {}
-	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
-	if int(plan["rounds"]) <= 0:
-		return {}
-	return plan
+	return map_view.route_card_plan(controller, loop, hud, market_modal)
 
 
 func _refresh_route_card() -> void:
-	var c: HudKit.Plate = _route_card["plate"]
-	var plan: Dictionary = _route_card_plan()
-	var next_vis: bool = not plan.is_empty()
-	if c.visible != next_vis:
-		c.visible = next_vis
-		_map_dirty = true
-	if plan.is_empty():
-		return
-	var origin: String = controller.docked_at
-	var dest: String = hud.active_station
-	var toll: int = int(plan["toll"])
-	var fuel_key: Array = [int(plan["fuel_units"]), int(plan["fuel_hold"]), int(plan["fuel_buy"]), int(plan["fuel_cr"]), int(plan["fuel_bps"]), str(plan["reason"])]
-	var escort_on: bool = loop != null and loop.escort_enabled
-	var eq: Dictionary = loop.escort_quote(dest) if loop != null else {}
-	var insure_on: bool = loop != null and loop.insurance_enabled
-	var iq: Dictionary = loop.cargo_insurance_quote(dest) if loop != null else {}
-	var edge: Dictionary = hud.best_route_edge(dest, str(plan.get("lane", "")))
-	var risk: Dictionary = Corridors.quote(controller, origin, dest, str(plan.get("lane", "")), escort_on)
-	if not _changed("route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, insure_on, iq, edge, Loc.current(), settings.text_scale]):
-		return
-	var pad: float = ROUTE_CARD_PAD
-	var inner_max: float = ROUTE_CARD_MAX_W - 2.0 * pad
-	var title: Label = _route_card["title"]
-	var title_w: float = kit.fit_text(title, tr("MAP_CARD_TITLE"), inner_max)
-	var caps: Dictionary = {"from": tr("MAP_CARD_FROM"), "to": tr("MAP_CARD_TO"), "eta": tr("MAP_CARD_ETA")}
-	var vals: Dictionary = {"from": Loc.station(origin).to_upper(), "to": Loc.station(dest).to_upper(), "eta": Loc.rounds_text(int(plan["rounds"]))}
-	var has_fuel: bool = int(plan["fuel_units"]) > 0
-	if has_fuel:
-		caps["fuel"] = tr("MAP_CARD_FUEL")
-		vals["fuel"] = tr("MAP_CARD_FUEL_BUY") % [int(plan["fuel_units"]), int(plan["fuel_cr"])] if int(plan["fuel_buy"]) > 0 else tr("MAP_CARD_FUEL_HOLD") % int(plan["fuel_units"])
-	for k in ["fuel"]:
-		(_route_card[k + "_cap"] as Label).visible = has_fuel
-		(_route_card[k + "_val"] as Label).visible = has_fuel
-	# Piracy and hazard risk after perks, as percents (#139). A raid chance of 0 is real: an
-	# empty hold is not worth raiding.
-	var risk_line: Label = _route_card["risk"]
-	var risk_w: float = kit.fit_text(risk_line, tr("MAP_CARD_RISK") % [_risk_pct(int(risk["piracy_bps"])), _risk_pct(int(risk["hazard_bps"]))], inner_max)
-	# Best last-seen net CR/round route edge respecting CME fog/staleness (#266).
-	var edge_line: Label = _route_card["edge"]
-	var show_edge: bool = bool(edge.get("ok", false)) or bool(edge.get("cme_fog", false))
-	edge_line.visible = show_edge
-	var edge_w: float = 0.0
-	if show_edge:
-		if bool(edge.get("ok", false)):
-			var cpr: int = int(edge.get("cr_per_round", 0))
-			var sign_s: String = "+" if cpr >= 0 else ""
-			var com_name: String = Loc.commodity(str(edge.get("commodity", "")))
-			var edge_text: String = (tr("MAP_CARD_EDGE_STALE") % [sign_s, cpr, com_name, int(edge.get("seen_round", 0))]) if (bool(edge.get("stale", false)) and int(edge.get("seen_round", -1)) >= 0) else (tr("MAP_CARD_EDGE_LIVE") % [sign_s, cpr, com_name])
-			edge_w = kit.fit_text(edge_line, edge_text, inner_max)
-			edge_line.add_theme_color_override("font_color", HudTheme.SLATE if bool(edge.get("cme_fog", false)) else (HudTheme.TEAL_DARK if cpr >= 0 else HudTheme.RUST_DARK))
-		else:
-			edge_w = kit.fit_text(edge_line, tr("MAP_CARD_EDGE_FOG"), inner_max)
-			edge_line.add_theme_color_override("font_color", HudTheme.RUST_DARK)
-	var short_fuel: bool = str(plan["reason"]) == "INSUFFICIENT_FUEL"
-	(_route_card["fuel_val"] as Label).add_theme_color_override("font_color", HudTheme.RUST_DARK if short_fuel else PAPER_TEXT_COLOR)
-	var cap_w: float = 0.0
-	for k in caps:
-		var cl: Label = _route_card[k + "_cap"]
-		cl.text = caps[k]
-		cap_w = maxf(cap_w, kit.natural_width(cl, caps[k]))
-	var val_max: float = inner_max - cap_w - ROUTE_CARD_GAP
-	var val_w: float = 0.0
-	var row_h: Dictionary = {}
-	for k in vals:
-		var vl: Label = _route_card[k + "_val"]
-		var full_fs: int = kit.scaled(int(vl.get_meta(HudKit.BASE_SIZE_META)))
-		vl.add_theme_font_size_override("font_size", full_fs)
-		var w: float = kit.fit_text(vl, vals[k], val_max)
-		# A name too long even at the narrowest width axis steps its size down (floor 80%) before it wraps.
-		if vl.autowrap_mode != TextServer.AUTOWRAP_OFF:
-			for pct in [90, 85, 80]:
-				vl.add_theme_font_size_override("font_size", maxi(1, full_fs * pct / 100))
-				w = kit.fit_text(vl, vals[k], val_max)
-				if vl.autowrap_mode == TextServer.AUTOWRAP_OFF:
-					break
-			if vl.autowrap_mode != TextServer.AUTOWRAP_OFF:
-				vl.add_theme_font_size_override("font_size", full_fs)
-				w = kit.fit_text(vl, vals[k], val_max)
-		val_w = maxf(val_w, w)
-		var h: float = HudKit.line_height(vl)
-		if vl.autowrap_mode != TextServer.AUTOWRAP_OFF:
-			h = HudKit.wrapped_height(vl, vals[k], val_max)
-		row_h[k] = maxf(h, HudKit.line_height(_route_card[k + "_cap"]))
-	var belt: HudKit.Plate = _route_card["belt"]
-	var smuggle: bool = bool(risk["smuggle"])
-	belt.visible = toll > 0 or smuggle
-	var belt_w: float = 0.0
-	if smuggle:
-		var lane_def: Dictionary = Corridors.smuggle_lane(origin, dest, str(plan.get("lane", "")))
-		var lane_name: String = Loc.data_text("LANE_%s_NAME" % str(plan["lane"]).to_upper(), str(lane_def.get("name", ""))).to_upper()
-		kit.set_tag(belt, tr("MAP_CARD_SMUGGLE") % lane_name, HudTheme.TEAL_DARK, HudTheme.BONE, inner_max)
-		belt_w = belt.size.x
-	elif toll > 0:
-		kit.set_tag(belt, tr("MAP_CARD_BELT") % toll, HudTheme.RUST, HudTheme.BONE, inner_max)
-		belt_w = belt.size.x
-	# The fuel_hedge perk, when owned: one small line under the fuel row.
-	var hedge: Label = _route_card["hedge"]
-	var hedge_on: bool = has_fuel and int(plan["fuel_bps"]) > 0
-	hedge.visible = hedge_on
-	var hedge_w: float = 0.0
-	if hedge_on:
-		hedge_w = kit.fit_text(hedge, tr("MAP_CARD_FUEL_HEDGED") % (int(plan["fuel_bps"]) / 100), inner_max)
-	# The black_market_corridors perk, when owned: its cut of the piracy odds, one line.
-	var market_line: Label = _route_card["market"]
-	var market_on: bool = bool(risk["perk"])
-	market_line.visible = market_on
-	var market_w: float = 0.0
-	if market_on:
-		market_w = kit.fit_text(market_line, tr("MAP_CARD_BLACK_MARKET") % ((Corridors.BPS - int(risk["perk_bps"])) / 100), inner_max)
-	# Pre-departure security escort toggle (#228, #233, #250, #252).
-	var escort_line: Label = _route_card["escort"]
-	var show_escort: bool = bool(eq.get("eligible", false))
-	escort_line.visible = show_escort
-	var escort_w: float = 0.0
-	if show_escort:
-		var escort_cut_pct: int = int(round(Piracy.ESCORT_CUT * 100.0))
-		var escort_text: String = (tr("MAP_CARD_ESCORT_ON") if escort_on else tr("MAP_CARD_ESCORT_OFF")) % [int(eq.get("fee", 0)), escort_cut_pct]
-		escort_w = kit.fit_text(escort_line, escort_text, inner_max)
-		escort_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if escort_on else (HudTheme.INK if bool(eq.get("affordable", false)) else HudTheme.RUST_DARK))
-	# Pre-departure cargo insurance toggle (#266).
-	var insure_line: Label = _route_card["insure"]
-	var show_insure: bool = bool(iq.get("eligible", false))
-	insure_line.visible = show_insure
-	var insure_w: float = 0.0
-	if show_insure:
-		var ins_pct: int = int(iq.get("payout_bps", Hazards.INSURANCE_PAYOUT_BPS)) / 100
-		var ins_text: String
-		if bool(iq.get("waived", false)) and insure_on:
-			ins_text = tr("MAP_CARD_INSURE_WAIVED") % ins_pct
-		elif insure_on:
-			ins_text = tr("MAP_CARD_INSURE_ON") % [int(iq.get("premium_cr", 0)), ins_pct]
-		else:
-			ins_text = tr("MAP_CARD_INSURE_OFF") % [int(iq.get("premium_cr", 0)), ins_pct]
-		insure_w = kit.fit_text(insure_line, ins_text, inner_max)
-		insure_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if insure_on else (HudTheme.INK if bool(iq.get("affordable", false)) else HudTheme.RUST_DARK))
-	# An open alignment window halves the lane's hazard odds (data: hazard.aligned_bps).
-	var aligned_line: Label = _route_card["aligned"]
-	var aligned_on: bool = bool(risk["aligned"])
-	aligned_line.visible = aligned_on
-	var aligned_w: float = 0.0
-	if aligned_on:
-		aligned_w = kit.fit_text(aligned_line, tr("MAP_CARD_ALIGNED") % ((Corridors.BPS - int((Corridors.data().get("hazard", {}) as Dictionary).get("aligned_bps", Corridors.BPS))) / 100), inner_max)
-	var inner_w: float = maxf(maxf(maxf(maxf(maxf(maxf(maxf(maxf(maxf(title_w, belt_w), hedge_w), market_w), escort_w), insure_w), edge_w), aligned_w), risk_w), cap_w + ROUTE_CARD_GAP + val_w)
-	var y: float = pad
-	title.position = Vector2(pad, y)
-	title.size = Vector2(inner_w, HudKit.line_height(title))
-	y += title.size.y + 4.0
-	for k in (["from", "to", "eta", "fuel"] if has_fuel else ["from", "to", "eta"]):
-		var cl: Label = _route_card[k + "_cap"]
-		var vl: Label = _route_card[k + "_val"]
-		cl.position = Vector2(pad, y)
-		cl.size = Vector2(cap_w, row_h[k])
-		vl.position = Vector2(pad + cap_w + ROUTE_CARD_GAP, y)
-		vl.size = Vector2(inner_w - cap_w - ROUTE_CARD_GAP, row_h[k])
-		y += float(row_h[k]) + 1.0
-	risk_line.position = Vector2(pad, y)
-	risk_line.size = Vector2(inner_w, HudKit.line_height(risk_line))
-	y += risk_line.size.y + 2.0
-	if show_edge:
-		var edh: float = HudKit.wrapped_height(edge_line, edge_line.text, inner_w) if edge_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(edge_line)
-		edge_line.position = Vector2(pad, y)
-		edge_line.size = Vector2(inner_w, edh)
-		y += edh
-	if hedge_on:
-		hedge.position = Vector2(pad, y)
-		hedge.size = Vector2(inner_w, HudKit.line_height(hedge))
-		y += hedge.size.y
-	if market_on:
-		market_line.position = Vector2(pad, y)
-		market_line.size = Vector2(inner_w, HudKit.line_height(market_line))
-		y += market_line.size.y
-	if show_escort:
-		var eh: float = HudKit.wrapped_height(escort_line, escort_line.text, inner_w) if escort_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(escort_line)
-		escort_line.position = Vector2(pad, y)
-		escort_line.size = Vector2(inner_w, eh)
-		y += eh
-	if show_insure:
-		var ih: float = HudKit.wrapped_height(insure_line, insure_line.text, inner_w) if insure_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(insure_line)
-		insure_line.position = Vector2(pad, y)
-		insure_line.size = Vector2(inner_w, ih)
-		y += ih
-	if aligned_on:
-		aligned_line.position = Vector2(pad, y)
-		aligned_line.size = Vector2(inner_w, HudKit.line_height(aligned_line))
-		y += aligned_line.size.y
-	if belt.visible:
-		y += 2.0
-		belt.position = Vector2(pad, y)
-		y += belt.size.y
-	c.size = Vector2(inner_w + 2.0 * pad, y + pad)
-	c.queue_redraw()
-	_map_dirty = true
+	map_view.refresh_route_card(controller, loop, hud, market_modal, settings.text_scale)
 
 
-## Handles clicking the route card's escort or insurance lines.
 func handle_route_card_mouse_event(event: InputEvent) -> bool:
-	var c: HudKit.Plate = _route_card.get("plate") as HudKit.Plate
-	var escort_line: Label = _route_card.get("escort") as Label
-	var insure_line: Label = _route_card.get("insure") as Label
-	if c == null or not c.visible or loop == null or loop.tab != M0Loop.Tab.MAP or not (event is InputEventMouseButton):
-		return false
-	var mb := event as InputEventMouseButton
-	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
-		return false
-	var local_pos: Vector2 = mb.position - c.position - (tactical_map_panel.position if tactical_map_panel != null else Vector2.ZERO)
-	if is_inside_tree():
-		local_pos = c.get_global_transform_with_canvas().affine_inverse() * mb.position
-	if escort_line != null and escort_line.visible and Rect2(escort_line.position, escort_line.size).grow(4.0).has_point(local_pos):
-		return loop.toggle_escort()
-	if insure_line != null and insure_line.visible and Rect2(insure_line.position, insure_line.size).grow(4.0).has_point(local_pos):
-		return loop.toggle_insurance()
-	return false
+	return map_view.handle_route_card_mouse_event(event, loop, is_inside_tree())
 
 
-## A risk in bps as a whole percent; a chance that exists never reads below 1%.
 static func _risk_pct(bps: int) -> int:
-	return 0 if bps <= 0 else maxi(1, (bps + 50) / 100)
+	return TacticalMapView.risk_pct(bps)
 
 
-## Where the card may sit, best first: bottom right (clear of the toasts), bottom left,
-## top right, then under the status text; only corners where it covers no node and stays on
-## the map. [] when the card is down. A fixed order, so a round gives the same answer.
 func _route_card_spots(discs: Dictionary) -> Array:
-	var c: HudKit.Plate = _route_card.get("plate")
-	if c == null or not c.visible:
-		return []
-	var panel: Vector2 = tactical_map_panel.size
-	var limit: Rect2 = _map_label_bounds()
-	var below_status: float = map_label.position.y + map_label.size.y + 6.0
-	var corners: Array = [Vector2(panel.x - c.size.x - 16.0, limit.end.y - c.size.y - 8.0), Vector2(16.0, limit.end.y - c.size.y - 8.0),
-		Vector2(panel.x - c.size.x - 16.0, 12.0), Vector2(16.0, below_status)]
-	# Then, #139, along the foot of the map every 48 px: a taller card (the risk line) may find no
-	# corner clear of the orbiting discs, and a gap between them still takes it.
-	var x_end: float = panel.x - c.size.x - 16.0
-	var sx: float = 16.0 + 48.0
-	while sx < x_end - 48.0:
-		corners.append(Vector2(sx, limit.end.y - c.size.y - 8.0))
-		sx += 48.0
-	var status: Rect2 = Rect2(map_label.position, map_label.size)
-	var out: Array = []
-	var off_status: Array = []
-	for spot in corners:
-		var r: Rect2 = _route_card_rect_at(spot)
-		if not limit.encloses(r):
-			continue
-		var clear: bool = not SolTacticalMap.circle_hits_rect(_map_center(), SolTacticalMap.SOL_NODE_RADIUS_PX + 4.0, r)
-		for st in discs:
-			# Discs only need air (the dashed ring may sit under the card in the worst, 130% pseudo case).
-			if SolTacticalMap.circle_hits_rect(Vector2(discs[st]), SolTacticalMap.STATION_NODE_RADIUS_PX + 1.0, r):
-				clear = false
-		if clear:
-			# The status text grows a line per refusal (fuel, toll): prefer a corner off it,
-			# and only when every corner is on it let the card cover the text (the stress case).
-			if r.intersects(status):
-				off_status.append(spot)
-			else:
-				out.append(spot)
-	out.append_array(off_status)
-	if out.is_empty():
-		out.append(corners[0])
-	return out
+	return map_view.route_card_spots(discs, ticker_panel)
 
 
-## The card's rect at `spot` in map-panel px: its hard shadow and a margin included.
 func _route_card_rect_at(spot: Vector2) -> Rect2:
-	var c: HudKit.Plate = _route_card["plate"]
-	return Rect2(spot, c.size + Vector2(4.0, 4.0)).grow(2.0)
+	return map_view.route_card_rect_at(spot)
 
 
 func _refresh_map_status() -> void:
-	var text: String = _map_text()
-	if not _changed("map_status", [text, Loc.current()]):
-		return
-	map_label.text = text
-	var w: float = 460.0
-	map_label.position = Vector2(16.0, 8.0)
-	map_label.size = Vector2(w, HudKit.wrapped_height(map_label, text, w))
+	map_view.refresh_map_status(controller, loop, hud)
 
 
-## Map status text: where the ship is, and either the route the selection would
-## take (docked) or the voyage's ETA (in transit), the refusal and the open contract.
 func _map_text() -> String:
-	var out: PackedStringArray = []
-	if controller.is_in_transit():
-		var info: Dictionary = controller.transit_info()
-		out.append(tr("MAP_TRANSIT") % [Loc.station(str(info["origin"])), Loc.station(str(info["destination"]))])
-		out.append(tr("MAP_TRANSIT_ETA") % Loc.rounds_text(int(info["eta_rounds"])))
-		var ob: Dictionary = loop.storm_delay_info() if loop != null else {}
-		if bool(ob.get("active", false)):
-			out.append(tr("MAP_OVERBURN_HINT") % [int(ob.get("fuel_units", 0)), int(ob.get("hull_pct", 0))])
-		return "\n".join(out)
-	out.append(tr("HUD_MAP_DOCKED") % Loc.station(controller.docked_at))
-	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
-	var dest_name: String = Loc.station(hud.active_station)
-	if str(plan["reason"]) == "SAME_STATION":
-		# Keep docked parchment free of manual-speak ("MAP_PICK" stays reserved in CSV).
-		pass
-	elif int(plan["rounds"]) > 0:
-		if hud.active_lane != "":
-			var lane_name: String = Loc.data_text("LANE_%s_NAME" % hud.active_lane.to_upper(), str(Corridors.smuggle_lane(controller.docked_at, hud.active_station, hud.active_lane).get("name", "")))
-			out.append(tr("MAP_ROUTE_LANE") % [dest_name, lane_name, Loc.rounds_text(int(plan["rounds"]))])
-		elif int(plan["toll"]) > 0:
-			out.append(tr("MAP_ROUTE_TOLL") % [dest_name, Loc.rounds_text(int(plan["rounds"])), int(plan["toll"])])
-		else:
-			out.append(tr("MAP_ROUTE") % [dest_name, Loc.rounds_text(int(plan["rounds"]))])
-	var refusal: String = loop.depart_message()
-	if refusal != "":
-		out.append(refusal)
-	var open: Dictionary = loop.open_contract()
-	if not open.is_empty():
-		out.append(tr("MAP_CONTRACT") % [int(open["qty"]), Loc.commodity(str(open["commodity"])), Loc.station(str(controller.world.def(str(open["baron"])).get("anchor", ""))), int(open["due_round"])])
-	var tow: Dictionary = loop.distress_tow_state()
-	if bool(tow.get("eligible", false)):
-		out.append(tr("MAP_TOW_HINT") % [int(tow.get("fee_cr", 0)), int(tow.get("fuel_units", 0))])
-	if controller.doomsday != null and controller.doomsday.stage >= DoomsdayClock.Stage.UNSTABLE:
-		var trib: Dictionary = loop.tribute_state()
-		if bool(trib.get("ok", false)):
-			out.append(tr("MAP_TRIBUTE_HINT") % [int(trib.get("amount_cr", 0)), int(trib.get("ticks_gain", 0))])
-	return "\n".join(out)
+	return map_view.map_text(controller, loop, hud)
 
 
+# --- Ticker: category chip + scrolling body, two lines (delegated to HudChromeView) ---
 
-# --- Ticker: category chip + scrolling body, two lines along the map's foot ---
+var _ticker_rebuild_count: int:
+	get:
+		return chrome_view._ticker_rebuild_count
+	set(v):
+		chrome_view._ticker_rebuild_count = v
+const TICKER_TONES: Dictionary = HudChromeView.TICKER_TONES
 
-var _ticker_row_h: float = 26.0
-var _ticker_view_w: float = 0.0
-var _ticker_widths: Array[float] = []
-var _ticker_seqs: Array[int] = []
-var _ticker_wipe_fracs: Array[float] = []
-var _ticker_rebuild_count: int = 0
 
 func _build_ticker() -> void:
-	_ticker_wipe_fracs.clear()
-	for i in OrbitalHUD.TICKER_VISIBLE_LINES:
-		var chip: HudKit.Plate = kit.tag(ticker_panel, "TickerChip%d" % i)
-		var view: Dictionary = {"clip": Control.new()}
-		var clip: Control = view["clip"]
-		clip.name = "TickerClip%d" % i
-		clip.clip_contents = true
-		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ticker_panel.add_child(clip)
-		var tl: Label = kit.label(clip, "TickerText%d" % i, HudTheme.ROLE_BODY, 16, HudTheme.INK)
-		tl.autowrap_mode = TextServer.AUTOWRAP_OFF
-		tl.size = Vector2(4096.0, 24.0)
-		ticker_labels.append(tl)
-		ticker_chips.append(chip)
-		# The wipe-in: a plate in the strip's own colour over the part of the row not yet revealed.
-		var cover: HudKit.Plate = kit.plate(ticker_panel, Rect2(), HudTheme.PAPER)
-		cover.name = "TickerWipe%d" % i
-		cover.visible = false
-		ticker_wipes.append(cover)
-		_ticker_wipe_fracs.append(-1.0)
+	chrome_view.build_ticker(ticker_panel, kit)
 
 
-## Chip colours by severity: ochre for a warning, the dark plates carry bone text at 4.5:1.
 static func _severity_chip(severity: String) -> Array:
-	match severity.to_upper():
-		"CRITICAL":
-			return [HudTheme.RUST_DARK, HudTheme.BONE]
-		"WARNING":
-			return [HudTheme.OCHRE, HudTheme.INK]
-	return [HudTheme.TEAL_DARK, HudTheme.BONE]
-
-
-## TickerLine tones by category (TickerLine.dc.html): [chip fill, chip text]. A category
-## the design does not name (INSOLVENCY, SECURITY...) falls back to the severity chip.
-const TICKER_TONES: Dictionary = {
-	"MARKET": [HudTheme.TEAL_DARK, HudTheme.BONE],
-	"REGULATION": [HudTheme.OCHRE, HudTheme.INK],
-	"TRANSIT": [HudTheme.BONE, HudTheme.INK],
-	"PIRACY": [HudTheme.RUST_DARK, HudTheme.BONE],
-	"HAZARD": [HudTheme.RUST_DARK, HudTheme.BONE],
-	"CRISIS": [HudTheme.RUST_DARK, HudTheme.BONE],
-	"DEBT": [HudTheme.INK, HudTheme.BONE],
-	"FILL": [HudTheme.OCHRE, HudTheme.INK],
-}
+	return HudChromeView.severity_chip(severity)
 
 
 static func _ticker_tone(category_id: String, severity: String) -> Array:
-	var cat: String = category_id.to_upper()
-	if TICKER_TONES.has(cat):
-		return TICKER_TONES[cat]
-	return _severity_chip(severity)
+	return HudChromeView.ticker_tone(category_id, severity)
 
 
 func _refresh_ticker() -> void:
-	if ticker_labels.is_empty():
-		return
-	var recent: Array = hud.get_recent_headlines(OrbitalHUD.TICKER_VISIBLE_LINES)
-	var sig_items: Array = []
-	for item in recent:
-		sig_items.append([int(item.get("seq", -1)), str(item.get("category", "")), str(item.get("severity", "INFO")), str(item.get("text", ""))])
-	if _changed("ticker_layout", [sig_items, Loc.current(), settings.text_scale]):
-		_ticker_rebuild_count += 1
-		var tl0: Label = ticker_labels[0]
-		var chip_w: float = 0.0
-		var bodies: Array[String] = []
-		_ticker_widths.clear()
-		_ticker_seqs.clear()
-		for i in ticker_chips.size():
-			var chip: HudKit.Plate = ticker_chips[i]
-			var item: Dictionary = recent[i] if i < recent.size() else {}
-			var cat_id: String = str(item.get("category", ""))
-			var cat_label: String = Loc.category(cat_id) if not item.is_empty() else ""
-			var colors: Array = _ticker_tone(cat_id, str(item.get("severity", "INFO")))
-			kit.set_tag(chip, cat_label, colors[0], colors[1], 220.0)
-			chip_w = maxf(chip_w, chip.size.x)
-			if i < recent.size():
-				var body: String = hud.headline_text(item)
-				bodies.append(body)
-				_ticker_widths.append(HudKit.text_width(tl0, body))
-				_ticker_seqs.append(int(item.get("seq", -1)))
-		var row_h: float = maxf(26.0, HudKit.line_height(tl0) + 4.0)
-		var chip_h: float = (ticker_chips[0] as HudKit.Plate).size.y
-		_ticker_row_h = maxf(row_h, chip_h + 4.0)
-		var strip_h: float = 8.0 + _ticker_row_h * float(ticker_labels.size())
-		ticker_panel.position = Vector2(HudLayout.TICKER_RECT.position.x, HudLayout.TICKER_RECT.end.y - strip_h)
-		ticker_panel.size = Vector2(HudLayout.TICKER_RECT.size.x, strip_h)
-		var x0: float = 12.0 + chip_w + 10.0
-		_ticker_view_w = ticker_panel.size.x - x0 - 12.0
-		for i in ticker_labels.size():
-			var chip: HudKit.Plate = ticker_chips[i]
-			var tl: Label = ticker_labels[i]
-			var clip: Control = tl.get_parent()
-			var y: float = 6.0 + _ticker_row_h * float(i)
-			var active_row: bool = i < bodies.size()
-			chip.visible = active_row
-			clip.visible = active_row
-			chip.position = Vector2(12.0, y + (_ticker_row_h - chip.size.y) * 0.5)
-			clip.position = Vector2(x0, y)
-			clip.size = Vector2(_ticker_view_w, _ticker_row_h)
-			tl.size = Vector2(4096.0, _ticker_row_h)
-			tl.text = bodies[i] if active_row else ""
-			_ticker_wipe_fracs[i] = -1.0
+	if chrome_view.refresh_ticker(hud, settings.text_scale, ui_time, motion_active()):
 		_map_dirty = true
-	for i in ticker_labels.size():
-		var tl: Label = ticker_labels[i]
-		var y: float = 6.0 + _ticker_row_h * float(i)
-		if i < _ticker_seqs.size():
-			var seq: int = _ticker_seqs[i]
-			var clock_t: float = float(hud._ticker_clock.get(seq, 0.0))
-			var next_x: float = -OrbitalHUD.marquee_offset(clock_t, _ticker_widths[i], _ticker_view_w)
-			if not is_equal_approx(tl.position.x, next_x):
-				tl.position.x = next_x
-			_wipe_row(i, seq, y, _ticker_row_h)
-		else:
-			if tl.position.x != 0.0:
-				tl.position.x = 0.0
-			_wipe_row(i, -1, y, _ticker_row_h)
-	_wipe_primed = true
 
 
-## Hides the unrevealed part of ticker row `i` while its line wipes in (left to right, in
-## thirds); a line that is old, a row with no line, or reduced motion shows whole.
 func _wipe_row(i: int, seq: int, y: float, row_h: float) -> void:
-	var cover: HudKit.Plate = ticker_wipes[i]
-	if seq < 0:
-		if cover.visible:
-			cover.visible = false
-		_ticker_wipe_fracs[i] = 1.0
-		return
-	if not _wipe_born.has(seq):
-		_wipe_born[seq] = ui_time if _wipe_primed else -1.0e9
-		if _wipe_born.size() > 64:
-			for k in _wipe_born.keys():
-				if int(k) < seq - 32:
-					_wipe_born.erase(k)
-	var f: float = wipe_fraction(seq)
-	var show: bool = f < 1.0
-	if cover.visible == show and is_equal_approx(_ticker_wipe_fracs[i], f):
-		return
-	_ticker_wipe_fracs[i] = f
-	cover.visible = show
-	if not show:
-		return
-	var sb: StyleBox = ticker_panel.get_theme_stylebox("panel")
-	cover.fill = (sb as StyleBoxFlat).bg_color if sb is StyleBoxFlat else HudTheme.PAPER
-	var left: float = 12.0
-	var span: float = ticker_panel.size.x - 24.0
-	var edge: float = left + span * f
-	cover.position = Vector2(edge, y)
-	cover.size = Vector2(maxf(0.0, ticker_panel.size.x - 4.0 - edge), row_h)
-	cover.queue_redraw()
+	chrome_view.wipe_row(i, seq, y, row_h, ui_time, motion_active())
 
 
 # --- Order ladder: depth-bar rows with a glyph and a word (colour never alone) ---
@@ -4504,34 +3698,27 @@ func _refresh_settings() -> void:
 	settings_view.refresh()
 
 
-# --- Toasts: trading fills, rejected orders and GalNet alerts (Toast.dc.html) ---
+# --- Toasts: trading fills, rejected orders and GalNet alerts (delegated to HudChromeView) ---
 
-## The toast model: UI time only, never the sim clock (see ToastTray).
-var toasts := ToastTray.new()
-var _toast_rows: Array = []
-const TOAST_RIGHT: float = 1264.0
-const TOAST_TOP: float = 76.0
-const TOAST_MAX_W: float = 460.0
-const TOAST_GAP: float = 10.0
-const TOAST_BORDER: float = 3.0
+var toasts: ToastTray:
+	get:
+		return chrome_view.toasts
+	set(v):
+		chrome_view.toasts = v
+var _toast_rows: Array:
+	get:
+		return chrome_view.toast_rows
+	set(v):
+		chrome_view.toast_rows = v
+const TOAST_RIGHT: float = HudChromeView.TOAST_RIGHT
+const TOAST_TOP: float = HudChromeView.TOAST_TOP
+const TOAST_MAX_W: float = HudChromeView.TOAST_MAX_W
+const TOAST_GAP: float = HudChromeView.TOAST_GAP
+const TOAST_BORDER: float = HudChromeView.TOAST_BORDER
 
 
 func _build_toasts() -> void:
-	for i in ToastTray.MAX_VISIBLE:
-		var host := Control.new()
-		host.name = "Toast%d" % i
-		host.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		host.focus_mode = Control.FOCUS_NONE
-		host.visible = false
-		hud_container.add_child(host)
-		var shadow: HudKit.Plate = kit.plate(host, Rect2(), HudTheme.INK)
-		var frame: HudKit.Plate = kit.plate(host, Rect2(), HudTheme.INK)
-		var chip: HudKit.Plate = kit.plate(frame, Rect2(), HudTheme.OCHRE)
-		var kind: Label = kit.label(chip, "ToastKind%d" % i, HudTheme.ROLE_LABEL, 12, HudTheme.INK, HORIZONTAL_ALIGNMENT_CENTER)
-		var body: HudKit.Plate = kit.plate(frame, Rect2(), HudTheme.BONE)
-		var text: Label = kit.label(body, "ToastText%d" % i, HudTheme.ROLE_HINT, 15, HudTheme.INK)
-		text.autowrap_mode = TextServer.AUTOWRAP_OFF
-		_toast_rows.append({"host": host, "shadow": shadow, "frame": frame, "chip": chip, "kind": kind, "body": body, "text": text})
+	chrome_view.build_toasts(hud_container, kit)
 	if hud != null:
 		if not hud.headline_emitted.is_connected(_on_headline_toast):
 			hud.headline_emitted.connect(_on_headline_toast)
@@ -4539,104 +3726,20 @@ func _build_toasts() -> void:
 			hud.gamepad_focus.order_rejected.connect(_on_rejected_toast)
 
 
-## A trading fill becomes a FILLED toast and a GalNet warning or critical alert a NOTICE
-## toast. Presentation only: the headline was already posted by the sim-side code.
 func _on_headline_toast(item: Dictionary) -> void:
-	var key: String = str(item.get("key", ""))
-	if key == "HL_FILL":
-		toasts.push(ToastTray.KIND_FILLED, Loc.format("TOAST_FILL", item["args"]))
-	elif key == "HL_RESCUE_REFUSED":
-		toasts.push(ToastTray.KIND_REJECTED, hud.headline_text(item))  # the Rescue Project refused a delivery, and why
-	elif key == "HL_RESCUE_DELIVER":
-		toasts.push(ToastTray.KIND_FILLED, hud.headline_text(item))
-	elif key == "HL_RESCUE_PHASE" or key == "HL_RESCUE_OPEN":
-		toasts.push(ToastTray.KIND_INFO, hud.headline_text(item))  # a phase is a toast and a ticker line, never a modal
-	elif ["WARNING", "CRITICAL"].has(str(item.get("severity", ""))):
-		toasts.push(ToastTray.KIND_INFO, hud.headline_text(item))
+	chrome_view.on_headline_toast(item, hud)
 
 
 func _on_rejected_toast(_reason: String, _payload: Dictionary) -> void:
-	var msg: String = hud.gamepad_focus.get_rejection_message()
-	if msg != "":
-		toasts.push(ToastTray.KIND_REJECTED, msg)
+	chrome_view.on_rejected_toast(hud)
 
 
 static func _toast_kind_style(kind: String) -> Array:
-	match kind:
-		ToastTray.KIND_REJECTED:
-			return ["TOAST_REJECTED", HudTheme.RUST, HudTheme.BONE]
-		ToastTray.KIND_INFO:
-			return ["TOAST_NOTICE", HudTheme.TEAL, HudTheme.BONE]
-	return ["TOAST_FILLED", HudTheme.OCHRE, HudTheme.INK]
+	return HudChromeView.toast_kind_style(kind)
 
 
 func _refresh_toasts() -> void:
-	var live: Array = toasts.toasts
-	var sig: Array = [Loc.current(), settings.text_scale]
-	for t in live:
-		sig.append([t["kind"], t["text"]])
-	var relayout: bool = _changed("toasts", sig)
-	var y: float = TOAST_TOP
-	for i in _toast_rows.size():
-		var r: Dictionary = _toast_rows[i]
-		var host: Control = r["host"]
-		host.visible = i < live.size() and not _modal_has_focus()
-		if i >= live.size() or not host.visible:
-			continue
-		var t: Dictionary = live[i]
-		var kind_l: Label = r["kind"]
-		var text_l: Label = r["text"]
-		var chip: HudKit.Plate = r["chip"]
-		var body: HudKit.Plate = r["body"]
-		var frame: HudKit.Plate = r["frame"]
-		var shadow: HudKit.Plate = r["shadow"]
-		var style: Array = _toast_kind_style(str(t["kind"]))
-		if relayout or host.size == Vector2.ZERO:
-			kind_l.text = tr(str(style[0]))
-			kind_l.add_theme_color_override("font_color", style[2])
-			chip.fill = style[1]
-			chip.queue_redraw()
-			var kw: float = kit.natural_width(kind_l, kind_l.text) + 20.0
-			var tmax: float = TOAST_MAX_W - kw - 3.0 * TOAST_BORDER - 24.0
-			var tw: float = kit.fit_text(text_l, str(t["text"]), tmax)
-			var wraps: bool = text_l.autowrap_mode != TextServer.AUTOWRAP_OFF
-			var th: float = HudKit.wrapped_height(text_l, str(t["text"]), tmax) if wraps else HudKit.line_height(text_l)
-			# Always a wrapping label (a one-line text is given its own width plus slack), so a
-			# line that needs the second row really wraps.
-			text_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			text_l.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-			# The label's cached minimum width is still the unwrapped line's until it re-shapes;
-			# size would be clamped up to it.
-			HudKit.refresh_theme(text_l)
-			var h: float = th + 12.0 + 2.0 * TOAST_BORDER
-			var w: float = kw + 3.0 * TOAST_BORDER + tw + 24.0
-			frame.size = Vector2(w, h)
-			shadow.position = HudTheme.SHADOW_OFFSET
-			shadow.size = frame.size
-			chip.position = Vector2(TOAST_BORDER, TOAST_BORDER)
-			chip.size = Vector2(kw, h - 2.0 * TOAST_BORDER)
-			kind_l.position = Vector2.ZERO
-			kind_l.size = chip.size
-			body.position = Vector2(2.0 * TOAST_BORDER + kw, TOAST_BORDER)
-			body.size = Vector2(w - 3.0 * TOAST_BORDER - kw, h - 2.0 * TOAST_BORDER)
-			text_l.position = Vector2(12.0, 6.0)
-			text_l.size = Vector2(tmax if wraps else tw + 4.0, th)
-			host.size = frame.size + HudTheme.SHADOW_OFFSET
-			frame.queue_redraw()
-			body.queue_redraw()
-		host.position = Vector2(TOAST_RIGHT - frame.size.x - HudTheme.SHADOW_OFFSET.x, y)
-		# The design's stepped pop (filled, notice) and shake (rejected) while the toast is young.
-		host.pivot_offset = frame.size * 0.5
-		if settings.reduced_motion:
-			host.scale = Vector2.ONE
-		else:
-			var step: int = ToastTray.anim_step(float(t["age"]))
-			if str(t["kind"]) == ToastTray.KIND_REJECTED:
-				host.scale = Vector2.ONE
-				host.position.x += ToastTray.shake_offset(step)
-			else:
-				host.scale = Vector2.ONE * ToastTray.pop_scale(step)
-		y += frame.size.y + TOAST_GAP
+	chrome_view.refresh_toasts(_modal_has_focus(), settings.text_scale, settings.reduced_motion)
 
 
 # --- Focus frames ---
@@ -4719,591 +3822,115 @@ func _update_focus_frames() -> void:
 
 
 
-# --- The tactical map, drawn on the map panel ---
+# --- The tactical map, drawn on the map panel (delegated to TacticalMapView) ---
 
-## Depth cues on the tilted map: the far half of an orbit is fainter, the near half heavier.
-## Orbit lines are a trailing wake: full ink at the body, fading to 0 alpha over the full turn
-## behind it (opposite the direction of travel). Thin: 1.5 px, the active rust ring 2 px.
-const MAP_WAKE_WIDTH: float = 1.5
-const MAP_WAKE_ACTIVE_WIDTH: float = 2.0
-const MAP_WAKE_SEGMENTS: int = 128
+const MAP_WAKE_WIDTH: float = TacticalMapView.MAP_WAKE_WIDTH
+const MAP_WAKE_ACTIVE_WIDTH: float = TacticalMapView.MAP_WAKE_ACTIVE_WIDTH
+const MAP_WAKE_SEGMENTS: int = TacticalMapView.MAP_WAKE_SEGMENTS
+const ORBIT_PLANE_BANDS: Array = TacticalMapView.ORBIT_PLANE_BANDS
+const ORBIT_PLANE_SEGMENTS: int = TacticalMapView.ORBIT_PLANE_SEGMENTS
+const MAP_LABEL_LINE_GAP: float = TacticalMapView.MAP_LABEL_LINE_GAP
 
-## Maps a point of the map model's screen space (SolTacticalMap, circular orbits around
-## MAP_CENTER) to map-panel px: the orbit system is foreshortened into the 3a ellipses.
+var _orbit_plane_polys: Array[PackedVector2Array]:
+	get:
+		return map_view._orbit_plane_polys
+	set(v):
+		map_view._orbit_plane_polys = v
+var _orbit_plane_build_count: int:
+	get:
+		return map_view._orbit_plane_build_count
+	set(v):
+		map_view._orbit_plane_build_count = v
+var _map_dirty: bool:
+	get:
+		return map_view.map_dirty
+	set(v):
+		map_view.map_dirty = v
+
+
 func _map_point(model: Vector2) -> Vector2:
-	var d: Vector2 = model - SolTacticalMap.MAP_CENTER
-	return HudLayout.MAP_ORIGIN - HudLayout.MAP_RECT.position + Vector2(d.x * HudLayout.MAP_STRETCH.x, d.y * HudLayout.MAP_STRETCH.y)
+	return map_view.map_point(model)
 
 
 func _map_center() -> Vector2:
-	return _map_point(SolTacticalMap.MAP_CENTER)
+	return map_view.map_center()
 
 
-## An orbit around the Sun (a circle of the model, an ellipse on screen) as a wake behind the
-## body at panel point `body`: see _draw_wake.
 func _draw_orbit(radius: float, color: Color, body: Vector2, active: bool = false) -> void:
-	_draw_wake(_map_center(), Vector2(radius * HudLayout.MAP_STRETCH.x, radius * HudLayout.MAP_STRETCH.y), color, body, active)
+	map_view.draw_orbit(radius, color, body, active)
 
 
-## One draw_polyline_colors call: the ellipse starts at the body at full alpha and runs backward
-## around the orbit, alpha falling linearly to 0 as it returns to the body (no seam, no near/far
-## split). Bodies move counter-clockwise on screen (the display angle theta grows with the
-## round; screen point = c + (rx cos theta, -ry sin theta)), so the wake behind a body at theta0
-## runs theta0 - t * TAU for t from 0 to 1.
 func _draw_wake(c: Vector2, radii: Vector2, color: Color, body: Vector2, active: bool) -> void:
-	var d: Vector2 = body - c
-	var theta0: float = atan2(-d.y / radii.y, d.x / radii.x)
-	var pts := PackedVector2Array()
-	var cols := PackedColorArray()
-	for i in MAP_WAKE_SEGMENTS + 1:
-		var t: float = float(i) / float(MAP_WAKE_SEGMENTS)
-		var th: float = theta0 - t * TAU
-		pts.append(c + Vector2(cos(th) * radii.x, -sin(th) * radii.y))
-		cols.append(Color(color, 1.0 - t))
-	tactical_map_panel.draw_polyline_colors(pts, cols, MAP_WAKE_ACTIVE_WIDTH if active else MAP_WAKE_WIDTH, true)
-
-
-## The orbital plane as a faint disc behind the rings: three flat elliptical bands from the
-## paper tone near the Sun to a slightly deeper one at the rim, so the plane reads as a tilted
-## disc without any glossy gradient. Palette tokens only. Cached until geometry or palette changes.
-const ORBIT_PLANE_BANDS: Array = [[1.0, 0.45], [0.62, 0.3], [0.3, 0.15]]
-const ORBIT_PLANE_SEGMENTS: int = 64
-var _orbit_plane_cache_key: Array = []
-var _orbit_plane_polys: Array[PackedVector2Array] = []
-var _orbit_plane_colors: Array[Color] = []
-var _orbit_plane_build_count: int = 0
+	map_view.draw_wake(c, radii, color, body, active)
 
 
 func _ensure_orbit_plane_cache() -> void:
-	var c: Vector2 = _map_center()
-	var rim: float = tactical_map.get_orbit_radius_px("ceres") + 16.0
-	var panel_size: Vector2 = tactical_map_panel.size if tactical_map_panel != null else Vector2.ZERO
-	var key: Array = [c, rim, HudLayout.MAP_STRETCH, panel_size, HudTheme.PAPER, HudTheme.PAPER_DEEP]
-	if key == _orbit_plane_cache_key and _orbit_plane_polys.size() == ORBIT_PLANE_BANDS.size():
-		return
-	_orbit_plane_cache_key = key
-	_orbit_plane_polys.clear()
-	_orbit_plane_colors.clear()
-	_orbit_plane_build_count += 1
-	for band in ORBIT_PLANE_BANDS:
-		var r: float = rim * float(band[0])
-		var rx: float = r * HudLayout.MAP_STRETCH.x
-		var ry: float = r * HudLayout.MAP_STRETCH.y
-		var pts := PackedVector2Array()
-		pts.resize(ORBIT_PLANE_SEGMENTS)
-		for i in ORBIT_PLANE_SEGMENTS:
-			var a: float = TAU * float(i) / float(ORBIT_PLANE_SEGMENTS)
-			pts[i] = c + Vector2(cos(a) * rx, sin(a) * ry)
-		_orbit_plane_polys.append(pts)
-		_orbit_plane_colors.append(HudTheme.PAPER.lerp(HudTheme.PAPER_DEEP, float(band[1])))
+	map_view.ensure_orbit_plane_cache(tactical_map)
 
 
 func _draw_orbit_plane() -> void:
-	_ensure_orbit_plane_cache()
-	for i in _orbit_plane_polys.size():
-		tactical_map_panel.draw_colored_polygon(_orbit_plane_polys[i], _orbit_plane_colors[i])
+	map_view.draw_orbit_plane(tactical_map)
 
 
-## -1 at the far (top) edge of the orbital plane, +1 at the near (bottom) edge, for a panel point.
 func _map_depth(p: Vector2) -> float:
-	var half: float = (tactical_map.get_orbit_radius_px("ceres") + 16.0) * HudLayout.MAP_STRETCH.y
-	return clampf((p.y - _map_center().y) / half, -1.0, 1.0)
+	return map_view.map_depth(tactical_map, p)
 
 
-## A dashed ring (the MapNode "docked" ring: 8 on, 6 off).
-## Strokes below WCAG 1.4.11 (3:1) against the paper ground receive a heavy INK
-## casing so the ring remains clearly readable on PAPER and PAPER_DEEP.
-## Batched into at most two draw_multiline() calls instead of per-dash draw_arc() loops.
 func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: float, march_px: float = 0.0) -> void:
-	const SUBDIVS: int = 5
-	var step: float = (8.0 + 6.0) / radius
-	var on: float = 8.0 / radius
-	var needs_casing: bool = HudTheme.contrast(color, HudTheme.PAPER_DEEP) < HudTheme.MIN_GRAPHIC_CONTRAST
-	var pad_a: float = 2.0 / radius
-	var casing_pts := PackedVector2Array()
-	var dash_pts := PackedVector2Array()
-	# The march slides the pattern along the ring (stroke-dashoffset); one dash behind the
-	# start keeps the seam covered. Clamp every segment strictly to [0.0, TAU] so wrapped
-	# dashes never double-draw over the 3-o'clock seam.
-	var a: float = fposmod(march_px / radius, step) - step if march_px > 0.0 else 0.0
-	while a < TAU:
-		var seg_start: float = maxf(a, 0.0)
-		var seg_end: float = minf(a + on, TAU)
-		if seg_end > seg_start:
-			if needs_casing:
-				var cs: float = maxf(0.0, seg_start - pad_a)
-				var ce: float = minf(TAU, seg_end + pad_a)
-				var prev_c := center + Vector2(cos(cs), sin(cs)) * radius
-				for k in range(1, SUBDIVS + 1):
-					var ang_c: float = lerpf(cs, ce, float(k) / float(SUBDIVS))
-					var nxt_c := center + Vector2(cos(ang_c), sin(ang_c)) * radius
-					casing_pts.append(prev_c)
-					casing_pts.append(nxt_c)
-					prev_c = nxt_c
-			var prev := center + Vector2(cos(seg_start), sin(seg_start)) * radius
-			for k in range(1, SUBDIVS + 1):
-				var ang: float = lerpf(seg_start, seg_end, float(k) / float(SUBDIVS))
-				var nxt := center + Vector2(cos(ang), sin(ang)) * radius
-				dash_pts.append(prev)
-				dash_pts.append(nxt)
-				prev = nxt
-		a += step
-	if not casing_pts.is_empty():
-		tactical_map_panel.draw_multiline(casing_pts, HudTheme.INK, width + 4.0, true)
-	if not dash_pts.is_empty():
-		tactical_map_panel.draw_multiline(dash_pts, color, width, true)
+	map_view._draw_dashed_ring(center, radius, color, width, march_px)
 
 
-## Label boxes for the station names on the foreshortened map: the first of eight spots
-## around each node (then rows further out) that stays inside the panel and clear of every
-## node, the Sun, the route card and earlier labels. `placed` starts with the boxes already
-## taken (the SOL tag, the card) and gains each label's box. Fixed spot order and station
-## order, no randomness: the same round always draws the same labels.
 func _map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}) -> Dictionary:
-	var ascent: float = font.get_ascent(fs)
-	var height: float = ascent + font.get_descent(fs)
-	var bounds: Rect2 = _map_label_bounds()
-	var out: Dictionary = {}
-	for st in discs:
-		var chosen: Rect2 = Rect2()
-		var tries: Array = [str(texts.get(st, ""))]
-		if short_texts.has(st):
-			tries.append(str(short_texts[st]))  # the bare name, when the long tag fits nowhere
-		for attempt in tries.size():
-			if attempt > 0:
-				texts[st] = tries[attempt]
-				widths[st] = font.get_string_size(tries[attempt], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-			var wd: float = float(widths[st])
-			var spots: Array = _map_label_spots(wd, height)
-			if attempt == 0:
-				out[st] = spots[0]
-			for off in spots:
-				var b := Rect2(Vector2(discs[st]) + off + Vector2(0.0, -ascent), Vector2(wd, height)).grow(1.0)
-				if _map_label_fits(b, st, discs, placed, bounds):
-					out[st] = off
-					chosen = b
-					break
-			if chosen.size != Vector2.ZERO:
-				break
-		if chosen.size == Vector2.ZERO:
-			# No single-line spot fits: try the label on two lines, broken at the space nearest the middle.
-			for txt in tries:
-				var parts: PackedStringArray = _wrap_label_in_two(str(txt))
-				if parts.size() != 2:
-					continue
-				var w2: float = maxf(font.get_string_size(parts[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font.get_string_size(parts[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
-				var box_h: float = 2.0 * height + MAP_LABEL_LINE_GAP
-				for off in _map_label_spots(w2, height, 3):
-					var b2 := Rect2(Vector2(discs[st]) + off + Vector2(0.0, -ascent), Vector2(w2, box_h)).grow(1.0)
-					if _map_label_fits(b2, st, discs, placed, bounds):
-						out[st] = off
-						chosen = b2
-						texts[st] = parts[0] + "\n" + parts[1]
-						widths[st] = w2
-						wrapped[st] = {"centered": absf(float(off.x) + w2 * 0.5) < 0.01}
-						break
-				if chosen.size != Vector2.ZERO:
-					break
-		if chosen.size == Vector2.ZERO:
-			failed.append(st)
-			chosen = Rect2(Vector2(discs[st]) + Vector2(out[st]) + Vector2(0.0, -ascent), Vector2(float(widths[st]), height)).grow(1.0)
-		placed.append(chosen)
-	return out
+	return map_view.map_label_offsets(discs, widths, font, fs, placed, ticker_panel, texts, short_texts, failed, wrapped)
 
 
-const MAP_LABEL_LINE_GAP: float = 2.0
-
-
-## `text` broken at the space nearest its middle: ["LUNA FUEL", "DEPOT"]. Empty when it has no space.
 static func _wrap_label_in_two(text: String) -> PackedStringArray:
-	var mid: float = text.length() * 0.5
-	var best: int = -1
-	for i in text.length():
-		if text[i] == " " and (best < 0 or absf(i - mid) < absf(best - mid)):
-			best = i
-	if best < 0:
-		return PackedStringArray()
-	return PackedStringArray([text.substr(0, best), text.substr(best + 1)])
+	return TacticalMapView.wrap_label_in_two(text)
 
 
-## The spots tried around a node for a label of width `wd`, in order: the eight around it,
-## then rows further above and below, then stepped out sideways (leader offsets).
 func _map_label_spots(wd: float, height: float, reach: int = 0) -> Array:
-	var near: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 4.0
-	var spots: Array = [Vector2(near, 5.0), Vector2(-near - wd, 5.0), Vector2(-wd * 0.5, -near - 6.0), Vector2(-wd * 0.5, near + 16.0),
-		Vector2(near - 4.0, -near), Vector2(near - 4.0, near + 14.0), Vector2(-near + 4.0 - wd, -near), Vector2(-near + 4.0 - wd, near + 14.0)]
-	for lift in range(1, 4 + reach):
-		spots.append(Vector2(-wd * 0.5, -near - 6.0 - (height + 2.0) * float(lift)))
-		spots.append(Vector2(-wd * 0.5, near + 16.0 + (height + 2.0) * float(lift)))
-	for lift in range(1, 3 + reach):
-		spots.append(Vector2(near + 10.0, 5.0 - (height + 2.0) * float(lift)))
-		spots.append(Vector2(near + 10.0, 5.0 + (height + 2.0) * float(lift)))
-		spots.append(Vector2(-near - 10.0 - wd, 5.0 - (height + 2.0) * float(lift)))
-		spots.append(Vector2(-near - 10.0 - wd, 5.0 + (height + 2.0) * float(lift)))
-	return spots
+	return map_view.map_label_spots(wd, height, reach)
 
 
-## The part of the map panel labels may use: inside a margin, above the ticker strip.
 func _map_label_bounds() -> Rect2:
-	var bottom: float = tactical_map_panel.size.y - 8.0 - HudLayout.TICKER_RECT.size.y
-	if ticker_panel != null and ticker_panel.size.y > HudLayout.TICKER_RECT.size.y:
-		# At larger text sizes the ticker strip grows upward over the map's foot.
-		bottom = minf(bottom, ticker_panel.position.y - tactical_map_panel.position.y - 6.0)
-	return Rect2(Vector2(8.0, 8.0), Vector2(tactical_map_panel.size.x - 16.0, bottom - 8.0))
+	return map_view.map_label_bounds(ticker_panel)
 
 
 func _map_label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array, bounds: Rect2) -> bool:
-	if not bounds.encloses(box):
-		return false
-	var r_node: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 1.0
-	for st in discs:
-		if SolTacticalMap.circle_hits_rect(Vector2(discs[st]), r_node if st != own else SolTacticalMap.STATION_NODE_RADIUS_PX, box):
-			return false
-	if SolTacticalMap.circle_hits_rect(_map_center(), SolTacticalMap.SOL_NODE_RADIUS_PX + 1.0, box):
-		return false
-	for other in placed:
-		if box.intersects(other):
-			return false
-	return true
+	return map_view.map_label_fits(box, own, discs, placed, bounds)
 
 
-
-## Everything the map prints on one frame, placed and ready to draw (and to test): the
-## station discs and names, the SOL tag, the player's YOU tag and the rival fleet tags,
-## every box kept apart from every other. {discs, texts, offsets, sol_pos, ship_tag,
-## rivals: [{hull, tag, spot (Vector2 or null)}], boxes: {key: Rect2}}. `round_num` is the
-## round the bodies are drawn at.
 func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:
-	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
-	var fs: int = scaled_size(MAP_FONT_SIZE)
-	var ascent: float = font.get_ascent(fs)
-	var height: float = ascent + font.get_descent(fs)
-	var docked: String = controller.docked_at if controller != null else ""
-	var rescue_site: String = ""
-	if site_tag and controller != null and controller.rescue != null and controller.rescue.is_open():
-		rescue_site = str(controller.rescue.current().get("site", ""))
-	var discs: Dictionary = {}
-	var texts: Dictionary = {}
-	var widths: Dictionary = {}
-	for st in tactical_map.get_stations():
-		discs[st] = _map_point(tactical_map.get_station_screen_pos(st, round_num))
-		var t: String = Loc.station(st).to_upper()
-		if st == docked:
-			t = tr("MAP_DOCKED_TAG") % t
-		if st == rescue_site:
-			t = tr("MAP_RESCUE_TAG") % t  # the open phase's build site (#32), like the docked tag
-		texts[st] = t
-		widths[st] = font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	# The route card takes the first corner that leaves every label a place; the docked tag
-	# is long (pseudo-locale, 130%), so it may fall back to the bare name, since the rust
-	# node, its dashed ring and the rust ink already say docked.
-	var short_texts: Dictionary = {}
-	if docked != "" and texts.has(docked):
-		short_texts[docked] = Loc.station(docked).to_upper()
-	if rescue_site != "" and texts.has(rescue_site):
-		short_texts[rescue_site] = Loc.station(rescue_site).to_upper()
-	var spots: Array = _route_card_spots(discs)
-	if spots.is_empty():
-		spots = [null]
-	var placed: Array = []
-	var boxes: Dictionary = {}
-	var offsets: Dictionary = {}
-	var final_texts: Dictionary = texts
-	var wrapped: Dictionary = {}
-	var sol_pos: Vector2 = Vector2.ZERO
-	var sol_text: String = tr("MAP_SOL_TAG")
-	var bounds: Rect2 = _map_label_bounds()
-	var center: Vector2 = _map_center()
-	var sol_r: float = SolTacticalMap.SOL_NODE_RADIUS_PX
-	var all_placed: bool = false
-	var sol_w: float = font.get_string_size(sol_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	var card_spot: Variant = null
-	for spot in spots:
-		placed = []
-		boxes = {}
-		card_spot = null
-		if market_modal != null and market_modal.visible:
-			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position))
-		elif fleet_panel != null and fleet_panel.visible:
-			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(fleet_panel.position, fleet_panel.size), HudLayout.MAP_RECT.position))
-		if spot != null:
-			var card_rect: Rect2 = _route_card_rect_at(spot)
-			card_spot = spot
-			placed.append(card_rect)
-			boxes["card"] = card_rect
-		# The SOL tag: ordered away from Earth (KENNEDY ELEVATOR) so they never collide.
-		var earth_pos: Vector2 = Vector2(discs.get("earth", center + Vector2(0.0, sol_r)))
-		var sol_spots: Array = SolTacticalMap.sol_label_spots(center, earth_pos, sol_r, sol_w)
-		sol_pos = center + Vector2(sol_spots[0])
-		for off in sol_spots:
-			var b := Rect2(center + Vector2(off) + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
-			if _map_label_fits(b, "", discs, placed, bounds):
-				sol_pos = center + Vector2(off)
-				break
-		var sol_box: Rect2 = Rect2(sol_pos + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
-		placed.append(sol_box)
-		boxes["sol"] = sol_box
-		var try_texts: Dictionary = texts.duplicate()
-		var try_widths: Dictionary = widths.duplicate()
-		var failed: Array = []
-		wrapped = {}
-		offsets = _map_label_offsets(discs, try_widths, font, fs, placed, try_texts, short_texts, failed, wrapped)
-		for st in discs:
-			var lines_h: float = 2.0 * height + MAP_LABEL_LINE_GAP if wrapped.has(st) else height
-			boxes[st] = Rect2(Vector2(discs[st]) + Vector2(offsets[st]) + Vector2(0.0, -ascent), Vector2(try_widths[st], lines_h)).grow(1.0)
-		final_texts = try_texts
-		all_placed = failed.is_empty()
-		if all_placed:
-			break
-	# The build-site tag (#32) is a nicety: when it leaves some label no place, draw without it.
-	if not all_placed and rescue_site != "":
-		return map_layout(round_num, false)
-	# Tags go where they clear every node and label: the player's YOU first, then the fleets.
-	var ship_tag: Vector2 = Vector2.ZERO
-	var voyage: Dictionary = tactical_map.get_player_transit(round_num)
-	if not voyage.is_empty():
-		var ship: Vector2 = _map_point(Vector2(voyage["pos"]))
-		var tag: String = tr("MAP_SHIP_TAG")
-		var spot = _free_tag_pos(ship, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed)
-		placed.append(Rect2(ship - Vector2(10.0, 10.0), Vector2(20.0, 20.0)))  # the hull itself
-		ship_tag = Vector2(spot) if spot != null else ship + Vector2(-12.0, 28.0)
-		if spot != null:
-			boxes["you"] = placed[placed.size() - 2]
-	var rivals: Array = []
-	if controller != null and controller.world != null:
-		var fleets: Array = tactical_map.get_rival_transits(round_num)
-		for v in fleets:  # every hull first, so no tag lands on another fleet
-			var h: Vector2 = _map_point(Vector2(v["pos"]))
-			placed.append(Rect2(h - Vector2(7.0, 7.0), Vector2(14.0, 14.0)))
-		for v in fleets:
-			var hull: Vector2 = _map_point(Vector2(v["pos"]))
-			var id: String = str(v["fleet"])
-			var tag: String = Loc.maker_tag(id, str(controller.world.rival_def(id).get("name", "")).split(" ")[0].to_upper())
-			var spot = _free_tag_pos(hull, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed)
-			rivals.append({"fleet": id, "hull": hull, "tag": tag, "spot": spot, "start": _map_point(Vector2(v["start_pos"])), "end": _map_point(Vector2(v["end_pos"]))})
-			if spot != null:
-				boxes["fleet_" + id] = placed[placed.size() - 1]
-	return {"discs": discs, "texts": final_texts, "wrapped": wrapped, "offsets": offsets, "sol_pos": sol_pos, "sol_text": sol_text, "ship_tag": ship_tag, "rivals": rivals, "boxes": boxes, "card_spot": card_spot}
-
-
-var _map_layout_cache: Dictionary = {}
-var _map_layout_sig: Array = []
-var _map_last_ring_march: float = -1.0
-var _map_last_pulse_phase: float = -1.0
-var _map_dirty: bool = true
+	return map_view.map_layout(round_num, controller, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, site_tag)
 
 
 func _map_state_sig(round_num: int) -> Array:
-	var docked: String = controller.docked_at if controller != null else ""
-	var in_transit: bool = controller != null and controller.is_in_transit()
-	var rival_cnt: int = controller.world.rival_voyages().size() if (controller != null and controller.world != null) else 0
-	var prog: float = controller.get_round_progress() if (controller != null and (in_transit or rival_cnt > 0)) else 0.0
-	var rescue_site: String = ""
-	if controller != null and controller.rescue != null and controller.rescue.is_open():
-		rescue_site = str(controller.rescue.current().get("site", ""))
-	var card_plate: Control = _route_card.get("plate")
-	return [
-		round_num,
-		prog,
-		docked,
-		hud.active_station if hud != null else "",
-		hud.active_lane if hud != null else "",
-		in_transit,
-		rival_cnt,
-		rescue_site,
-		market_modal != null and market_modal.visible,
-		market_modal.position if market_modal != null else Vector2.ZERO,
-		market_modal.size if market_modal != null else Vector2.ZERO,
-		fleet_panel != null and fleet_panel.visible,
-		fleet_panel.position if fleet_panel != null else Vector2.ZERO,
-		fleet_panel.size if fleet_panel != null else Vector2.ZERO,
-		card_plate != null and card_plate.visible,
-		card_plate.size if card_plate != null else Vector2.ZERO,
-		map_label.position if map_label != null else Vector2.ZERO,
-		map_label.size if map_label != null else Vector2.ZERO,
-		ticker_panel.position.y if ticker_panel != null else 0.0,
-		ticker_panel.size.y if ticker_panel != null else 0.0,
-		Loc.current(),
-		settings.text_scale,
-		Palette.current(),
-		controller.ships.size() if controller != null else 0,
-	]
+	return map_view.map_state_sig(round_num, controller, hud, market_modal, fleet_panel, ticker_panel, settings.text_scale)
 
 
-## Computes map layout and positions the route card OUTSIDE _draw_map(), then queues
-## a map redraw only when map state or the 12 FPS ring march actually changed.
 func _refresh_map_layout() -> void:
-	if tactical_map == null or tactical_map_panel == null:
-		return
-	var round_num: int = controller.get_current_round() if controller != null else 0
-	var sig: Array = _map_state_sig(round_num)
-	var march: float = ring_march_px()
-	var pulse: float = map_pulse_phase()
-	var has_beacon: bool = controller != null and (controller.docked_at != "" or controller.is_in_transit())
-	var motion_changed: bool = not is_equal_approx(march, _map_last_ring_march) or (has_beacon and not is_equal_approx(pulse, _map_last_pulse_phase))
-	var layout_changed: bool = _map_dirty or sig != _map_layout_sig
-	if layout_changed:
-		_map_dirty = false
-		_map_layout_sig = sig
-		_map_layout_cache = map_layout(round_num)
-		var card_plate: Control = _route_card.get("plate")
-		var card_spot: Variant = _map_layout_cache.get("card_spot")
-		if card_plate != null and card_plate.visible and card_spot != null:
-			var target_pos := Vector2(card_spot)
-			if card_plate.position != target_pos:
-				card_plate.position = target_pos
-	if layout_changed or motion_changed:
-		_map_last_ring_march = march
-		_map_last_pulse_phase = pulse
-		tactical_map_panel.queue_redraw()
+	map_view.refresh_map_layout(controller, hud, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, ring_march_px(), map_pulse_phase())
 
 
 func _draw_map() -> void:
-	if tactical_map == null or tactical_map_panel == null:
-		return
-	var round_num: int = controller.get_current_round() if controller != null else 0
-	var center: Vector2 = _map_center()
-	var sig: Array = _map_state_sig(round_num)
-	var layout: Dictionary = _map_layout_cache if (not _map_layout_cache.is_empty() and sig == _map_layout_sig) else map_layout(round_num)
-	var discs: Dictionary = layout["discs"]
-	var texts: Dictionary = layout["texts"]
-	var offsets: Dictionary = layout["offsets"]
-	# Flat ligne claire: the tilted orbital plane, then ink orbit rings (near half heavier).
-	_draw_orbit_plane()
-	var stations: Array = tactical_map.get_stations()
-	for st in stations:
-		var ring_active: bool = st == hud.active_station
-		var ring_color: Color = HudTheme.RUST if ring_active else HudTheme.INK
-		if st == "luna":
-			continue  # Luna orbits Earth: no ring of its own at all
-		var pos_m: Vector2 = tactical_map.get_station_screen_pos(st, round_num)
-		_draw_orbit(pos_m.distance_to(SolTacticalMap.MAP_CENTER), ring_color, Vector2(discs[st]), ring_active)
-	# Lane pass: route preview, rival lanes and player transit lane stay under planets/labels.
-	var plan: Dictionary = _route_card_plan()
-	if not plan.is_empty() and discs.has(hud.active_station) and discs.has(controller.docked_at):
-		var belt_lane: bool = int(plan["toll"]) > 0
-		tactical_map_panel.draw_dashed_line(Vector2(discs[controller.docked_at]), Vector2(discs[hud.active_station]), HudTheme.TEAL_DARK if hud.active_lane != "" else (HudTheme.RUST if belt_lane else HudTheme.INK), 3.0, 10.0, true)
-	for v in layout["rivals"]:
-		tactical_map_panel.draw_dashed_line(Vector2(v["start"]), Vector2(v["end"]), HudTheme.SLATE, 2.0, 8.0, true)
-	var player_voyage: Dictionary = tactical_map.get_player_transit(round_num)
-	if not player_voyage.is_empty():
-		var pa: Vector2 = _map_point(Vector2(player_voyage["start_pos"]))
-		var pb: Vector2 = _map_point(Vector2(player_voyage["end_pos"]))
-		var plane: Color = HudTheme.RUST if bool(player_voyage["is_belt"]) else HudTheme.INK
-		tactical_map_panel.draw_dashed_line(pa, pb, plane, 3.0, 10.0, true)
-	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
-	var fs: int = scaled_size(MAP_FONT_SIZE)
-	var docked: String = controller.docked_at if controller != null else ""
-	# MapNode: Sol is ochre; a station is teal, rust when the ship is docked there, and
-	# wears the dashed ochre ring when docked or picked with LT/RT.
-	if not MapIcons.draw_icon(tactical_map_panel, MapIcons.SOL_ID, center):
-		HudTheme.draw_flat_disc(tactical_map_panel, center, SolTacticalMap.SOL_NODE_RADIUS_PX, HudTheme.OCHRE, HudTheme.OCHRE_DARK)
-	for st in stations:
-		var pos: Vector2 = discs[st]
-		var is_docked: bool = st == docked
-		if is_docked or (docked != "" and st == hud.active_station):
-			_draw_dashed_ring(pos, SolTacticalMap.STATION_NODE_RADIUS_PX + 13.0, HudTheme.OCHRE, 4.0, ring_march_px())
-		if is_docked and motion_active():
-			var pulse_p: float = map_pulse_phase()
-			var beacon_r: float = map_beacon_radius(SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0, 12.0)
-			var beacon_a: float = (1.0 - pulse_p) * 0.75
-			if beacon_a > 0.0:
-				tactical_map_panel.draw_arc(pos, beacon_r, 0.0, TAU, 32, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, beacon_a), 2.0, true)
-		if not MapIcons.draw_icon(tactical_map_panel, st, pos, MapIcons.depth_scale(_map_depth(pos))):
-			HudTheme.draw_flat_disc(tactical_map_panel, pos, SolTacticalMap.STATION_NODE_RADIUS_PX, HudTheme.RUST if is_docked else HudTheme.TEAL, HudTheme.RUST_DARK if is_docked else HudTheme.TEAL_DARK)
-	_draw_map_text(font, Vector2(layout["sol_pos"]), str(layout["sol_text"]), fs, HudTheme.INK)
-	for st in stations:
-		var wrap_info: Dictionary = layout["wrapped"].get(st, {})
-		if wrap_info.is_empty():
-			_draw_map_text(font, Vector2(discs[st]) + Vector2(offsets[st]), str(texts[st]), fs, HudTheme.RUST_DARK if st == docked else HudTheme.INK)
-		else:
-			var lines: PackedStringArray = str(texts[st]).split("\n")
-			var origin: Vector2 = Vector2(discs[st]) + Vector2(offsets[st])
-			var full_w: float = 0.0
-			for ln in lines:
-				full_w = maxf(full_w, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
-			var line_h: float = font.get_ascent(fs) + font.get_descent(fs) + MAP_LABEL_LINE_GAP
-			for i in lines.size():
-				var lw: float = font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				var dx: float = (full_w - lw) * 0.5 if bool(wrap_info["centered"]) else 0.0
-				_draw_map_text(font, origin + Vector2(dx, line_h * i), lines[i], fs, HudTheme.RUST_DARK if st == docked else HudTheme.INK)
-	_draw_rival_fleets(layout)
-	_draw_player_ship(round_num, font, discs, layout)
+	var motion_on: bool = motion_active()
+	map_view.draw_map(controller, loop, hud, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, motion_on, ring_march_px(), map_pulse_phase(), map_beacon_radius(SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0, 12.0), map_beacon_radius(14.0, 10.0))
 
 
 func _draw_map_text(font: Font, at: Vector2, text: String, fs: int, color: Color) -> void:
-	tactical_map_panel.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, HudTheme.PAPER)
-	tactical_map_panel.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
+	map_view.draw_map_text(font, at, text, fs, color)
 
 
-## A free spot for a small map tag of width `w` beside `hull`: the first of eight around
-## it that stays on the panel and clear of every node, station label and earlier tag.
-## Returns null when none is free (the hull is then drawn without its tag). Appends the
-## box it takes to `placed`.
 func _free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionary, placed: Array) -> Variant:
-	var ascent: float = font.get_ascent(fs)
-	var height: float = ascent + font.get_descent(fs)
-	var bounds: Rect2 = _map_label_bounds()
-	var gap: float = 10.0
-	# A hull leaving a body sits on its (now larger) disc, so the ring of spots repeats one disc out.
-	var far: float = SolTacticalMap.STATION_NODE_RADIUS_PX + gap
-	var spots: Array = [Vector2(-w * 0.5, -gap - 2.0), Vector2(-w * 0.5, gap + height), Vector2(gap, height * 0.35), Vector2(-gap - w, height * 0.35),
-			Vector2(gap, -gap), Vector2(-gap - w, -gap), Vector2(gap, gap + height), Vector2(-gap - w, gap + height)]
-	spots.append_array([Vector2(-w * 0.5, -far - 2.0), Vector2(-w * 0.5, far + height), Vector2(far, height * 0.35), Vector2(-far - w, height * 0.35),
-			Vector2(far, -far), Vector2(-far - w, -far), Vector2(far, far + height), Vector2(-far - w, far + height)])
-	for off in spots:
-		var box := Rect2(hull + off + Vector2(0.0, -ascent), Vector2(w, height)).grow(4.0)  # 4 px air: tags never touch the SOL tag
-		if _map_label_fits(box, "", discs, placed, bounds) and not SolTacticalMap.circle_hits_rect(hull, 8.0, box):
-			placed.append(box)
-			return hull + off
-	return null
+	return map_view.free_tag_pos(hull, w, font, fs, discs, placed, ticker_panel)
 
 
-## Rival fleets in flight (Epic 3 task 10): a thin dashed slate lane, a small bone hull
-## with an ink contour, and the fleet's short tag where the layout found room for it. The
-## player's own ship is drawn after, so it stays on top where lanes cross.
 func _draw_rival_fleets(layout: Dictionary) -> void:
-	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
-	var fs: int = scaled_size(MAP_FONT_SIZE)
-	var rivals: Array = layout["rivals"]
-	for v in rivals:
-		var start_pt: Vector2 = Vector2(v["start"])
-		var end_pt: Vector2 = Vector2(v["end"])
-		var heading: float = (end_pt - start_pt).angle() + PI * 0.5
-		var hull_pos: Vector2 = Vector2(v["hull"])
-		var arch: String = FleetView.FREIGHTER if str(v.get("fleet", "")).begins_with("baron") else FleetView.SCOUT
-		if not MapIcons.draw_vessel(tactical_map_panel, arch, hull_pos, heading, 18.0):
-			HudTheme.draw_flat_disc(tactical_map_panel, hull_pos, 6.0, HudTheme.BONE, HudTheme.INK)
-		if v["spot"] != null:
-			var spot: Vector2 = v["spot"]
-			var tag: String = str(v["tag"])
-			tactical_map_panel.draw_string_outline(font, spot, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, HudTheme.PAPER)
-			tactical_map_panel.draw_string(font, spot, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, HudTheme.SLATE)
+	map_view.draw_rival_fleets(layout, settings.text_scale)
 
 
-## The player's ship on its lane, drawn over the stations (its dashed lane was drawn in
-## the lane pass beneath nodes and labels): an illustrated vessel transit marker (or small
-## ochre disc fallback), and a YOU tag.
-func _draw_player_ship(round_num: int, font: Font, _discs: Dictionary, layout: Dictionary) -> void:
-	var voyage: Dictionary = tactical_map.get_player_transit(round_num)
-	if voyage.is_empty():
-		return
-	var a: Vector2 = _map_point(Vector2(voyage["start_pos"]))
-	var b: Vector2 = _map_point(Vector2(voyage["end_pos"]))
-	var ship: Vector2 = _map_point(Vector2(voyage["pos"]))
-	var heading: float = (b - a).angle() + PI * 0.5
-	var arch: String = FleetView.HAULER
-	if controller != null and controller.ships.size() > 0:
-		arch = FleetView.archetype_of(controller.ships[0])
-	if motion_active():
-		var pulse_p: float = map_pulse_phase()
-		var ship_r: float = map_beacon_radius(14.0, 10.0)
-		var ship_a: float = (1.0 - pulse_p) * 0.8
-		if ship_a > 0.0:
-			tactical_map_panel.draw_arc(ship, ship_r, 0.0, TAU, 24, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, ship_a), 2.0, true)
-	if not MapIcons.draw_vessel(tactical_map_panel, arch, ship, heading, 24.0):
-		HudTheme.draw_flat_disc(tactical_map_panel, ship, 9.0, HudTheme.OCHRE, HudTheme.OCHRE_DARK)
-	_draw_map_text(font, Vector2(layout["ship_tag"]), tr("MAP_SHIP_TAG"), scaled_size(MAP_FONT_SIZE), HudTheme.RUST_DARK)
+func _draw_player_ship(round_num: int, font: Font, discs: Dictionary, layout: Dictionary) -> void:
+	map_view.draw_player_ship(round_num, controller, tactical_map, font, discs, layout, settings.text_scale, motion_active(), map_pulse_phase(), map_beacon_radius(14.0, 10.0))
 
 
 

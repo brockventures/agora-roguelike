@@ -411,7 +411,7 @@ func test_main_60hz_thrash_gates_ticker_card_focus_and_map_draw() -> String:
 	var map_layout_pure: bool = plate.position == sentinel_pos and layout.get("card_spot") != null
 
 	# _draw_dashed_ring uses draw_multiline instead of per-dash draw_arc calls.
-	var src: String = FileAccess.get_file_as_string(MAIN_SCRIPT_PATH)
+	var src: String = FileAccess.get_file_as_string("res://ui/tactical_map_view.gd")
 	var ring_idx: int = src.find("func _draw_dashed_ring(")
 	var ring_end: int = src.find("\nfunc ", ring_idx + 1)
 	var ring_body: String = src.substr(ring_idx, ring_end - ring_idx)
