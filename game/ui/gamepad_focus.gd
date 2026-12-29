@@ -446,12 +446,6 @@ func execute_focused_order() -> Dictionary:
 				_note_rejection(rej_cap)
 				return rej_cap
 
-			if order_qty <= 0:
-				last_rejection_reason = "INVALID_QUANTITY"
-				var rej_zero_buy: Dictionary = {"ok": false, "reason": last_rejection_reason, "order_qty": order_qty}
-				_note_rejection(rej_zero_buy)
-				return rej_zero_buy
-
 			## Deduct CR and credit cargo
 			rc.cr -= total_cost + fee
 			var current_cargo: int = int(rc.cargo.get(commodity, 0))
@@ -470,11 +464,6 @@ func execute_focused_order() -> Dictionary:
 				}
 				_note_rejection(rej_cargo)
 				return rej_cargo
-			if order_qty <= 0:
-				last_rejection_reason = "INVALID_QUANTITY"
-				var rej_zero_sell: Dictionary = {"ok": false, "reason": last_rejection_reason, "order_qty": order_qty}
-				_note_rejection(rej_zero_sell)
-				return rej_zero_sell
 			## Deduct cargo and credit CR
 			var remaining_cargo: int = current_cargo - order_qty
 			if remaining_cargo <= 0:
@@ -482,11 +471,6 @@ func execute_focused_order() -> Dictionary:
 			else:
 				rc.cargo[commodity] = remaining_cargo
 			rc.cr += maxi(0, total_cost - fee)
-	elif order_qty <= 0:
-		last_rejection_reason = "INVALID_QUANTITY"
-		var rej_zero_norc: Dictionary = {"ok": false, "reason": last_rejection_reason, "order_qty": order_qty}
-		_note_rejection(rej_zero_norc)
-		return rej_zero_norc
 
 	if rc != null:
 		rc.record_audit_trade(order_qty)

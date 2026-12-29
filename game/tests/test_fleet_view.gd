@@ -233,3 +233,40 @@ func test_display_only_keys_leave_the_save_and_the_pin_alone() -> String:
 	if TravelTest.NEVER_TRAVELS_HASH != "b30e7504c6f13e8c33288f628cc2337e913462b52f0d7193e635ffa5ddd65afc":
 		return "NEVER_TRAVELS_HASH moved"
 	return "ok"
+
+
+func test_fleet_panel_renders_drydock_upgrades_and_contracts_in_bounds() -> String:
+	var scene := _scene(_fleet_of(3))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 5000
+	rc.attach_contracts()
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.upgrade_cursor = 1
+	scene._refresh_readouts()
+	var t: Array = _texts(scene.fleet_panel)
+	for want in ["DRYDOCK · L/R · A FIT", "CONTRACTS", "T0/3"]:
+		if not t.has(want):
+			scene.free()
+			return "missing '%s' in %s" % [want, str(t)]
+	var u_rows: Array = scene._fleet["u_rows"]
+	var bg0: HudKit.Plate = u_rows[0]["bg"]
+	var bg1: HudKit.Plate = u_rows[1]["bg"]
+	if bg0.fill == HudTheme.OCHRE or bg1.fill != HudTheme.OCHRE:
+		scene.free()
+		return "upgrade cursor highlight should sit on slot 1"
+	var p_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	for c in scene.fleet_panel.find_children("*", "Label", true, false):
+		var l := c as Label
+		if not l.visible or l.text == "":
+			continue
+		if not p_rect.encloses(Rect2(l.position, l.size)):
+			var err: String = "%s escapes FleetPanel %s: %s" % [l.name, str(p_rect), str(Rect2(l.position, l.size))]
+			scene.free()
+			return err
+	var bottom: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
+	var ticker_top: float = scene.ticker_panel.position.y
+	scene.free()
+	if bottom > ticker_top:
+		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
+	return "ok"

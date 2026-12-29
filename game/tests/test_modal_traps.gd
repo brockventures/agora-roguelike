@@ -87,7 +87,9 @@ func _raise(scene: Node, kind: String) -> bool:
 ## What the closing action is, per kind: the actions that are live behind the modal.
 func _live(kind: String) -> Array:
 	match kind:
-		"crisis", "monopoly":
+		"crisis":
+			return [M0Loop.ACT_UP, M0Loop.ACT_DOWN, M0Loop.ACT_SUBMIT, M0Loop.ACT_CHAPTER_11]
+		"monopoly":
 			return [M0Loop.ACT_SUBMIT, M0Loop.ACT_CHAPTER_11]
 		"contract":
 			return [M0Loop.ACT_SUBMIT, M0Loop.ACT_CANCEL, M0Loop.ACT_CHAPTER_11]
@@ -109,7 +111,7 @@ func _live(kind: String) -> Array:
 func _state(scene: Node) -> Array:
 	var loop: M0Loop = scene.loop
 	var rc: RunController = scene.controller
-	return [loop._capture_focus(), rc.cr, rc.cargo.duplicate(), rc.sim_clock.speed, rc.sim_clock.paused, loop.total_fills, loop.overlay_state, loop.collapse_phase, loop.perk_cursor, loop.policy_cursor, rc.docked_at, rc.profile.severance_points]
+	return [loop._capture_focus(), rc.cr, rc.cargo.duplicate(), rc.sim_clock.speed, rc.sim_clock.paused, loop.total_fills, loop.overlay_state, loop.collapse_phase, loop.perk_cursor, loop.policy_cursor, loop.crisis_cursor, rc.docked_at, rc.profile.severance_points]
 
 
 func test_every_modal_traps_the_gamepad() -> String:
@@ -138,7 +140,7 @@ func test_every_modal_traps_the_gamepad() -> String:
 		var e := InputEventJoypadButton.new()
 		e.button_index = JOY_BUTTON_DPAD_DOWN
 		e.pressed = true
-		if kind != "perks" and kind != "policy" and loop.handle_input(e):
+		if kind != "perks" and kind != "policy" and kind != "crisis" and loop.handle_input(e):
 			bad.append("%s: a D-pad press was consumed behind the modal" % kind)
 		# The mouse is swallowed by the blocker and the dim shows.
 		if not scene._blocker.visible or scene._blocker.mouse_filter != Control.MOUSE_FILTER_STOP:
@@ -611,4 +613,49 @@ func test_resolution_focus_bar_visible_on_hearing_and_sovereign_decree() -> Stri
 	var sov_visible: bool = scene.resolution_focus_bar.visible
 	scene.free()
 	return "ok" if sov_visible else "resolution_focus_bar must be visible on OVERLAY_SOVEREIGN_DECREE"
+
+
+func test_saved_monopoly_loads_into_monopoly_overlay() -> String:
+	var rc := RunController.new(null, 9, null, {}, TPR)
+	rc.world = Barons.for_new_run()
+	rc.cr = 100000
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	# Round-trip through RunSave so world is preserved and _monopoly_signalled starts fresh (false) as on load.
+	var snap: Dictionary = RunSave.capture(rc, StationMarket.new(), Bags.new("m0", null, rc.run_seed))
+	var restored: Dictionary = RunSave.restore(snap)
+	if not bool(restored.get("ok", false)):
+		return "RunSave.restore failed: %s" % str(restored)
+	var loaded: RunController = restored["controller"]
+	if loaded == null or not loaded.has_monopoly() or loaded.rescue != null:
+		return "loaded run should hold monopoly with no rescue open"
+	var hud := OrbitalHUD.new(loaded)
+	var lp := M0Loop.new(hud)
+	if lp.overlay_state != M0Loop.OVERLAY_MONOPOLY or not loaded.sim_clock.paused:
+		return "expected OVERLAY_MONOPOLY with paused clock on load, got overlay=%s paused=%s" % [lp.overlay_state, str(loaded.sim_clock.paused)]
+	return "ok"
+
+
+func test_start_next_run_clears_depart_focus_and_toasts() -> String:
+	var scene := _scene()
+	var loop: M0Loop = scene.loop
+	var f: GamepadFocus = loop.hud.gamepad_focus
+	loop.last_depart_reason = "INSUFFICIENT_FUEL"
+	loop.last_depart_check = {"fuel_units": 12}
+	f.active_side = GamepadFocus.OrderSide.SELL
+	f.ladder_index = 3
+	f.order_qty = 17
+	scene.toasts.push(ToastTray.KIND_INFO, "STALE TOAST")
+	loop.start_next_run()
+	var f2: GamepadFocus = loop.hud.gamepad_focus
+	var ok: bool = (
+		loop.last_depart_reason == ""
+		and loop.last_depart_check.is_empty()
+		and f2.active_side == GamepadFocus.OrderSide.BUY
+		and f2.ladder_index == 0
+		and f2.order_qty == GamepadFocus.DEFAULT_ORDER_QTY
+		and scene.toasts.toasts.is_empty()
+	)
+	scene.free()
+	return "ok" if ok else "start_next_run leaked state (depart=%s side=%d ladder=%d qty=%d toasts=%d)" % [loop.last_depart_reason, int(f2.active_side), f2.ladder_index, f2.order_qty, scene.toasts.toasts.size()]
 

@@ -60,6 +60,8 @@ func _play_until(done: Callable, max_frames: int = 60000) -> bool:
 			return true
 		if loop.overlay_state == M0Loop.OVERLAY_CRISIS and not done.call():
 			loop.acknowledge_crisis()
+		elif loop.overlay_state == M0Loop.OVERLAY_CONTRACT and not done.call():
+			loop.decline_contract()
 		elif loop.overlay_state == M0Loop.OVERLAY_NONE and main.controller.sim_clock.paused and not main.controller.pending_bankruptcy:
 			main.controller.sim_clock.resume()
 		loop.advance(FRAME)

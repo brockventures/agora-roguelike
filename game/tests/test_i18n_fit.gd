@@ -1380,3 +1380,41 @@ func test_crisis_dilemma_and_hearing_fit_at_every_text_scale() -> String:
 	if judged < 40:
 		return "judged only %d dilemma/hearing labels" % judged
 	return "ok" if bad.is_empty() else "dilemma/hearing overflow (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]
+
+
+func test_fleet_panel_fits_at_every_text_scale() -> String:
+	var bad: Array = []
+	var judged: int = 0
+	for locale in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(locale)
+		for scale in AccessibilitySettings.TEXT_SCALES:
+			var scene := _scene()
+			scene.settings.text_scale = scale
+			scene.apply_text_scale()
+			var rc: RunController = scene.controller
+			rc.attach_contracts()
+			rc.cr = 50000
+			rc.ships = []
+			for i in 3:
+				rc.ships.append({"id": "fit_%d" % i, "hull_value_cr": 0, "archetype": FleetView.ARCHETYPES[i % 5], "hull_pct": 88, "shield_pct": 40})
+			rc.cargo = {"FRAG": 10, "FUEL": 10, "FOOD": 10, "ORE": 10, "MACHINERY": 10}
+			scene.loop.set_tab(M0Loop.Tab.FLEET)
+			scene.loop.upgrade_cursor = 2
+			scene._refresh_readouts()
+			_seen = {}
+			var rows: Array = []
+			_snap(scene, "fleet", rows)
+			for row in rows:
+				if not _node_path(row[1]).contains("FleetPanel"):
+					continue
+				judged += 1
+				for f in row[5]:
+					bad.append("%s %.2fx: %s" % [locale, scale, f])
+			var bottom: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
+			if bottom > scene.ticker_panel.position.y + 0.5:
+				bad.append("%s %.2fx: FleetPanel bottom %.1f overlaps TickerPanel %.1f" % [locale, scale, bottom, scene.ticker_panel.position.y])
+			scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	if judged < 50:
+		return "judged only %d FleetPanel labels" % judged
+	return "ok" if bad.is_empty() else "FleetPanel overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]

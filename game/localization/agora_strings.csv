@@ -1,5 +1,5 @@
 keys,en
-HUD_TITLE,AGORA
+HUD_TITLE,SHORT THE SUN
 HUD_PAUSED,PAUSED
 HUD_SPEED_FMT,%dx
 LANG_EN,EN
@@ -113,7 +113,7 @@ HL_MOVE_UP,MOVE: %s firms up %.1f%% to %.1f at %s
 HL_MOVE_DOWN,MOVE: %s eases down %.1f%% to %.1f at %s
 HL_REFINANCE,QUARTERLY REFINANCING: Central bank debt tranche rolled at current interest rate.
 HL_CH11_WARNING,"CHAPTER 11 WARNING: Insolvent (Shortfall: %d CR, Total Debt: %d CR)"
-HL_STAGE,SOL EMERGENCY LEVEL ESCALATION: Run stage advanced to %s
+HL_STAGE,SOL EMERGENCY: Stage escalated to %s
 HL_COLLAPSE,SOVEREIGN DEFAULT: Sol System asset seizure initiated. Run collapsed.
 HL_MARGIN_CALL,MARGIN CALL: %d CR drained from your account
 REJ_NOT_DOCKED,Not docked at %s
@@ -367,8 +367,8 @@ HUD_TICKET_BUY,BUY @ %s
 HUD_TICKET_SELL,SELL @ %s
 HUD_TICKET_QTY,QTY · D-PAD
 HUD_TICKET_QTY_VALUE,◂ %d ▸
-HUD_TICKET_TOTAL,TOTAL · CARGO
-HUD_TICKET_TOTAL_VALUE,%s CR · %d/%d
+HUD_TICKET_TOTAL,TOTAL
+HUD_TICKET_TOTAL_VALUE,%s CR
 HUD_TICKET_STOCK,STN STOCK
 HUD_TICKET_STOCK_VALUE,%d UNITS
 HUD_TICKET_HOLD,VESSEL HOLD
@@ -390,7 +390,7 @@ HUD_BULLET,· %s
 HUD_CRISIS_MODAL_EYEBROW,CRISIS · %s
 HUD_CR_VALUE,%s CR
 HUD_PERK_TIER,T%d
-BOARD_BASE,BASE %.1f · NO LIVE BOOK
+BOARD_BASE,BASE %.1f
 BOARD_STICK,R-STICK ▴▾
 BOARD_EYEBROW,%s · %s
 BOARD_COL_COMMODITY,COMMODITY
@@ -415,6 +415,15 @@ FLEET_MANIFEST,CARGO MANIFEST
 FLEET_HOLD_EMPTY,HOLD EMPTY
 FLEET_NAV,D-PAD ▴▾
 FLEET_NO_HOLD,—
+FLEET_DRYDOCK,DRYDOCK · L/R · A FIT
+FLEET_UPG_MAX,MAX
+FLEET_UPG_LOCKED,RD %d
+FLEET_UPG_PRICE,%s CR
+FLEET_UPG_TIER,T%d/%d
+FLEET_CONTRACTS,CONTRACTS
+FLEET_CONTRACTS_NONE,No active contracts or offers
+FLEET_CONTRACT_ACTIVE,%d %s -> %s · %d RD
+FLEET_CONTRACT_OFFER,OFFER: %d %s -> %s · %d RD
 CH11_EYEBROW,INSOLVENCY
 CONTRACT_EYEBROW,DEFENSE CONTRACT
 SUM_EYEBROW,RUN OVER
@@ -576,7 +585,7 @@ ONB_CH11_TITLE,Restructuring complete. Congratulations!
 ONB_CH11_1,Debt wiped. The clock was not.
 ONB_CH11_2,Severance banked: %d. Perks are bought when this run ends.
 ONB_PERKS_TITLE,Benefits update
-ONB_PERKS_1,Benefits update: Severance buys permanent perks. The cheapest costs %d.
+ONB_PERKS_1,Severance buys permanent perks. The cheapest costs %d.
 ONB_POLICY_TITLE,Policy briefing
 ONB_POLICY_1,"Welcome to the Policy Committee. D-pad selects a directive, A adopts it. It stays in force until this run ends. Your Golden Parachutes are unaffected."
 HUD_PROMPT_NEXT,Next
@@ -620,7 +629,7 @@ SUM_CAUSE_DEMO_LIMIT,Next Fest demo run limit reached (3 Quarters / 90 Rounds)
 DEMO_SUM_EYEBROW,STEAM NEXT FEST DEMO
 DEMO_SUM_TITLE,DEMO COMPLETE // 3 QUARTERS SURVIVED
 DEMO_COMPLETE_BODY,"You have reached the end of the 3-quarter Steam Next Fest demo window. The Sol System stands on the brink of corporate consolidation."
-DEMO_WISHLIST_PROMPT,Wishlist Agora Station on Steam to unlock the full 120-round campaign and Sol Rescue.
+DEMO_WISHLIST_PROMPT,Wishlist Short the Sun on Steam to unlock the full 120-round campaign and Sol Rescue.
 SUM_CAUSE_NATIONALIZED,Nationalized by Sol System Government
 SUM_CAUSE_SOVEREIGN_BUYOUT,Sovereign Buyout: Sol State Privatized
 SOVEREIGN_DECREE_TITLE,EMERGENCY SOVEREIGN EXPROPRIATION DECREE
@@ -649,7 +658,7 @@ HUD_ACT_EXECUTE,EXECUTE
 HUD_ACT_LOCKED,LOCKED
 HUD_ACT_DISMISS,DISMISS
 HL_SOVEREIGN_BRIBED,"DECREE REVOKED: Sol Cabinet bought off. Nationalization proceedings terminated."
-HL_SOVEREIGN_DEBT_CHOKED,"DECREE WITHDRAWN: Sol Treasury defaults under corporate debt leverage. State capitulates."
+HL_SOVEREIGN_DEBT_CHOKED,"DECREE WITHDRAWN: Sol Treasury defaults under corporate debt leverage."
 HL_SOVEREIGN_PRIVATIZED,"STATE PRIVATIZED: Sol System Government acquired as a wholly owned corporate subsidiary!"
 TITLE_WORDMARK,SHORT THE SUN
 TITLE_SUBTITLE,SOL EXCHANGE

@@ -463,10 +463,9 @@ func test_type_roles_match_spec_and_the_theme_default_is_archivo_body() -> Strin
 func test_command_deck_dedupes_card_held_and_gates_ch11_prompt() -> String:
 	var scene := _scene()
 	var card_held: Label = scene._card["held"]
-	var card_rule: Control = scene._card["rule"]
-	if card_held.visible or card_rule.visible:
+	if card_held.visible or scene._card.has("rule"):
 		scene.free()
-		return "duplicated CardHeld header or rule is still visible"
+		return "duplicated CardHeld header or dead rule plate is still present"
 	var solvent_prompts: Array = scene.prompts()
 	for p in solvent_prompts:
 		if str(p[1]) == scene.tr("HUD_PROMPT_CH11"):
@@ -569,6 +568,6 @@ func test_sleep_dim_reduced_motion_toasts_mipmaps_and_wordmark_locale() -> Strin
 		return "sleep_modal visible must show _dim backdrop"
 	if not no_pop or not no_shake:
 		return "reduced_motion left toast pop/shake active (pop=%s shake=%s)" % [str(no_pop), str(no_shake)]
-	if wm_pseudo != want_pseudo or wm_en != "AGORA":
+	if wm_pseudo != want_pseudo or wm_en != "SHORT THE SUN":
 		return "wordmark did not refresh on locale swap: pseudo=%s en=%s" % [wm_pseudo, wm_en]
 	return "ok"

@@ -305,3 +305,36 @@ func test_title_text_scale_and_footer_clearance() -> String:
 	if foot_sz != int(round(float(TitleScreen.FOOTER_SIZE) * 1.3)):
 		return "footer did not scale to 1.3x: %d" % foot_sz
 	return "ok"
+
+
+func test_title_disabled_continue_alpha_and_locale_retranslation() -> String:
+	var store := _store()
+	var p := MetaProfile.new()
+	p.rescues_completed = 1
+	p.consultants = ["enforcement"] as Array[String]
+	store.save_profile(p)
+	Loc.set_locale(Loc.LOCALE_EN)
+	var t := _title(store, [])
+	var cont: Button = t.menu_buttons[1]
+	var dis_sb := cont.get_theme_stylebox("disabled") as StyleBoxFlat
+	var dis_col: Color = cont.get_theme_color("font_disabled_color")
+	var en_wm: String = t._word_label.text
+	var en_sub: String = t._sub_label.text
+	var en_foot: String = t._foot_label.text
+	var en_cap: String = t._capture_label.text
+	var en_btn0: String = t.menu_buttons[0].text
+	t.settings.set_locale(Loc.LOCALE_PSEUDO)
+	t._on_settings_changed()
+	var ps_wm: String = t._word_label.text
+	var ps_sub: String = t._sub_label.text
+	var ps_foot: String = t._foot_label.text
+	var ps_cap: String = t._capture_label.text
+	var ps_btn0: String = t.menu_buttons[0].text
+	Loc.set_locale(Loc.LOCALE_EN)
+	_release(t)
+	_cleanup(store)
+	if not is_equal_approx(dis_sb.bg_color.a, 0.65) or not is_equal_approx(dis_col.a, 0.8):
+		return "disabled Continue alpha wrong: fill=%.2f font=%.2f" % [dis_sb.bg_color.a, dis_col.a]
+	if ps_wm == en_wm or ps_sub == en_sub or ps_foot == en_foot or ps_cap == en_cap or ps_btn0 == en_btn0:
+		return "title screen text did not re-translate on locale change"
+	return "ok"

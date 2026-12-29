@@ -627,3 +627,46 @@ func test_nothing_scrolls_at_100_percent() -> String:
 	var none: bool = scene.scroll_overflow(notes) == 0.0 and (notes["content"] as Control).position.y == 0.0
 	scene.free()
 	return "ok" if none else "sidebar scrolls at 100%"
+
+
+func test_modal_art_clip_map_label_visibility_and_ticket_130_clearance() -> String:
+	var scene := _scene(1.3)
+	var art_tex: TextureRect = scene._res["art_tex"]
+	if not art_tex.clip_contents or art_tex.texture_filter != CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:
+		scene.free()
+		return "ModalArtTexture must set clip_contents=true and TEXTURE_FILTER_LINEAR_WITH_MIPMAPS"
+	# Verify map_label hides on Market and Fleet tabs so BoardPanel/FleetPanel never collide.
+	scene.loop.set_tab(M0Loop.Tab.MAP)
+	scene._refresh_readouts()
+	var vis_map: bool = scene.map_label.visible
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+	var vis_mkt: bool = scene.map_label.visible
+	scene.loop.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+	var vis_flt: bool = scene.map_label.visible
+	if not vis_map or vis_mkt or vis_flt:
+		scene.free()
+		return "map_label visibility wrong: map=%s market=%s fleet=%s" % [str(vis_map), str(vis_mkt), str(vis_flt)]
+	# Verify TicketStockValue/TicketHoldValue stay above bottom pad prompts and inside 264px at 130%.
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	scene._refresh_readouts()
+	var stock_v: Label = scene._ticket["stock_v"]
+	var hold_v: Label = scene._ticket["hold_v"]
+	var prompts_arr: Array = scene._ticket["prompts"]
+	var min_prompt_y: float = scene.ticket_panel.size.y
+	for pr_node in prompts_arr:
+		var ctrl := pr_node as Control
+		if ctrl.visible:
+			min_prompt_y = minf(min_prompt_y, ctrl.position.y)
+	var stock_bottom: float = stock_v.position.y + stock_v.size.y
+	var hold_bottom: float = hold_v.position.y + hold_v.size.y
+	var panel_h: float = scene.ticket_panel.size.y
+	Loc.set_locale(Loc.LOCALE_EN)
+	scene.free()
+	if not is_equal_approx(panel_h, 264.0):
+		return "TicketPanel height changed from 264.0 to %.1f" % panel_h
+	if stock_bottom > min_prompt_y or hold_bottom > min_prompt_y:
+		return "Ticket stock/hold (%.1f / %.1f) collide with bottom prompts (%.1f)" % [stock_bottom, hold_bottom, min_prompt_y]
+	return "ok"

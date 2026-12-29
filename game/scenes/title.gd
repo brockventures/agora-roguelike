@@ -33,6 +33,9 @@ const BUTTON_REST_FILL: Color = HudTheme.SLATE
 const BUTTON_HOVER_FILL: Color = HudTheme.PAPER
 const BUTTON_FOCUS_FILL: Color = HudTheme.OCHRE
 const BUTTON_PRESSED_FILL: Color = HudTheme.OCHRE_DARK
+const BUTTON_DISABLED_FILL_ALPHA: float = 0.65
+const BUTTON_DISABLED_FONT_ALPHA: float = 0.8
+const MENU_KEYS: Array[String] = ["TITLE_NEW", "TITLE_CONTINUE", "TITLE_SETTINGS", "TITLE_QUIT"]
 const FOOTER_SIZE: int = 14
 const FOOTER_ALPHA: float = 0.6
 const SHADE_COLOR: Color = Color(0.07, 0.06, 0.05)
@@ -65,6 +68,7 @@ var _capture_label: Label = null
 var kit: HudKit = HudKit.new()
 var _drift: Tween = null
 var _last_text_scale: float = -1.0
+var _last_locale: String = ""
 var _held: Dictionary = {}
 var cursor: int = 0
 
@@ -102,6 +106,7 @@ func build_screen() -> void:
 	_build_settings_panel()
 	_apply_crt()
 	_apply_title_scale()
+	_last_locale = Loc.current()
 	_continue_button.disabled = not has_usable_run()
 	_focus_first()
 	_sync_drift()
@@ -297,13 +302,13 @@ func _menu_button(parent: Control, key: String, handler: Callable) -> Button:
 	b.add_theme_stylebox_override("hover", _button_style(BUTTON_HOVER_FILL, true))
 	b.add_theme_stylebox_override("focus", _button_style(BUTTON_FOCUS_FILL, true))
 	b.add_theme_stylebox_override("pressed", _button_style(BUTTON_PRESSED_FILL, false))
-	b.add_theme_stylebox_override("disabled", _button_style(Color(BUTTON_REST_FILL, 0.55), false))
+	b.add_theme_stylebox_override("disabled", _button_style(Color(BUTTON_REST_FILL, BUTTON_DISABLED_FILL_ALPHA), false))
 	b.add_theme_color_override("font_color", HudTheme.BONE)
 	b.add_theme_color_override("font_hover_color", HudTheme.INK)
 	b.add_theme_color_override("font_focus_color", HudTheme.INK)
 	b.add_theme_color_override("font_hover_focus_color", HudTheme.INK)
 	b.add_theme_color_override("font_pressed_color", HudTheme.INK)
-	b.add_theme_color_override("font_disabled_color", Color(HudTheme.BONE_DIM, 0.5))
+	b.add_theme_color_override("font_disabled_color", Color(HudTheme.BONE_DIM, BUTTON_DISABLED_FONT_ALPHA))
 	b.pressed.connect(handler)
 	parent.add_child(b)
 	menu_buttons.append(b)
@@ -377,6 +382,20 @@ func _layout_settings_panel() -> void:
 	_settings_view.size = Vector2(w, h_total)
 	_settings_panel.size = Vector2(w, h_total)
 	_settings_panel.position = Vector2((float(VIEW_SIZE.x) - w) * 0.5, maxf(40.0, (float(VIEW_SIZE.y) - h_total) * 0.5))
+
+
+func _apply_title_text() -> void:
+	if _word_label != null:
+		_word_label.text = Loc.t("TITLE_WORDMARK")
+	if _sub_label != null:
+		_sub_label.text = Loc.t("TITLE_SUBTITLE")
+	for i in mini(menu_buttons.size(), MENU_KEYS.size()):
+		menu_buttons[i].text = Loc.t(MENU_KEYS[i])
+	if _capture_label != null:
+		_capture_label.text = capture_text()
+		_capture_label.visible = _capture_label.text != ""
+	if _foot_label != null:
+		_foot_label.text = Loc.t("TITLE_FOOTER")
 
 
 func _apply_title_scale() -> void:
@@ -464,6 +483,9 @@ func _refresh_settings() -> void:
 		_dim.visible = settings_menu.is_open
 	_settings_panel.visible = settings_menu.is_open
 	if settings_menu.is_open:
+		if _last_locale != Loc.current():
+			_last_locale = Loc.current()
+			_apply_title_text()
 		if not is_equal_approx(_last_text_scale, settings.text_scale):
 			_last_text_scale = settings.text_scale
 			kit.apply_scale(settings.text_scale)
@@ -474,6 +496,9 @@ func _refresh_settings() -> void:
 
 func _on_settings_changed() -> void:
 	settings.apply_all(not _locale_pinned_by_env())
+	if _last_locale != Loc.current():
+		_last_locale = Loc.current()
+		_apply_title_text()
 	if not is_equal_approx(_last_text_scale, settings.text_scale):
 		_last_text_scale = settings.text_scale
 		kit.apply_scale(settings.text_scale)

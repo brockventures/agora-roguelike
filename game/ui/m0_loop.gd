@@ -2199,9 +2199,14 @@ func start_next_run() -> RunController:
 	tab = Tab.MAP
 	hud.close_trading_overlay()
 	hud.gamepad_focus.set_zone(GamepadFocus.Zone.TACTICAL_MAP)
+	hud.gamepad_focus.active_side = GamepadFocus.OrderSide.BUY
+	hud.gamepad_focus.ladder_index = 0
+	hud.gamepad_focus.order_qty = GamepadFocus.DEFAULT_ORDER_QTY
 	hud.gamepad_focus.last_executed_order = {}
 	hud.gamepad_focus.last_rejection_reason = ""
 	hud.gamepad_focus.last_rejection_payload = {}
+	last_depart_reason = ""
+	last_depart_check = {}
 	total_fills = 0
 	bind_hud(hud)
 	dock_at(M0_STATION)
@@ -2363,6 +2368,8 @@ func _sync_overlay_from_controller() -> void:
 		_set_overlay(OVERLAY_CHAPTER_11)
 	else:
 		_set_overlay(OVERLAY_NONE)
+		if controller.has_monopoly() and controller.rescue == null:
+			_raise_monopoly_if_any()
 		_raise_crisis_if_pending()
 		# A save can hold an unanswered contract offer (autosave runs after it was posted).
 		_raise_contract_if_pending()

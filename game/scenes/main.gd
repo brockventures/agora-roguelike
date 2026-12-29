@@ -396,6 +396,8 @@ func initialize_systems(p_controller: RunController = null, p_dock_start: bool =
 ## The collapse flow replaced the run: follow the loop's new controller.
 func _on_run_restarted(rc: RunController) -> void:
 	controller = rc
+	if toasts != null:
+		toasts.clear()
 	_bind_steam_hooks()
 	_onb_bind_controller()
 	bags = Bags.new("m0", null, rc.run_seed)
@@ -448,7 +450,10 @@ func _setup_crt_pipeline() -> void:
 		if vector_orrery != null:
 			var uniforms: Dictionary = vector_orrery.get_crt_shader_uniforms()
 			for key: String in uniforms:
-				mat.set_shader_parameter(key, uniforms[key])
+				var val: Variant = uniforms[key]
+				if key == "phosphor_tint" and val is Array and (val as Array).size() >= 4:
+					val = Color(float(val[0]), float(val[1]), float(val[2]), float(val[3]))
+				mat.set_shader_parameter(key, val)
 
 
 func set_crt_enabled(p_enabled: bool) -> void:
@@ -2149,18 +2154,19 @@ func _refresh_ticket() -> void:
 	var hold_text: String = tr("HUD_TICKET_HOLD_VALUE") % [held_qty, free_cap]
 	var pr: Array = prompts()
 	var cargo: String = "%d/%d" % [controller.get_total_cargo(), controller.cargo_capacity]
-	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, station_text, pr, cargo, stock_text, hold_text, Loc.current()]):
+	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, station_text, pr, cargo, stock_text, hold_text, Loc.current(), kit.text_scale]):
 		return
 	var t: Dictionary = _ticket
+	var tight: bool = settings.text_scale > 1.0
 	var inner_w: float = ticket_panel.size.x - 2.0 * (HudLayout.BORDER + HudLayout.PAD)
 	var x0: float = HudLayout.BORDER + HudLayout.PAD
-	var y: float = HudLayout.BORDER + 10.0
+	var y: float = HudLayout.BORDER + (6.0 if tight else 10.0)
 	var title: Label = t["title"]
 	title.text = tr("HUD_TICKET_TITLE")
 	var th: float = HudKit.line_height(title)
 	title.position = Vector2(x0, y)
 	title.size = Vector2(kit.natural_width(title, title.text) + 2.0, th)
-	y += th + 4.0
+	y += th + (1.0 if tight else 4.0)
 	# Station row: LT / RT glyphs flank the name (the LT/RT station select).
 	var lt: Control = t["lt"]
 	var rt: Control = t["rt"]
@@ -2182,11 +2188,11 @@ func _refresh_ticket() -> void:
 		sh = maxf(sh, wh)
 		st.position.y = y + (sh - wh) * 0.5
 		st.size.y = wh
-	y += sh + 6.0
+	y += sh + (2.0 if tight else 6.0)
 	# BUY / SELL segmented control.
 	var buy_l: Label = t["buy_l"]
 	var sell_l: Label = t["sell_l"]
-	var seg_h: float = HudKit.line_height(buy_l) + 14.0
+	var seg_h: float = HudKit.line_height(buy_l) + (6.0 if tight else 14.0)
 	var cell_w: float = (inner_w - 6.0) * 0.5
 	var seg: HudKit.Plate = t["seg"]
 	seg.position = Vector2(x0, y)
@@ -2214,8 +2220,8 @@ func _refresh_ticket() -> void:
 	buy_l.size = buy_cell.size
 	sell_l.position = sell_cell.position
 	sell_l.size = sell_cell.size
-	y += seg_h + 6.0
-	# Quantity (left) and total / cargo (right).
+	y += seg_h + (2.0 if tight else 6.0)
+	# Quantity (left) and total (right).
 	var qty_l: Label = t["qty_l"]
 	var qty_v: Label = t["qty_v"]
 	var tot_l: Label = t["total_l"]
@@ -2223,7 +2229,7 @@ func _refresh_ticket() -> void:
 	qty_l.text = tr("HUD_TICKET_QTY")
 	qty_v.text = tr("HUD_TICKET_QTY_VALUE") % f.order_qty
 	tot_l.text = tr("HUD_TICKET_TOTAL")
-	tot_v.text = tr("HUD_TICKET_TOTAL_VALUE") % [_fmt(total), controller.get_total_cargo(), controller.cargo_capacity]
+	tot_v.text = tr("HUD_TICKET_TOTAL_VALUE") % [_fmt(total)]
 	var half: float = inner_w * 0.42
 	var lh_l: float = HudKit.line_height(qty_l)
 	var lh_v: float = HudKit.line_height(qty_v)
@@ -2241,7 +2247,7 @@ func _refresh_ticket() -> void:
 	tot_l.size = Vector2(rw, lh_l)
 	tot_v.position = Vector2(x0 + inner_w - rw, y + lh_l)
 	tot_v.size = Vector2(rw, lh_v2)
-	y += lh_l + maxf(lh_v, lh_v2) + 4.0
+	y += lh_l + maxf(lh_v, lh_v2) + (1.0 if tight else 4.0)
 	# Persistent Inventory: Station Stock (left) and Vessel Hold (right).
 	var stock_l: Label = t["stock_l"]
 	var stock_v: Label = t["stock_v"]
@@ -2269,7 +2275,7 @@ func _refresh_ticket() -> void:
 	# Pad prompts along the foot, flowing left to right.
 	var prompts_nodes: Array = t["prompts"]
 	var px: float = x0
-	var foot: float = ticket_panel.size.y - HudLayout.BORDER - 10.0
+	var foot: float = ticket_panel.size.y - HudLayout.BORDER - (6.0 if tight else 10.0)
 	for i in prompts_nodes.size():
 		var host: Control = prompts_nodes[i]
 		host.visible = i < pr.size()
@@ -2294,7 +2300,6 @@ var _card: Dictionary = {}
 func _build_card() -> void:
 	var p: Panel = card_panel
 	_card["held"] = kit.label(p, "CardHeld", HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR)
-	_card["rule"] = kit.plate(p, Rect2(), HudTheme.INK)
 	var art: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 3.0)
 	art.hatch = true
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -2457,10 +2462,8 @@ func _refresh_card() -> void:
 	var hl: Label = _card["held"]
 	hl.text = held
 	# Hold/cargo readouts live on the adjacent Order Ticket (TicketTotalValue / TicketHoldValue);
-	# hide the duplicated CardHeld header and divider rule while keeping HUD_HELD reachable in code.
+	# hide the duplicated CardHeld header while keeping HUD_HELD reachable in code.
 	hl.visible = false
-	var rule: HudKit.Plate = _card["rule"]
-	rule.visible = false
 	var y1: float = y
 	var bottom: float = card_panel.size.y - HudLayout.BORDER - 8.0
 	var art: HudKit.Plate = _card["art"]
@@ -2704,8 +2707,10 @@ func _update_market_highlight() -> void:
 # --- Fleet tab: hull rows, hull / shield / hold meters, ETA chips (Epic 6 #122) ---
 
 const FLEET_ROWS: int = 3
-const FLEET_LIST_W: float = 400.0
-const FLEET_GAP: float = 20.0
+const FLEET_PANEL_W: float = 1232.0
+const FLEET_LIST_W: float = 340.0
+const FLEET_DETAIL_W: float = 408.0
+const FLEET_GAP: float = 16.0
 const FLEET_ARCH_TONES: Dictionary = {
 	"HAULER": [HudTheme.OCHRE, HudTheme.INK],
 	"INTERCEPTOR": [HudTheme.RUST, HudTheme.BONE],
@@ -2718,7 +2723,7 @@ var _fleet: Dictionary = {}
 var fleet_panel: Panel = null
 
 func _build_fleet() -> void:
-	fleet_panel = _make_panel("FleetPanel", HudLayout.FLEET_RECT, "SidebarPanel")
+	fleet_panel = _make_panel("FleetPanel", Rect2(HudLayout.FLEET_RECT.position, Vector2(FLEET_PANEL_W, HudLayout.FLEET_RECT.size.y)), "SidebarPanel")
 	hud_container.add_child(fleet_panel)
 	var p: Panel = fleet_panel
 	_fleet["eyebrow"] = kit.label(p, "FleetEyebrow", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
@@ -2739,6 +2744,7 @@ func _build_fleet() -> void:
 		})
 	_fleet["hulls"] = hulls
 	_fleet["divider"] = kit.plate(p, Rect2(), HudTheme.INK)
+	_fleet["divider2"] = kit.plate(p, Rect2(), HudTheme.INK)
 	_fleet["d_name"] = kit.label(p, "FleetDetailName", HudTheme.ROLE_TITLE, 17, PAPER_TEXT_COLOR)
 	_fleet["d_tag"] = kit.tag(p, "FleetDetailArch")
 	_fleet["d_state"] = kit.tag(p, "FleetDetailState")
@@ -2759,6 +2765,23 @@ func _build_fleet() -> void:
 			"qty": kit.label(p, "FleetQty%d" % i, HudTheme.ROLE_READOUT, 15, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
 		})
 	_fleet["rows"] = rows
+	_fleet["c_title"] = kit.label(p, "FleetContracts", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	var c_rows: Array = []
+	for i in 2:
+		var cl: Label = kit.label(p, "FleetContract%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR)
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		c_rows.append(cl)
+	_fleet["c_rows"] = c_rows
+	_fleet["u_title"] = kit.label(p, "FleetDrydock", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	var u_rows: Array = []
+	for i in 4:
+		u_rows.append({
+			"bg": kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0),
+			"name": kit.label(p, "FleetUpgName%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR),
+			"tier": kit.label(p, "FleetUpgTier%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR),
+			"status": kit.label(p, "FleetUpgStatus%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
+		})
+	_fleet["u_rows"] = u_rows
 	_fleet["foot_rule"] = kit.plate(p, Rect2(), HudTheme.INK)
 	_fleet["foot"] = kit.label(p, "FleetCargo", HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR)
 	fleet_panel.visible = false
@@ -2777,13 +2800,27 @@ func _refresh_fleet() -> void:
 			manifest.append([c, int(cargo[c])])
 	var status: Dictionary = FleetView.status_of(rc)
 	var cursor: int = loop.selected_hull()
-	if not _changed("fleet", [rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, Loc.current(), kit.text_scale]):
+	var catalog: Array[Dictionary] = FleetView.upgrade_catalog(rc)
+	var upg_cursor: int = FleetView.step_upgrade_cursor(loop.upgrade_cursor, 0)
+	var active_ctrs: Array[Dictionary] = FleetView.active_contracts_of(rc)
+	var offer_station: String = str(status["station"]) if str(status["state"]) == FleetView.STATE_DOCKED else ""
+	var station_offers: Array[Dictionary] = FleetView.station_offers_of(rc, offer_station)
+	var upg_sig: Array = []
+	for item in catalog:
+		upg_sig.append([item["id"], item["current_tier"], item["next_price"], item["locked"], item["maxed"], item["next_unlock_round"]])
+	var ctr_sig: Array = []
+	for a in active_ctrs:
+		ctr_sig.append(["a", a.get("id", ""), a.get("qty_remaining", 0), a.get("commodity", ""), a.get("destination", ""), a.get("rounds_remaining", 0)])
+	for o in station_offers:
+		ctr_sig.append(["o", o.get("id", ""), o.get("qty", 0), o.get("commodity", ""), o.get("destination", ""), o.get("rounds_remaining", 0)])
+	if not _changed("fleet", [rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, Loc.current(), kit.text_scale]):
 		_park_below_map_status(fleet_panel)
 		return
 	var p: Panel = fleet_panel
+	var tight: bool = settings.text_scale > 1.0
 	var x0: float = HudLayout.BORDER + HudLayout.PAD
 	var w: float = p.size.x - 2.0 * x0
-	var y: float = HudLayout.BORDER + 8.0
+	var y: float = HudLayout.BORDER + (5.0 if tight else 8.0)
 	var eb: Label = _fleet["eyebrow"]
 	var ti: Label = _fleet["title"]
 	var nav: Label = _fleet["nav"]
@@ -2799,11 +2836,11 @@ func _refresh_fleet() -> void:
 	nav.visible = rc.ships.size() > 1
 	nav.position = Vector2(x0 + w - 140.0, y + eh + th - HudKit.line_height(nav) - 2.0)
 	nav.size = Vector2(140.0, HudKit.line_height(nav))
-	y += eh + th + 6.0
+	y += eh + th + (3.0 if tight else 6.0)
 	var rule: HudKit.Plate = _fleet["rule"]
 	rule.position = Vector2(HudLayout.BORDER, y)
 	rule.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
-	y += 2.0 + 8.0
+	y += 2.0 + (4.0 if tight else 8.0)
 	var top: float = y
 
 	# --- Left column: the hull list (HullRow) ---
@@ -2840,7 +2877,8 @@ func _refresh_fleet() -> void:
 		kit.set_tag(chip, FleetView.archetype_label(ship), tone[0], tone[1], maxf(84.0, lw - 28.0 - kit.natural_width(nm, nm.text) - 6.0 - hold_w - 14.0))
 		kit.fit_text(st, where, status_w)
 		var sth: float = HudKit.wrapped_height(st, st.text, status_w) if st.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(st)
-		var rh: float = HudKit.line_height(nm) + sth + 14.0
+		var pad_v: float = 4.0 if tight else 5.0
+		var rh: float = HudKit.line_height(nm) + sth + (9.0 if tight else 14.0)
 		st.add_theme_color_override("font_color", HudTheme.INK if sel else (HudTheme.TEAL_DARK if docked else HudTheme.OCHRE_DARK))
 		bg.position = Vector2(x0, ly)
 		bg.size = Vector2(lw, rh)
@@ -2848,21 +2886,21 @@ func _refresh_fleet() -> void:
 		bg.edge = HudTheme.INK
 		bg.visible = sel
 		bg.queue_redraw()
-		mk.position = Vector2(x0 + 10.0, ly + 7.0)
+		mk.position = Vector2(x0 + 10.0, ly + pad_v + 1.0)
 		mk.size = Vector2(16.0, HudKit.line_height(mk))
 		var nw: float = kit.natural_width(nm, nm.text) + 2.0
-		nm.position = Vector2(x0 + 28.0, ly + 5.0)
+		nm.position = Vector2(x0 + 28.0, ly + pad_v)
 		nm.size = Vector2(nw, HudKit.line_height(nm))
-		chip.position = Vector2(x0 + 28.0 + nw + 6.0, ly + 5.0 + (HudKit.line_height(nm) - chip.size.y) * 0.5)
-		st.position = Vector2(x0 + 28.0, ly + 5.0 + HudKit.line_height(nm) + 1.0)
+		chip.position = Vector2(x0 + 28.0 + nw + 6.0, ly + pad_v + (HudKit.line_height(nm) - chip.size.y) * 0.5)
+		st.position = Vector2(x0 + 28.0, ly + pad_v + HudKit.line_height(nm) + 1.0)
 		st.size = Vector2(status_w, sth)
-		cg.position = Vector2(x0 + lw - 10.0 - hold_w, ly + 5.0)
+		cg.position = Vector2(x0 + lw - 10.0 - hold_w, ly + pad_v)
 		cg.size = Vector2(hold_w, HudKit.line_height(cg))
-		ly += rh + 4.0
+		ly += rh + (2.0 if tight else 4.0)
 
-	# --- Right column: the selected hull (stats, ETA, manifest) ---
+	# --- Middle column: the selected hull (stats, ETA, manifest) ---
 	var rx: float = x0 + lw + FLEET_GAP
-	var rw: float = w - lw - FLEET_GAP
+	var rw: float = FLEET_DETAIL_W
 	var ry: float = top
 	var ship_sel = rc.ships[cursor] if cursor < rc.ships.size() else {}
 	var dn: Label = _fleet["d_name"]
@@ -2882,21 +2920,21 @@ func _refresh_fleet() -> void:
 		kit.set_tag(de, tr("FLEET_ETA") % _rounds_text(int(status["eta_rounds"])), HudTheme.INK, HudTheme.BONE, 230.0)
 	var lh: float = HudKit.line_height(dn)
 	dt.position = Vector2(rx + dnw + 6.0, ry + (lh - dt.size.y) * 0.5)
-	ry += lh + 6.0
+	ry += lh + (3.0 if tight else 6.0)
 	ds.position = Vector2(rx, ry)
 	de.position = Vector2(rx + ds.size.x + 6.0, ry)
 	if not docked_now and de.position.x + de.size.x > rx + rw:
-		de.position = Vector2(rx, ry + ds.size.y + 4.0)
-		ry += de.size.y + 4.0
-	ry += ds.size.y + 8.0
+		de.position = Vector2(rx, ry + ds.size.y + 3.0)
+		ry += de.size.y + 3.0
+	ry += ds.size.y + (4.0 if tight else 8.0)
 	var vals: Array = [
 		[tr("FLEET_STAT_HULL"), FleetView.hull_pct(ship_sel), tr("FLEET_PCT") % FleetView.hull_pct(ship_sel), HudTheme.TEAL],
 		[tr("FLEET_STAT_SHIELD"), FleetView.shield_pct(ship_sel), tr("FLEET_PCT") % FleetView.shield_pct(ship_sel), HudTheme.OCHRE],
 		[tr("FLEET_STAT_HOLD"), 0 if rc.cargo_capacity <= 0 else int(round(100.0 * rc.get_total_cargo() / rc.cargo_capacity)), tr("FLEET_HOLD_VALUE") % [rc.get_total_cargo(), rc.cargo_capacity], HudTheme.SLATE],
 	]
 	var stats: Array = _fleet["stats"]
-	var name_w: float = 62.0
-	var val_w: float = 72.0
+	var name_w: float = 96.0
+	var val_w: float = 76.0
 	for i in stats.size():
 		var s: Dictionary = stats[i]
 		var nl: Label = s["name"]
@@ -2904,7 +2942,9 @@ func _refresh_fleet() -> void:
 		var bar: HudKit.Plate = s["bar"]
 		kit.fit_text(nl, vals[i][0], name_w)
 		kit.fit_text(vl, vals[i][2], val_w)
-		var sh: float = maxf(HudKit.line_height(vl), 18.0)
+		var sh: float = maxf(HudKit.line_height(vl), 16.0 if tight else 18.0)
+		var nh_s: float = HudKit.wrapped_height(nl, nl.text, name_w) if nl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(nl)
+		sh = maxf(sh, nh_s)
 		nl.position = Vector2(rx, ry)
 		nl.size = Vector2(name_w, sh)
 		bar.position = Vector2(rx + name_w + 6.0, ry + 3.0)
@@ -2914,14 +2954,15 @@ func _refresh_fleet() -> void:
 		bar.queue_redraw()
 		vl.position = Vector2(rx + rw - val_w, ry)
 		vl.size = Vector2(val_w, sh)
-		ry += sh + 4.0
-	ry += 4.0
+		ry += sh + (2.0 if tight else 4.0)
+	ry += (2.0 if tight else 4.0)
 	var mt: Label = _fleet["m_title"]
 	kit.fit_text(mt, tr("FLEET_MANIFEST") if not manifest.is_empty() else tr("FLEET_HOLD_EMPTY"), rw)
 	mt.position = Vector2(rx, ry)
 	mt.size = Vector2(rw, HudKit.line_height(mt))
 	ry += HudKit.line_height(mt) + 2.0
 	var rows: Array = _fleet["rows"]
+	var row_max_h: float = 0.0
 	for i in rows.size():
 		var r: Dictionary = rows[i]
 		var showm: bool = i < manifest.size()
@@ -2931,31 +2972,133 @@ func _refresh_fleet() -> void:
 			continue
 		var nm2: Label = r["name"]
 		var q: Label = r["qty"]
-		var colw: float = (rw - 16.0) * 0.5
-		var name_col_w: float = colw - 68.0
+		var colw: float = (rw - 12.0) * 0.5
+		var qty_w: float = 48.0
+		var name_col_w: float = colw - qty_w - 4.0
 		kit.fit_text(nm2, Loc.commodity(str(manifest[i][0])), name_col_w)
 		q.text = tr("FLEET_CARGO_QTY") % int(manifest[i][1])
-		var mh: float = HudKit.line_height(nm2)
-		var cx: float = rx + float(i % 2) * (colw + 16.0)
+		var mh: float = HudKit.wrapped_height(nm2, nm2.text, name_col_w) if nm2.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(nm2)
+		row_max_h = maxf(row_max_h, mh)
+		var cx: float = rx + float(i % 2) * (colw + 12.0)
 		nm2.position = Vector2(cx, ry)
 		nm2.size = Vector2(name_col_w, mh)
-		q.position = Vector2(cx + colw - 64.0, ry)
-		q.size = Vector2(64.0, mh)
+		q.position = Vector2(cx + colw - qty_w, ry)
+		q.size = Vector2(qty_w, mh)
 		if i % 2 == 1 or i == manifest.size() - 1:
-			ry += mh + 2.0
+			ry += row_max_h + 2.0
+			row_max_h = 0.0
 
-	var bottom: float = maxf(ly, ry) + 4.0
+	# --- Right column: Drydock Upgrades & Contracts (#215, #217) ---
+	var ux0: float = rx + rw + FLEET_GAP
+	var uw: float = x0 + w - ux0
+	var uy: float = top
+	var ut: Label = _fleet["u_title"]
+	kit.fit_text(ut, tr("FLEET_DRYDOCK"), uw)
+	ut.position = Vector2(ux0, uy)
+	ut.size = Vector2(uw, HudKit.line_height(ut))
+	uy += HudKit.line_height(ut) + (3.0 if tight else 4.0)
+	var u_rows: Array = _fleet["u_rows"]
+	var u_gap_y: float = 3.0 if tight else 4.0
+	var u_pad_x: float = 8.0
+	for i in u_rows.size():
+		var ur: Dictionary = u_rows[i]
+		var showu: bool = i < catalog.size()
+		for ukey in ["bg", "name", "tier", "status"]:
+			(ur[ukey] as CanvasItem).visible = showu
+		if not showu:
+			continue
+		var item: Dictionary = catalog[i]
+		var usel: bool = i == upg_cursor
+		var ubg: HudKit.Plate = ur["bg"]
+		var unm: Label = ur["name"]
+		var utier: Label = ur["tier"]
+		var ustat: Label = ur["status"]
+		var maxed: bool = bool(item.get("maxed", false))
+		var locked: bool = bool(item.get("locked", false))
+		var next_price: int = int(item.get("next_price", 0))
+		var stat_text: String = tr("FLEET_UPG_MAX") if maxed else (tr("FLEET_UPG_LOCKED") % int(item.get("next_unlock_round", 0)) if locked else tr("FLEET_UPG_PRICE") % _fmt(next_price))
+		var tier_text: String = tr("FLEET_UPG_TIER") % [int(item.get("current_tier", 0)), int(item.get("max_tier", 0))]
+		var tier_w: float = minf(56.0, kit.natural_width(utier, tier_text) + 4.0)
+		var stat_w: float = minf(96.0, kit.natural_width(ustat, stat_text) + 4.0)
+		var uname_w: float = maxf(80.0, uw - 2.0 * u_pad_x - tier_w - stat_w - 12.0)
+		kit.fit_text(unm, str(item.get("name", item.get("id", ""))), uname_w)
+		kit.fit_text(utier, tier_text, tier_w)
+		kit.fit_text(ustat, stat_text, stat_w)
+		var unm_h: float = HudKit.wrapped_height(unm, unm.text, uname_w) if unm.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(unm)
+		var cell_h: float = maxf(unm_h, maxf(HudKit.line_height(utier), HudKit.line_height(ustat))) + (4.0 if tight else 6.0)
+		ubg.position = Vector2(ux0, uy)
+		ubg.size = Vector2(uw, cell_h)
+		ubg.fill = HudTheme.OCHRE if usel else HudTheme.PAPER_DEEP
+		ubg.edge = HudTheme.INK
+		ubg.border = 2.0 if usel else 1.0
+		ubg.queue_redraw()
+		var stat_col: Color = HudTheme.INK if usel else (HudTheme.TEAL_DARK if maxed else (HudTheme.RUST_DARK if (locked or rc.cr < next_price) else HudTheme.INK))
+		unm.add_theme_color_override("font_color", HudTheme.INK)
+		utier.add_theme_color_override("font_color", HudTheme.INK if usel else HudTheme.SLATE)
+		ustat.add_theme_color_override("font_color", stat_col)
+		unm.position = Vector2(ux0 + u_pad_x, uy)
+		unm.size = Vector2(uname_w, cell_h)
+		utier.position = Vector2(ux0 + u_pad_x + uname_w + 6.0, uy)
+		utier.size = Vector2(tier_w, cell_h)
+		ustat.position = Vector2(ux0 + uw - u_pad_x - stat_w, uy)
+		ustat.size = Vector2(stat_w, cell_h)
+		uy += cell_h + u_gap_y
+
+	# Contracts & offers inside FleetPanel right column (#217)
+	var c_lines: Array = []
+	for a in active_ctrs:
+		c_lines.append({"text": tr("FLEET_CONTRACT_ACTIVE") % [int(a.get("qty_remaining", 0)), Loc.commodity(str(a.get("commodity", ""))), Loc.station(str(a.get("destination", ""))), int(a.get("rounds_remaining", 0))], "color": HudTheme.TEAL_DARK if bool(a.get("deliverable_now", false)) else PAPER_TEXT_COLOR})
+	for o in station_offers:
+		if c_lines.size() >= 2:
+			break
+		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.OCHRE_DARK})
+	uy += (3.0 if tight else 6.0)
+	var ct: Label = _fleet["c_title"]
+	kit.fit_text(ct, tr("FLEET_CONTRACTS"), uw)
+	ct.position = Vector2(ux0, uy)
+	ct.size = Vector2(uw, HudKit.line_height(ct))
+	uy += HudKit.line_height(ct) + 2.0
+	var c_rows: Array = _fleet["c_rows"]
+	for i in c_rows.size():
+		var cl: Label = c_rows[i]
+		if c_lines.is_empty():
+			cl.visible = (i == 0)
+			if i == 0:
+				kit.fit_text(cl, tr("FLEET_CONTRACTS_NONE"), uw)
+				var ch_none: float = HudKit.wrapped_height(cl, cl.text, uw) if cl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(cl)
+				cl.add_theme_color_override("font_color", HudTheme.SLATE)
+				cl.position = Vector2(ux0, uy)
+				cl.size = Vector2(uw, ch_none)
+				uy += ch_none + 2.0
+			continue
+		var showc: bool = i < c_lines.size()
+		cl.visible = showc
+		if not showc:
+			continue
+		var entry: Dictionary = c_lines[i]
+		kit.fit_text(cl, str(entry["text"]), uw)
+		var ch_row: float = HudKit.wrapped_height(cl, cl.text, uw) if cl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(cl)
+		cl.add_theme_color_override("font_color", entry["color"] as Color)
+		cl.position = Vector2(ux0, uy)
+		cl.size = Vector2(uw, ch_row)
+		uy += ch_row + 2.0
+
+	var bottom: float = maxf(maxf(ly, ry), uy) + (4.0 if tight else 6.0)
 	var dv: HudKit.Plate = _fleet["divider"]
 	dv.position = Vector2(x0 + lw + FLEET_GAP * 0.5 - 1.0, top)
 	dv.size = Vector2(2.0, bottom - top)
+	var dv2: HudKit.Plate = _fleet["divider2"]
+	dv2.position = Vector2(rx + rw + FLEET_GAP * 0.5 - 1.0, top)
+	dv2.size = Vector2(2.0, bottom - top)
 	var fr: HudKit.Plate = _fleet["foot_rule"]
-	fr.position = Vector2(HudLayout.BORDER, bottom + 2.0)
+	fr.position = Vector2(HudLayout.BORDER, bottom)
 	fr.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
 	var ft: Label = _fleet["foot"]
 	kit.fit_text(ft, tr("HUD_CARGO_TOTAL") % [rc.get_total_cargo(), rc.cargo_capacity], w)
-	ft.position = Vector2(x0, bottom + 10.0)
+	var fy: float = bottom + (4.0 if tight else 8.0)
+	ft.position = Vector2(x0, fy)
 	ft.size = Vector2(w, HudKit.line_height(ft))
-	p.size.y = bottom + 10.0 + HudKit.line_height(ft) + 10.0
+	p.size.y = fy + HudKit.line_height(ft) + (6.0 if tight else 10.0)
 	_park_below_map_status(p)
 
 
@@ -3036,6 +3179,8 @@ func _build_modals() -> void:
 	_res["art"] = art
 	var art_tex := TextureRect.new()
 	art_tex.name = "ModalArtTexture"
+	art_tex.clip_contents = true
+	art_tex.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	art_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4230,6 +4375,7 @@ func _refresh_readouts() -> void:
 	var overlay_none: bool = loop.overlay_state == M0Loop.OVERLAY_NONE
 	market_modal.visible = hud.is_trading_overlay_open() and overlay_none
 	fleet_panel.visible = loop.tab == M0Loop.Tab.FLEET and overlay_none and not market_modal.visible
+	map_label.visible = not market_modal.visible and not fleet_panel.visible
 	_refresh_map_status()
 	_refresh_route_card()
 	_refresh_ladder()

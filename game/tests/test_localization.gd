@@ -173,10 +173,10 @@ func test_data_files_have_derived_keys_and_english_matches() -> String:
 
 func test_english_is_the_default_and_unknown_locales_fall_back() -> String:
 	Loc.set_locale(Loc.LOCALE_EN)
-	if Loc.t("HUD_TITLE") != "AGORA" or tr_test("HUD_PAUSED") != "PAUSED":
+	if Loc.t("HUD_TITLE") != "SHORT THE SUN" or tr_test("HUD_PAUSED") != "PAUSED":
 		return "English strings not resolved"
 	TranslationServer.set_locale("de")
-	var fell_back: bool = Loc.t("HUD_TITLE") == "AGORA"
+	var fell_back: bool = Loc.t("HUD_TITLE") == "SHORT THE SUN"
 	TranslationServer.set_locale("en")
 	if not fell_back:
 		return "a locale without a column must fall back to English"
@@ -240,7 +240,7 @@ func test_language_action_hot_swaps_the_hud() -> String:
 	var en_board: String = scene.panel_text(scene.market_modal)
 	var en_ticker: String = _ticker0(scene)
 	var err: String = ""
-	if not en_header.begins_with("AGORA") or not en_ticker.begins_with("TRANSIT: FLEET ARRIVAL: 5 ORE docked at ARCADIA FOUNDRIES"):
+	if not en_header.begins_with("SHORT THE SUN") or not en_ticker.begins_with("TRANSIT: FLEET ARRIVAL: 5 ORE docked at ARCADIA FOUNDRIES"):
 		err = "English baseline wrong: %s | %s" % [en_header, en_ticker]
 	if err == "" and not lp.dispatch_action(M0Loop.ACT_LOCALE):
 		err = "language action not handled"
@@ -349,4 +349,17 @@ func test_hearing_and_dilemma_copy_present() -> String:
 	for k in ["CRISIS_QUEUE_HINT", "CRISIS_ACT_RELIEVE", "CRISIS_RELIEVE_COST", "CRISIS_RELIEVE_REWARD", "CRISIS_ACT_PROFITEER", "CRISIS_PROFITEER_BRANCH", "SUM_SOV_BUYOUT_EYEBROW", "SUM_SOV_BUYOUT_TITLE"]:
 		if not rows.has(k):
 			return "missing CSV key %s" % k
+	var want_exact: Dictionary = {
+		"HUD_TITLE": "SHORT THE SUN",
+		"DEMO_WISHLIST_PROMPT": "Wishlist Short the Sun on Steam to unlock the full 120-round campaign and Sol Rescue.",
+		"BOARD_BASE": "BASE %.1f",
+		"HUD_TICKET_TOTAL": "TOTAL",
+		"HUD_TICKET_TOTAL_VALUE": "%s CR",
+		"HL_STAGE": "SOL EMERGENCY: Stage escalated to %s",
+		"ONB_PERKS_1": "Severance buys permanent perks. The cheapest costs %d.",
+		"HL_SOVEREIGN_DEBT_CHOKED": "DECREE WITHDRAWN: Sol Treasury defaults under corporate debt leverage.",
+	}
+	for k in want_exact:
+		if str(rows.get(k, "")) != str(want_exact[k]):
+			return "%s mismatch: got '%s', want '%s'" % [k, str(rows.get(k, "")), str(want_exact[k])]
 	return "ok"
