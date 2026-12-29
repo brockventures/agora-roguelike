@@ -1732,3 +1732,171 @@ func test_130_wordmark_visible_and_ladder_depth_at_least_three() -> String:
 	scene.free()
 	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_wave2_fleet_transit_overlays_and_perks_fit_at_130_pseudo() -> String:
+	var bad: Array[String] = []
+	var judged: int = 0
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	var scene := _scene()
+	scene.settings.text_scale = 1.3
+	scene.apply_text_scale()
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.world = Barons.for_new_run()
+	lp.market.set_world(rc.world)
+	rc.cr = 50000
+	rc.ships = [
+		{"id": "w0", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 80, "shield_pct": 30},
+		{"id": "w1", "hull_value_cr": 0, "archetype": "SCRAP_BARGE", "hull_pct": 95, "shield_pct": 60},
+		{"id": "w2", "hull_value_cr": 0, "archetype": "FREIGHTER", "hull_pct": 100, "shield_pct": 100},
+	]
+	rc.cargo = {"FRAG": 12, "FUEL": 25, "FOOD": 8, "ORE": 100, "MACHINERY": 50}
+	rc.docked_at = "ceres"
+	rc.transit = {"origin": "ceres", "destination": "earth", "depart_tick": 0, "arrive_tick": 3 * rc.ticks_per_round, "rounds": 3, "toll": 0, "delay_rounds": 1}
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+	if not scene.fleet_panel.clip_contents:
+		bad.append("FleetPanel.clip_contents must be true in transit")
+	if scene.fleet_panel.position.y + scene.fleet_panel.size.y > scene.ticker_panel.position.y + 0.5:
+		bad.append("FleetPanel in-transit bottom %.1f overlaps TickerPanel %.1f at 1.3x pseudo" % [scene.fleet_panel.position.y + scene.fleet_panel.size.y, scene.ticker_panel.position.y])
+	for i in scene._fleet["hulls"].size():
+		var chip: HudKit.Plate = scene._fleet["hulls"][i]["tag"]
+		var chip_lbl: Label = chip.get_meta("text")
+		if chip_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			bad.append("FleetArch%d wrapped in transit at 1.3x pseudo" % i)
+		var st: Label = scene._fleet["hulls"][i]["status"]
+		if st.visible and st.position.y + st.size.y > scene.fleet_panel.size.y + 0.5:
+			bad.append("FleetStatus%d escapes FleetPanel in transit at 1.3x pseudo" % i)
+		judged += 1
+	_seen = {}
+	var rows: Array = []
+	_snap(scene, "fleet_transit_130", rows)
+	for row in rows:
+		if _node_path(row[1]).contains("FleetPanel"):
+			judged += 1
+			for f in row[5]:
+				bad.append(f)
+
+	# OVERLAY_SALVAGE, OVERLAY_DEMO_COMPLETE, OVERLAY_MONOPOLY at 1.3x pseudo.
+	rc.transit = {}
+	rc.docked_at = "mars"
+	lp.pending_salvage = {"station": "ceres", "round": 12, "key": "12:ceres"}
+	lp.overlay_state = M0Loop.OVERLAY_SALVAGE
+	scene._refresh_readouts()
+	if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+		bad.append("OVERLAY_SALVAGE exceeds 800px at 1.3x pseudo")
+	_seen = {}
+	rows = []
+	_snap(scene, "salvage130", rows)
+	for row in rows:
+		if _node_path(row[1]).contains("ResolutionPanel"):
+			judged += 1
+			for f in row[5]:
+				bad.append(f)
+
+	# Background ticket prompts suppressed while modal is active.
+	for ph in (scene._ticket["prompts"] as Array):
+		if (ph as Control).visible:
+			bad.append("TicketPanel prompt remained visible behind OVERLAY_SALVAGE")
+			break
+
+	lp.overlay_state = M0Loop.OVERLAY_DEMO_COMPLETE
+	scene._refresh_readouts()
+	if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+		bad.append("OVERLAY_DEMO_COMPLETE exceeds 800px at 1.3x pseudo")
+	_seen = {}
+	rows = []
+	_snap(scene, "demo130", rows)
+	for row in rows:
+		if _node_path(row[1]).contains("ResolutionPanel"):
+			judged += 1
+			for f in row[5]:
+				bad.append(f)
+
+	for id in rc.world.ids():
+		lp._post_baron_event(Takeover.take(rc.world, id, Takeover.PLAYER, rc))
+	lp.overlay_state = M0Loop.OVERLAY_MONOPOLY
+	scene._refresh_readouts()
+	if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+		bad.append("OVERLAY_MONOPOLY exceeds 800px at 1.3x pseudo")
+	_seen = {}
+	rows = []
+	_snap(scene, "monopoly130", rows)
+	for row in rows:
+		if _node_path(row[1]).contains("ResolutionPanel"):
+			judged += 1
+			for f in row[5]:
+				bad.append(f)
+
+	# Updated _perks_model() dynamic prompts + description + prereqs in EN, fit check in pseudo 1.3x.
+	Loc.set_locale(Loc.LOCALE_EN)
+	rc.profile.unlocks = ["corrupt_regulator"] as Array[String]
+	rc.profile.severance_points = 500
+	lp.overlay_state = M0Loop.OVERLAY_COLLAPSED
+	lp.collapse_phase = M0Loop.PHASE_PERKS
+	var pk_rows: Array = lp.perk_rows()
+	var idx_owned: int = -1
+	var idx_buy: int = -1
+	var idx_locked: int = -1
+	for i in pk_rows.size():
+		if bool(pk_rows[i]["owned"]) and idx_owned < 0:
+			idx_owned = i
+		elif bool(pk_rows[i]["can_buy"]) and idx_buy < 0:
+			idx_buy = i
+		elif not bool(pk_rows[i]["owned"]) and not bool(pk_rows[i]["can_buy"]) and idx_locked < 0:
+			idx_locked = i
+	if idx_owned >= 0:
+		lp.perk_cursor = idx_owned
+		var m_own: Dictionary = scene._perks_model()
+		if str(m_own["actions"][1][1]) != Loc.t("HUD_ACT_OWNED"):
+			bad.append("owned perk A prompt expected Owned, got %s" % str(m_own["actions"][1][1]))
+	if idx_buy >= 0:
+		lp.perk_cursor = idx_buy
+		var m_buy: Dictionary = scene._perks_model()
+		if str(m_buy["actions"][1][1]) != Loc.t("HUD_ACT_BUY_PERK"):
+			bad.append("buyable perk A prompt expected Buy perk, got %s" % str(m_buy["actions"][1][1]))
+		if not JSON.stringify(m_buy["rows"]).contains(str(pk_rows[idx_buy]["description"]).substr(0, 12)):
+			bad.append("buyable perk model missing description")
+	if idx_locked >= 0:
+		lp.perk_cursor = idx_locked
+		var m_lck: Dictionary = scene._perks_model()
+		if str(m_lck["actions"][1][1]) != Loc.t("HUD_ACT_LOCKED"):
+			bad.append("locked perk A prompt expected LOCKED, got %s" % str(m_lck["actions"][1][1]))
+	lp.perk_cursor = pk_rows.size()
+	var m_start: Dictionary = scene._perks_model()
+	if str(m_start["actions"][1][1]) != Loc.t("PERK_START"):
+		bad.append("start row A prompt expected START NEW RUN, got %s" % str(m_start["actions"][1][1]))
+
+	# Crisis shortfall reason on dimmed RELIEVE SHORTAGE.
+	rc.cargo = {}
+	var sh_def: Dictionary = {}
+	for def in lp.crisis_deck.data["crises"]:
+		if str(def["id"]) == "localized_shortage":
+			sh_def = def
+			break
+	var sh_c: Dictionary = _fake_crisis(sh_def, lp.crisis_deck)
+	lp.crisis_deck.active = [sh_c]
+	lp.crisis_deck.awaiting_ack = [sh_c["uid"]]
+	lp.overlay_state = M0Loop.OVERLAY_CRISIS
+	var cm: Dictionary = scene._crisis_model()
+	var found_need: bool = false
+	for crow in cm["rows"]:
+		if str(crow.get("kind", "")) == "perk" and str(crow.get("name", "")) == Loc.t("CRISIS_ACT_RELIEVE"):
+			found_need = str(crow.get("branch", "")).contains("NEED ")
+	if not found_need:
+		bad.append("dimmed RELIEVE SHORTAGE missing shortfall NEED reason: %s" % str(cm["rows"]))
+
+	# Summary title distinguishes DOOMSDAY COLLAPSE from SOVEREIGN DEFAULT.
+	rc.end_reason = "collapse"
+	if str(scene._summary_model()["title"]) != "DOOMSDAY COLLAPSE":
+		bad.append("collapse summary title expected DOOMSDAY COLLAPSE, got %s" % str(scene._summary_model()["title"]))
+	rc.end_reason = "bankruptcy"
+	if str(scene._summary_model()["title"]) != "SOVEREIGN DEFAULT":
+		bad.append("bankruptcy summary title expected SOVEREIGN DEFAULT, got %s" % str(scene._summary_model()["title"]))
+
+	scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	if judged < 30:
+		return "judged only %d wave2 labels" % judged
+	return "ok" if bad.is_empty() else "wave2 checks failed (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]

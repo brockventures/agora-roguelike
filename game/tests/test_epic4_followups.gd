@@ -241,7 +241,7 @@ func test_collapse_to_new_run_driven_by_gamepad_buttons_only() -> String:
 	# Summary: all four numbers plus the cause, and the prompt for A.
 	var sum_text: String = str(m._resolution_model())
 	if err == "":
-		for needle in ["SOVEREIGN DEFAULT", "NET WORTH", "PEAK NET WORTH", "ROUNDS SURVIVED", "SEVERANCE BANKED", "CAUSE", "The Doomsday Clock ran out", "Golden Parachutes"]:
+		for needle in ["DOOMSDAY COLLAPSE", "NET WORTH", "PEAK NET WORTH", "ROUNDS SURVIVED", "SEVERANCE BANKED", "CAUSE", "The Doomsday Clock ran out", "Golden Parachutes"]:
 			if sum_text.find(needle) < 0:
 				err = "summary missing '%s': %s" % [needle, sum_text]
 				break

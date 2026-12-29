@@ -218,8 +218,8 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	hint.text = tr("HUD_LADDER_HINT") if InputRemap.active_mode == InputRemap.InputMode.GAMEPAD else ("‹ %s ›" % InputRemap.prompt_label("commodity"))
 	var hw: float = _kit.natural_width(hint, hint.text)
 	var tw: float = _kit.fit_text(title, title_text, inner_w - 2.0 * HudLayout.PAD - hw - LADDER_TITLE_GAP)
-	var title_pad_v: float = 2.0 if tight else 12.0
-	var title_h: float = maxf(26.0 if tight else 36.0, HudKit.line_height(title) + title_pad_v)
+	var title_pad_v: float = 4.0 if tight else 12.0
+	var title_h: float = maxf(28.0 if tight else 36.0, HudKit.line_height(title) + title_pad_v)
 	title.position = Vector2(x0 + HudLayout.PAD, x0 + (title_h - HudKit.line_height(title)) * 0.5)
 	title.size = Vector2(tw + 2.0, HudKit.line_height(title))
 	if title.autowrap_mode != TextServer.AUTOWRAP_OFF:
@@ -475,20 +475,8 @@ static func prompts(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 			elif controller != null and hud != null and hud.active_station != controller.docked_at:
 				out.append([btn_a, Loc.t("HUD_PROMPT_DEPART")])
 		elif on_fleet:
-			var fl_sec: int = loop.fleet_section if loop != null else M0Loop.FleetSection.DRYDOCK
-			if fl_sec == M0Loop.FleetSection.DRYDOCK:
-				var can_fit: bool = bool(FleetView.can_buy_upgrade(controller, loop.selected_upgrade_id()).get("ok", false))
-				out.append([btn_a, Loc.t("HUD_PROMPT_FIT") if can_fit else Loc.t("HUD_ACT_LOCKED")])
-			elif fl_sec == M0Loop.FleetSection.CONTRACTS:
-				var offer: Dictionary = loop.selected_contract_offer()
-				var can_acc: bool = not offer.is_empty() and bool(FleetView.can_accept_contract(controller, str(offer.get("id", ""))).get("ok", false))
-				out.append([btn_a, Loc.t("HUD_PROMPT_ACCEPT") if can_acc else Loc.t("HUD_ACT_LOCKED")])
-			elif fl_sec == M0Loop.FleetSection.CREDIT_DESK:
-				var cd: Dictionary = loop.credit_desk_state()
-				if clampi(loop.credit_cursor, 0, 1) == 0:
-					out.append([btn_a, Loc.t("HUD_PROMPT_BORROW") if bool(cd.get("can_borrow", false)) else Loc.t("HUD_ACT_LOCKED")])
-				else:
-					out.append([btn_a, Loc.t("HUD_PROMPT_PAY_DEBT") if bool(cd.get("can_service", false)) else Loc.t("HUD_ACT_LOCKED")])
+			# Tab.FLEET (A) action prompt lives in FleetPanel's footer rather than Order Ticket.
+			pass
 		else:
 			var can_sub: bool = bool(can_submit_override) if can_submit_override != null else (hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order())
 			var auction_open: bool = false
@@ -629,22 +617,24 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	_kit.set_pad_glyph(lt, InputRemap.prompt_label(M0Loop.ACT_STATION_PREV), "")
 	_kit.set_pad_glyph(rt, InputRemap.prompt_label(M0Loop.ACT_STATION_NEXT), "")
 	var st: Label = t["station"]
-	var st_w: float = _kit.fit_text(st, station_text, inner_w - lt.size.x - rt.size.x - 16.0)
+	var st_pad: float = 10.0 if tight else 8.0
+	var st_max_w: float = maxf(40.0, inner_w - lt.size.x - rt.size.x - 2.0 * st_pad)
+	var st_w: float = _kit.fit_text(st, station_text, st_max_w)
 	var sh: float = maxf(HudKit.line_height(st), lt.size.y)
 	lt.position = Vector2(x0, y + (sh - lt.size.y) * 0.5)
 	rt.position = Vector2(x0 + inner_w - rt.size.x, y + (sh - rt.size.y) * 0.5)
-	st.position = Vector2(x0 + lt.size.x + 8.0, y + (sh - HudKit.line_height(st)) * 0.5)
-	st.size = Vector2(inner_w - lt.size.x - rt.size.x - 16.0, HudKit.line_height(st))
+	st.position = Vector2(x0 + lt.size.x + st_pad, y + (sh - HudKit.line_height(st)) * 0.5)
+	st.size = Vector2(st_max_w, HudKit.line_height(st))
 	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if st_w >= inner_w:
 		st.autowrap_mode = TextServer.AUTOWRAP_OFF
 	if st.autowrap_mode != TextServer.AUTOWRAP_OFF:
 		# Still too long on the narrowest axis: wrap, and grow the row to the lines.
 		var wh: float = HudKit.wrapped_height(st, station_text, st.size.x)
-		sh = maxf(sh, wh)
+		sh = maxf(sh, wh + (2.0 if tight else 0.0))
 		st.position.y = y + (sh - wh) * 0.5
 		st.size.y = wh
-	y += sh + (2.0 if tight else 6.0)
+	y += sh + (3.0 if tight else 6.0)
 	# BUY / SELL segmented control.
 	var buy_l: Label = t["buy_l"]
 	var sell_l: Label = t["sell_l"]
@@ -1291,19 +1281,21 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 	var hi: Label = b["hint"]
 	hi.text = tr("BOARD_STICK") if InputRemap.active_mode == InputRemap.InputMode.GAMEPAD else ("‹ %s ›" % InputRemap.prompt_label("commodity"))
 	var hw: float = _kit.natural_width(hi, hi.text)
-	_kit.fit_text(eb, tr("BOARD_EYEBROW") % [Loc.station(st).to_upper(), maker], w - hw - 8.0)
+	var eb_gap: float = 12.0 if tight else 8.0
+	var eb_w: float = maxf(40.0, w - hw - eb_gap)
+	_kit.fit_text(eb, tr("BOARD_EYEBROW") % [Loc.station(st).to_upper(), maker], eb_w)
 	ti.text = tr("BOARD_TITLE")
 	var eh: float = HudKit.line_height(eb)
 	if eb.autowrap_mode != TextServer.AUTOWRAP_OFF:
-		eh = HudKit.wrapped_height(eb, eb.text, w - hw - 8.0)
+		eh = HudKit.wrapped_height(eb, eb.text, eb_w)
 	var th: float = HudKit.line_height(ti)
 	eb.position = Vector2(x0, y)
-	eb.size = Vector2(w - hw - 8.0, eh)
-	ti.position = Vector2(x0, y + eh)
+	eb.size = Vector2(eb_w, eh)
+	ti.position = Vector2(x0, y + eh + (1.0 if tight else 0.0))
 	ti.size = Vector2(_kit.natural_width(ti, ti.text) + 2.0, th)
 	hi.position = Vector2(x0 + w - hw, y + (eh + th - HudKit.line_height(hi)) * 0.5)
 	hi.size = Vector2(hw, HudKit.line_height(hi))
-	y += eh + th + (3.0 if tight else 6.0)
+	y += eh + th + (4.0 if tight else 6.0)
 	var rule: HudKit.Plate = b["rule"]
 	rule.position = Vector2(HudLayout.BORDER, y)
 	rule.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)

@@ -11,6 +11,11 @@ const MAP_LABEL_LINE_GAP: float = 2.0
 const DOCKED_RING_CLEARANCE_PX: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0
 ## Extra clearance beyond Sol's disc so the SOL tag clears its upper Dyson arc.
 const SOL_LABEL_CLEARANCE_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 8.0
+## Extra margin around BoardPanel so nearby map labels never graze its border or shadow.
+const BOARD_EXCLUSION_MARGIN_PX: float = 10.0
+## Sol's rendered corona footprint around its center (asymmetric art extends right).
+const SOL_CORONA_RIGHT_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 20.0
+const SOL_CORONA_PAD_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 12.0
 
 var map_panel: Panel = null
 
@@ -286,7 +291,7 @@ func map_layout(route_card_view: RouteCardView, round_num: int, controller: RunC
 		widths[st] = font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var fleet_open: bool = fleet_panel != null and fleet_panel.visible
 	var board_open: bool = market_modal != null and market_modal.visible
-	var board_local: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position) if board_open else Rect2()
+	var board_local: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position).grow(BOARD_EXCLUSION_MARGIN_PX) if board_open else Rect2()
 	if fleet_open:
 		var hidden_rivals: Array = []
 		if controller != null and controller.world != null:
@@ -297,7 +302,7 @@ func map_layout(route_card_view: RouteCardView, round_num: int, controller: RunC
 	var occluded: Dictionary = {}
 	if board_open:
 		for st in discs:
-			if board_local.has_point(Vector2(discs[st])):
+			if SolTacticalMap.circle_hits_rect(Vector2(discs[st]), SolTacticalMap.STATION_NODE_RADIUS_PX * 0.5, board_local):
 				occluded[st] = true
 	# The route card takes the first corner that leaves every label a place; the docked tag
 	# is long (pseudo-locale, 130%), so it may fall back to the bare name, since the rust
@@ -319,7 +324,7 @@ func map_layout(route_card_view: RouteCardView, round_num: int, controller: RunC
 	var center: Vector2 = map_center()
 	var sol_text: String = "" if (board_open and board_local.has_point(center)) else tr("MAP_SOL_TAG")
 	var bounds: Rect2 = map_label_bounds(ticker_panel)
-	var sol_r: float = SOL_LABEL_CLEARANCE_PX
+	var sol_r: float = SOL_CORONA_PAD_PX
 	var all_placed: bool = false
 	var sol_w: float = font.get_string_size(sol_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x if sol_text != "" else 0.0
 	var card_spot: Variant = null
@@ -338,15 +343,19 @@ func map_layout(route_card_view: RouteCardView, round_num: int, controller: RunC
 			# The SOL tag: ordered away from Earth (KENNEDY ELEVATOR) so they never collide.
 			var earth_pos: Vector2 = Vector2(discs.get("earth", center + Vector2(0.0, sol_r)))
 			var sol_spots: Array = SolTacticalMap.sol_label_spots(center, earth_pos, sol_r, sol_w)
+			var corona_box := Rect2(center - Vector2(SOL_CORONA_PAD_PX, SOL_LABEL_CLEARANCE_PX), Vector2(SOL_CORONA_PAD_PX + SOL_CORONA_RIGHT_PX, SOL_LABEL_CLEARANCE_PX + SOL_CORONA_PAD_PX))
 			sol_pos = center + Vector2(sol_spots[0])
 			for off in sol_spots:
 				var b := Rect2(center + Vector2(off) + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
-				if map_label_fits(b, "", discs, placed, bounds, docked):
+				if map_label_fits(b, "", discs, placed, bounds, docked) and not corona_box.intersects(b) and (not board_open or not board_local.intersects(b)):
 					sol_pos = center + Vector2(off)
 					break
 			var sol_box: Rect2 = Rect2(sol_pos + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
-			placed.append(sol_box)
-			boxes["sol"] = sol_box
+			if board_open and board_local.intersects(sol_box):
+				sol_text = ""
+			else:
+				placed.append(sol_box)
+				boxes["sol"] = sol_box
 		var try_texts: Dictionary = texts.duplicate()
 		var try_widths: Dictionary = widths.duplicate()
 		var failed: Array = []

@@ -394,3 +394,21 @@ func test_docked_ring_and_sol_dyson_arc_clearance() -> String:
 	if not sol_rejected:
 		return "map_label_fits did not reject box inside SOL_NODE_RADIUS_PX + 8.0"
 	return "ok" if found.is_empty() else "; ".join(PackedStringArray(found))
+
+
+func test_board_panel_margin_excludes_overlapping_map_labels() -> String:
+	var scene := _scene(84)
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+	var board_excl: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(scene.market_modal.position, scene.market_modal.size), HudLayout.MAP_RECT.position).grow(MapLabelLayout.BOARD_EXCLUSION_MARGIN_PX)
+	var bad: Array[String] = []
+	for r in [0, 6, 12, 18, 24, 30, 36, 42]:
+		var layout: Dictionary = scene.map_layout(r)
+		var boxes: Dictionary = layout["boxes"]
+		for k in boxes:
+			if k == "card":
+				continue
+			if (boxes[k] as Rect2).intersects(board_excl):
+				bad.append("round %d: label %s %s intersects grown BoardPanel %s" % [r, str(k), str(boxes[k]), str(board_excl)])
+	scene.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

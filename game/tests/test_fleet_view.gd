@@ -763,7 +763,7 @@ func test_fleet_panel_2d_section_ochre_highlights_and_ticket_prompts() -> String
 	rc.contracts.post_offer({"id": "c_hl_1", "origin": "mars", "destination": "luna", "commodity": "FUEL", "qty": 2, "reward_cr": 600, "deadline_round": 12}, 0)
 	lp.set_tab(M0Loop.Tab.FLEET)
 
-	# 1. HULLS: ochre fill on selected hull row, no A action prompt.
+	# 1. HULLS: ochre fill on selected hull row, no A action prompt in Order Ticket or FleetPanel footer.
 	lp.fleet_section = M0Loop.FleetSection.HULLS
 	scene._refresh_readouts()
 	var hull0_bg: HudKit.Plate = scene._fleet["hulls"][0]["bg"]
@@ -774,9 +774,13 @@ func test_fleet_panel_2d_section_ochre_highlights_and_ticket_prompts() -> String
 	for p in pr_hulls:
 		if str(p[0]) == "A":
 			scene.free()
-			return "HULLS should not emit an A action prompt: %s" % str(pr_hulls)
+			return "HULLS should not emit an A action prompt in Order Ticket: %s" % str(pr_hulls)
+	var fp_host: Control = scene._fleet["foot_prompt"]
+	if fp_host.visible:
+		scene.free()
+		return "HULLS should hide FleetPanel footer prompt"
 
-	# 2. DRYDOCK: ochre fill on focused upgrade, TicketPanel prompt is Fit.
+	# 2. DRYDOCK: ochre fill on focused upgrade, FleetPanel footer prompt is Fit (not Order Ticket).
 	lp.fleet_section = M0Loop.FleetSection.DRYDOCK
 	lp.upgrade_cursor = 0
 	scene._refresh_readouts()
@@ -784,11 +788,16 @@ func test_fleet_panel_2d_section_ochre_highlights_and_ticket_prompts() -> String
 	if u0_bg.fill != HudTheme.OCHRE or hull0_bg.fill == HudTheme.OCHRE:
 		scene.free()
 		return "DRYDOCK focus must highlight upgrade row and dim hull row"
-	if str(scene.prompts()[0][1]) != "Fit":
+	for p in scene.prompts():
+		if str(p[0]) == "A":
+			scene.free()
+			return "DRYDOCK (A) prompt must live in FleetPanel footer, not Order Ticket: %s" % str(scene.prompts())
+	var fp_cap: Label = fp_host.get_meta("cap")
+	if not fp_host.visible or fp_cap.text != "Fit":
 		scene.free()
-		return "DRYDOCK TicketPanel prompt expected 'Fit', got %s" % str(scene.prompts())
+		return "DRYDOCK FleetPanel footer prompt expected 'Fit', got vis=%s text='%s'" % [str(fp_host.visible), fp_cap.text]
 
-	# 3. CONTRACTS: ochre highlight on focused offer row, TicketPanel prompt is Accept.
+	# 3. CONTRACTS: ochre highlight on focused offer row, FleetPanel footer prompt is Accept.
 	lp.fleet_section = M0Loop.FleetSection.CONTRACTS
 	lp.contract_cursor = 1
 	scene._refresh_readouts()
@@ -796,9 +805,9 @@ func test_fleet_panel_2d_section_ochre_highlights_and_ticket_prompts() -> String
 	if not c_bg1.visible or c_bg1.fill != HudTheme.OCHRE or u0_bg.fill == HudTheme.OCHRE:
 		scene.free()
 		return "CONTRACTS focus must draw ochre highlight plate on focused offer row 1"
-	if str(scene.prompts()[0][1]) != "Accept":
+	if not fp_host.visible or fp_cap.text != "Accept":
 		scene.free()
-		return "CONTRACTS TicketPanel prompt expected 'Accept', got %s" % str(scene.prompts())
+		return "CONTRACTS FleetPanel footer prompt expected 'Accept', got vis=%s text='%s'" % [str(fp_host.visible), fp_cap.text]
 
 	# 4. CREDIT_DESK: ochre highlight switches between Borrow (0) and Pay Debt (1).
 	lp.fleet_section = M0Loop.FleetSection.CREDIT_DESK
@@ -806,15 +815,15 @@ func test_fleet_panel_2d_section_ochre_highlights_and_ticket_prompts() -> String
 	scene._refresh_readouts()
 	var b_bg: HudKit.Plate = scene._fleet["cd_borrow_bg"]
 	var s_bg: HudKit.Plate = scene._fleet["cd_service_bg"]
-	if b_bg.border < 3.0 or str(scene.prompts()[0][1]) != "Borrow":
+	if b_bg.border < 3.0 or not fp_host.visible or fp_cap.text != "Borrow":
 		scene.free()
-		return "CREDIT_DESK cursor 0 must highlight Borrow and show 'Borrow' prompt, got %s" % str(scene.prompts())
+		return "CREDIT_DESK cursor 0 must highlight Borrow and show 'Borrow' in FleetPanel footer, got '%s'" % fp_cap.text
 	lp.credit_cursor = 1
 	rc.doomsday.principal_debt = 5000
 	scene._refresh_readouts()
-	if s_bg.fill != HudTheme.OCHRE or s_bg.border < 3.0 or str(scene.prompts()[0][1]) != "Pay Debt":
+	if s_bg.fill != HudTheme.OCHRE or s_bg.border < 3.0 or not fp_host.visible or fp_cap.text != "Pay Debt":
 		scene.free()
-		return "CREDIT_DESK cursor 1 must highlight Pay Debt in ochre and show 'Pay Debt' prompt, got %s" % str(scene.prompts())
+		return "CREDIT_DESK cursor 1 must highlight Pay Debt in ochre and show 'Pay Debt' in FleetPanel footer, got '%s'" % fp_cap.text
 
 	var bottom: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
 	var ticker_top: float = scene.ticker_panel.position.y

@@ -748,14 +748,19 @@ func test_ux_prompts_tags_crisis_summary_and_modal_mouse() -> String:
 	if not has_depart:
 		scene.free()
 		return "Depart prompt missing on Tab.MAP when another station is selected: %s" % str(map_other)
-	# 2. On Tab.FLEET: shows (A) Fit when affordable, else LOCKED.
+	# 2. On Tab.FLEET: (A) Fit lives in FleetPanel footer rather than Order Ticket.
 	lp.set_tab(M0Loop.Tab.FLEET)
 	rc.cr = 100000
 	lp.upgrade_cursor = 0
 	var fleet_fit: Array = scene.prompts()
-	if fleet_fit.is_empty() or str(fleet_fit[0][1]) != "Fit":
+	for p in fleet_fit:
+		if str(p[0]) == "A":
+			scene.free()
+			return "Tab.FLEET (A) prompt should live in FleetPanel footer, not Order Ticket: %s" % str(fleet_fit)
+	var fp_info: Array = FleetPanelView.footer_prompt(rc, lp)
+	if fp_info.size() < 2 or str(fp_info[1]) != "Fit":
 		scene.free()
-		return "expected (A) Fit on Tab.FLEET when affordable, got %s" % str(fleet_fit)
+		return "expected (A) Fit in FleetPanel footer when affordable, got %s" % str(fp_info)
 	# 3. Crisis PROFITEER tag shows +25% PRICE instead of Acknowledge.
 	var deck: CrisisDeck = lp.crisis_deck
 	var shortage_def: Dictionary = {}

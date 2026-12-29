@@ -622,3 +622,73 @@ func test_choice_chip_left_right_halves_and_alert_volume_slider_scrub() -> Strin
 	Palette.set_current(Palette.DEFAULT)
 	v.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_lb_rb_section_switch_reset_confirm_left_right_and_none_label() -> String:
+	var m := _menu()
+	var bad: Array[String] = []
+	var first_action: int = _row_of(m, SettingsMenu.Row.ACTION)
+	var reset_idx: int = _row_of(m, SettingsMenu.Row.RESET)
+	var close_idx: int = _row_of(m, SettingsMenu.Row.CLOSE)
+
+	var rb := InputEventJoypadButton.new()
+	rb.button_index = JOY_BUTTON_RIGHT_SHOULDER
+	rb.pressed = true
+	var lb := InputEventJoypadButton.new()
+	lb.button_index = JOY_BUTTON_LEFT_SHOULDER
+	lb.pressed = true
+
+	m.handle_event(rb)
+	if m.cursor != first_action:
+		bad.append("RB from prefs jumped to %d, expected %d" % [m.cursor, first_action])
+	m.handle_event(rb)
+	if m.cursor != reset_idx:
+		bad.append("RB from controls jumped to %d, expected %d" % [m.cursor, reset_idx])
+	m.handle_event(rb)
+	if m.cursor != 0:
+		bad.append("RB from footer jumped to %d, expected 0" % m.cursor)
+	m.handle_event(lb)
+	if m.cursor != reset_idx:
+		bad.append("LB from prefs jumped to %d, expected %d" % [m.cursor, reset_idx])
+
+	# Left/Right moves between RESET and CLOSE.
+	m.cursor = reset_idx
+	m.handle_event(_m0_act(M0Loop.ACT_RIGHT))
+	if m.cursor != close_idx:
+		bad.append("Right from RESET got %d, expected CLOSE (%d)" % [m.cursor, close_idx])
+	m.handle_event(_m0_act(M0Loop.ACT_LEFT))
+	if m.cursor != reset_idx:
+		bad.append("Left from CLOSE got %d, expected RESET (%d)" % [m.cursor, reset_idx])
+
+	# 2-press Reset confirmation: first press arms confirm without wiping settings; moving cancels; second press resets.
+	m.settings.crt_filter = true
+	m._activate()
+	if not m.settings.crt_filter or m.footer_text() != Loc.t("SET_MSG_RESET_CONFIRM"):
+		bad.append("first RESET press should arm confirm without resetting (crt=%s footer='%s')" % [str(m.settings.crt_filter), m.footer_text()])
+	m.handle_event(_m0_act(M0Loop.ACT_RIGHT))
+	if m._reset_confirm_pending:
+		bad.append("moving off RESET must cancel confirm")
+	m.handle_event(_m0_act(M0Loop.ACT_LEFT))
+	m._activate()
+	m._activate()
+	if m.settings.crt_filter or m.footer_text() != Loc.t("SET_MSG_RESET"):
+		bad.append("second RESET press did not restore defaults (crt=%s footer='%s')" % [str(m.settings.crt_filter), m.footer_text()])
+
+	# SettingsView renders "None" instead of "-" for unbound pad bindings (e.g. m0_locale).
+	var v := _view(m, Vector2(1000.0, 560.0))
+	var loc_idx: int = -1
+	for i in m.rows().size():
+		if int(m.rows()[i]["kind"]) == SettingsMenu.Row.ACTION and str(m.rows()[i]["action"]) == "m0_locale":
+			loc_idx = i
+			break
+	if loc_idx < 0:
+		bad.append("m0_locale row not found")
+	else:
+		m.cursor = loc_idx
+		v.refresh()
+		var ci: int = loc_idx - v._pref_count - v._ctrl_first
+		var val_lbl: Label = v._ctrl_rows[ci]["value"]
+		if not val_lbl.text.contains("Pad None") or val_lbl.text.contains("Pad -"):
+			bad.append("SettingsView m0_locale expected 'Pad None', got '%s'" % val_lbl.text)
+	v.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

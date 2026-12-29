@@ -243,7 +243,14 @@ func crisis_model(loop: M0Loop, controller: RunController) -> Dictionary:
 		var heat_relief: int = int(dil.get("heat_relief", 15))
 		var can_relieve: bool = at_station and have_qty >= need_qty
 		var relieve_branch: String = tr("CRISIS_RELIEVE_COST") % [need_qty, com_name]
-		if need_station:
+		if not can_relieve:
+			var shortfalls: PackedStringArray = []
+			if have_qty < need_qty:
+				shortfalls.append(tr("CRISIS_RELIEVE_NEED") % [need_qty - have_qty, com_name])
+			if need_station and not at_station:
+				shortfalls.append(tr("CRISIS_RELIEVE_DOCK") % Loc.station(target_station))
+			relieve_branch = " · ".join(shortfalls)
+		elif need_station:
 			relieve_branch += " @ " + Loc.station(target_station)
 		rows.append({
 			"kind": "perk",
@@ -518,9 +525,10 @@ func summary_model(loop: M0Loop, controller: RunController) -> Dictionary:
 	rows.append({"kind": "kv", "key": tr("SUM_SEVERANCE"), "value": tr("SUM_SEVERANCE_VALUE") % [int(r["severance_awarded"]), int(r["severance_balance"])]})
 	var is_buyout: bool = str(r["reason"]) == "sovereign_buyout"
 	var is_demo: bool = str(r["reason"]) == "demo_limit"
+	var is_collapse: bool = str(r["reason"]) == "collapse"
 	var won: bool = is_win or is_buyout
 	var eyebrow_key: String = "RESC_SUM_EYEBROW" if is_win else ("SUM_SOV_BUYOUT_EYEBROW" if is_buyout else ("DEMO_SUM_EYEBROW" if is_demo else "SUM_EYEBROW"))
-	var title_key: String = "RESC_SUM_TITLE" if is_win else ("SUM_SOV_BUYOUT_TITLE" if is_buyout else ("DEMO_SUM_TITLE" if is_demo else "SUM_TITLE"))
+	var title_key: String = "RESC_SUM_TITLE" if is_win else ("SUM_SOV_BUYOUT_TITLE" if is_buyout else ("DEMO_SUM_TITLE" if is_demo else ("SUM_TITLE_COLLAPSE" if is_collapse else "SUM_TITLE")))
 	var band_kind: String = "teal" if (won or is_demo) else "alert"
 	var art_id: String = "card_earth" if (won or is_demo) else "cme_flare"
 	return {"eyebrow": tr(eyebrow_key), "title": tr(title_key), "band": band_kind, "wide": true, "art": tr("SUM_ART"), "art_id": art_id,
@@ -563,16 +571,50 @@ func hearing_model(loop: M0Loop, controller: RunController) -> Dictionary:
 func perks_model(loop: M0Loop, controller: RunController, onboarding: Onboarding, onboarding_ctrl: OnboardingController = null) -> Dictionary:
 	var rows: Array = []
 	var perk_rows: Array = loop.perk_rows()
+	var perk_by_id: Dictionary = {}
+	for prow in perk_rows:
+		perk_by_id[str(prow["id"])] = prow
 	for i in perk_rows.size():
 		var row: Dictionary = perk_rows[i]
 		var tag: String = tr("PERK_OWNED") if bool(row["owned"]) else ("%d" % int(row["cost"]) if bool(row["can_buy"]) else tr("PERK_LOCKED") % int(row["cost"]))
 		rows.append({"kind": "perk", "cursor": i == loop.perk_cursor, "tier": tr("HUD_PERK_TIER") % int(row["tier"]), "name": Loc.perk_name(row), "branch": Loc.perk_branch(str(row["branch"])), "tag": tag})
 	rows.append({"kind": "start", "cursor": loop.perk_cursor >= perk_rows.size(), "text": tr("PERK_START")})
+	var a_label: String = tr("PERK_START")
+	if loop.perk_cursor >= 0 and loop.perk_cursor < perk_rows.size():
+		var focused: Dictionary = perk_rows[loop.perk_cursor]
+		var desc_key: String = "PERK_%s_DESC" % Loc.slug(str(focused["id"]))
+		var desc_text: String = Loc.data_text(desc_key, str(focused.get("description", "")))
+		if desc_text != "":
+			rows.append({"kind": "muted", "text": desc_text})
+		var req_all: Array = focused.get("requires", []) as Array
+		var req_any: Array = focused.get("requires_any", []) as Array
+		if not req_all.is_empty():
+			var all_parts: PackedStringArray = []
+			for rid in req_all:
+				var r_id: String = str(rid)
+				var r_name: String = Loc.perk_name(perk_by_id[r_id]) if perk_by_id.has(r_id) else r_id
+				var met: bool = controller.profile.has_unlock(r_id)
+				all_parts.append("%s (%s)" % [r_name, tr("PERK_OWNED") if met else tr("HUD_ACT_LOCKED")])
+			rows.append({"kind": "muted", "text": tr("PERK_REQUIRES") % ", ".join(all_parts)})
+		if not req_any.is_empty():
+			var any_parts: PackedStringArray = []
+			for rid in req_any:
+				var r_id: String = str(rid)
+				var r_name: String = Loc.perk_name(perk_by_id[r_id]) if perk_by_id.has(r_id) else r_id
+				var met: bool = controller.profile.has_unlock(r_id)
+				any_parts.append("%s (%s)" % [r_name, tr("PERK_OWNED") if met else tr("HUD_ACT_LOCKED")])
+			rows.append({"kind": "muted", "text": tr("PERK_REQUIRES_ANY") % ", ".join(any_parts)})
+		if bool(focused["owned"]):
+			a_label = tr("HUD_ACT_OWNED")
+		elif bool(focused["can_buy"]):
+			a_label = tr("HUD_ACT_BUY_PERK")
+		else:
+			a_label = tr("HUD_ACT_LOCKED")
 	if onboarding != null and onboarding.active_id() == "perks":
 		var onb_str: String = onboarding_ctrl.beat_text("ONB_PERKS_1", loop, controller) if onboarding_ctrl != null else tr("ONB_PERKS_1")
 		rows.push_front({"kind": "text", "text": onb_str})
 	return {"eyebrow": tr("PERKS_EYEBROW") % controller.profile.severance_points, "title": tr("PERKS_TITLE"), "band": "teal", "wide": true, "rows": rows,
-		"actions": [[InputRemap.prompt_label("dpad"), tr("HUD_ACT_SELECT")], [InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_BUY")], [InputRemap.prompt_label(M0Loop.ACT_CANCEL), tr("HUD_ACT_BACK")]]}
+		"actions": [[InputRemap.prompt_label("dpad"), tr("HUD_ACT_SELECT")], [InputRemap.prompt_label(M0Loop.ACT_SUBMIT), a_label], [InputRemap.prompt_label(M0Loop.ACT_CANCEL), tr("HUD_ACT_BACK")]]}
 
 
 # --- Layout & interaction ---

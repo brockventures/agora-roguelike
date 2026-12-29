@@ -1811,6 +1811,9 @@ func _ticket_fast_key() -> Array:
 
 func _refresh_ticket() -> void:
 	trading_deck_view.refresh_ticket(controller, hud, loop, _onb_hold, settings.text_scale)
+	if _modal_has_focus() and _ticket.has("prompts"):
+		for host in (_ticket["prompts"] as Array):
+			(host as Control).visible = false
 	_apply_ticket_dim()
 
 
@@ -2024,7 +2027,9 @@ func _build_fleet() -> void:
 
 
 func _refresh_fleet() -> void:
-	var rebuilt: bool = fleet_view.refresh(controller, loop, settings.text_scale)
+	var min_y: float = HudLayout.MAP_RECT.position.y + 4.0
+	var max_h: float = maxf(64.0, ticker_panel.position.y - 6.0 - min_y) if ticker_panel != null else -1.0
+	var rebuilt: bool = fleet_view.refresh(controller, loop, settings.text_scale, max_h)
 	var park_sig: Array = [
 		fleet_panel.size.y if fleet_panel != null else 0.0,
 		ticker_panel.position.y if ticker_panel != null else 0.0,
@@ -2288,6 +2293,16 @@ func _refresh_toasts() -> void:
 	var anchor_top: float = HudChromeView.TOAST_TOP
 	if fleet_panel != null and fleet_panel.visible:
 		anchor_top = maxf(fleet_panel.position.y + fleet_panel.size.y + 6.0, HudLayout.CARD_RECT.position.y)
+	elif map_view != null and controller != null and controller.docked_at != "" and (market_modal == null or not market_modal.visible):
+		var layout: Dictionary = map_view._map_layout_cache
+		var boxes: Dictionary = layout.get("boxes", {})
+		var docked_id: String = controller.docked_at
+		if boxes.has(docked_id):
+			var dbox: Rect2 = boxes[docked_id]
+			var screen_dbox := Rect2(dbox.position + HudLayout.MAP_RECT.position, dbox.size)
+			var toast_zone := Rect2(HudChromeView.TOAST_RIGHT - HudChromeView.TOAST_MAX_W, HudChromeView.TOAST_TOP, HudChromeView.TOAST_MAX_W, 180.0)
+			if screen_dbox.intersects(toast_zone):
+				anchor_top = maxf(anchor_top, screen_dbox.end.y + 8.0)
 	chrome_view.refresh_toasts(_modal_has_focus(), settings.text_scale, settings.reduced_motion, anchor_top)
 
 
@@ -2457,6 +2472,9 @@ func _refresh_readouts(from_process: bool = false) -> void:
 	_refresh_ladder()
 	_refresh_ticket()
 	_refresh_card()
+	if _modal_has_focus() and trading_deck_view != null and trading_deck_view.card.has("prompts"):
+		for host in (trading_deck_view.card["prompts"] as Array):
+			(host as Control).visible = false
 	_refresh_ticker()
 	if market_modal.visible:
 		_refresh_board()

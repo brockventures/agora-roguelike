@@ -33,6 +33,7 @@ var message: Array = []
 var onboarding: Onboarding = null
 ## Translation key of the close row. The title screen sets SET_CLOSE_TITLE ("Back to title").
 var close_key: String = "SET_CLOSE"
+var _reset_confirm_pending: bool = false
 var _held: Dictionary = {}
 
 
@@ -67,6 +68,7 @@ func open() -> void:
 	cursor = 0
 	listening_action = ""
 	message = []
+	_reset_confirm_pending = false
 	_held.clear()
 	if not was_open:
 		_play_sfx(TactileAudio.MODAL_OPEN)
@@ -76,6 +78,7 @@ func close() -> void:
 	if is_open:
 		is_open = false
 		listening_action = ""
+		_reset_confirm_pending = false
 		_play_sfx(TactileAudio.MODAL_CLOSE)
 		closed.emit()
 
@@ -98,7 +101,43 @@ func rows() -> Array:
 func move(dir: int) -> void:
 	var n: int = rows().size()
 	cursor = (cursor + dir + n) % n
+	_clear_reset_confirm()
 	_play_sfx(TactileAudio.NAV_TICK)
+
+
+## Jumps between Preferences (0), Controls (first Row.ACTION), and Footer (Row.RESET).
+func switch_section(dir: int) -> void:
+	var all: Array = rows()
+	var ctrl_start: int = -1
+	var foot_start: int = -1
+	for i in all.size():
+		var k: int = int(all[i]["kind"])
+		if ctrl_start < 0 and k == Row.ACTION:
+			ctrl_start = i
+		elif foot_start < 0 and k == Row.RESET:
+			foot_start = i
+	var anchors: Array[int] = [0]
+	if ctrl_start >= 0:
+		anchors.append(ctrl_start)
+	if foot_start >= 0:
+		anchors.append(foot_start)
+	if anchors.size() < 2:
+		return
+	var sec: int = 0
+	for s in anchors.size():
+		if cursor >= anchors[s]:
+			sec = s
+	var next_sec: int = (sec + dir + anchors.size()) % anchors.size()
+	cursor = anchors[next_sec]
+	_clear_reset_confirm()
+	_play_sfx(TactileAudio.NAV_TICK)
+
+
+func _clear_reset_confirm() -> void:
+	if _reset_confirm_pending:
+		_reset_confirm_pending = false
+		if not message.is_empty() and str(message[0]) == "SET_MSG_RESET_CONFIRM":
+			message = []
 
 
 ## Row text: "> label   value" for the cursor row.
@@ -250,6 +289,10 @@ func handle_event(event: InputEvent) -> bool:
 		_change(-1)
 	elif event.is_action_pressed("ui_right", true):
 		_change(1)
+	elif _is_section_prev(event):
+		switch_section(-1)
+	elif _is_section_next(event):
+		switch_section(1)
 	elif _is_accept(event):
 		_activate()
 	elif _is_cancel(event):
@@ -263,6 +306,22 @@ func handle_event(event: InputEvent) -> bool:
 	elif event.is_action_pressed(M0Loop.ACT_RIGHT, true):
 		_change(1)
 	return true
+
+
+static func _is_section_prev(event: InputEvent) -> bool:
+	if event.is_echo():
+		return false
+	if event.is_action_pressed(M0Loop.ACT_TAB_PREV):
+		return true
+	return event is InputEventJoypadButton and event.pressed and int(event.button_index) == JOY_BUTTON_LEFT_SHOULDER
+
+
+static func _is_section_next(event: InputEvent) -> bool:
+	if event.is_echo():
+		return false
+	if event.is_action_pressed(M0Loop.ACT_TAB_NEXT):
+		return true
+	return event is InputEventJoypadButton and event.pressed and int(event.button_index) == JOY_BUTTON_RIGHT_SHOULDER
 
 
 static func _is_accept(event: InputEvent) -> bool:
@@ -311,6 +370,19 @@ func _change(dir: int) -> void:
 			settings.set_reduced_motion(not settings.reduced_motion)
 		Row.TUTORIAL:
 			set_tutorial(not settings.tutorial_enabled)
+		Row.RESET:
+			if dir > 0 and cursor + 1 < rows().size():
+				cursor += 1
+				_clear_reset_confirm()
+				_play_sfx(TactileAudio.NAV_TICK)
+				return
+		Row.CLOSE:
+			if dir < 0 and cursor - 1 >= 0:
+				cursor -= 1
+				_clear_reset_confirm()
+				_play_sfx(TactileAudio.NAV_TICK)
+				return
+	_clear_reset_confirm()
 	_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 
 
@@ -343,13 +415,20 @@ func _activate() -> void:
 			else:
 				_change(1)
 		Row.ACTION:
+			_clear_reset_confirm()
 			listening_action = str(row["action"])
 			message = []
 			_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 		Row.RESET:
-			settings.reset_defaults()
-			message = ["SET_MSG_RESET"]
-			_play_sfx(TactileAudio.KEY_CLICK_DOWN)
+			if not _reset_confirm_pending:
+				_reset_confirm_pending = true
+				message = ["SET_MSG_RESET_CONFIRM"]
+				_play_sfx(TactileAudio.NAV_TICK)
+			else:
+				_reset_confirm_pending = false
+				settings.reset_defaults()
+				message = ["SET_MSG_RESET"]
+				_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 		Row.CLOSE:
 			close()
 

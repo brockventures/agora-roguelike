@@ -103,6 +103,19 @@ func _row_h() -> float:
 	return maxf(ROW_MIN_H, ceilf(HudKit.line_height(l)) + ROW_PAD_H)
 
 
+## Display-only formatter for binding values: shows "None" instead of "-" for unbound slots.
+static func _display_binding_text(raw: String) -> String:
+	var none_lbl: String = Loc.t("SET_NONE")
+	var pad_tok: String = "%s -" % Loc.t("SET_PAD")
+	var key_tok: String = "%s -" % Loc.t("SET_KEY")
+	var out: String = raw
+	if out.contains(pad_tok + " ") or out.ends_with(pad_tok):
+		out = out.replace(pad_tok, "%s %s" % [Loc.t("SET_PAD"), none_lbl])
+	if out.contains(key_tok + " ") or out.ends_with(key_tok):
+		out = out.replace(key_tok, "%s %s" % [Loc.t("SET_KEY"), none_lbl])
+	return out
+
+
 ## Row height for model row `mi` laid out at width `rw`: uses wrapped_height() when
 ## either the label or binding value wraps at the current text scale.
 func _measure_row_h(mi: int, rw: float) -> float:
@@ -134,7 +147,8 @@ func _measure_row_h(mi: int, rw: float) -> float:
 		var old_val_text: String = val.text
 		var old_val_wrap: TextServer.AutowrapMode = val.autowrap_mode
 		var old_val_font: Font = val.get_theme_font("font") if val.has_theme_font_override("font") else null
-		_kit.fit_text(val, str(part["value"]), zone_w)
+		var disp_val: String = _display_binding_text(str(part["value"]))
+		_kit.fit_text(val, disp_val, zone_w)
 		vh = HudKit.wrapped_height(val, val.text, zone_w) if val.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(val)
 		val.text = old_val_text
 		val.autowrap_mode = old_val_wrap
@@ -375,7 +389,8 @@ func _place_row(r: Dictionary, part: Dictionary, rect: Rect2) -> void:
 			if text == Loc.t("SET_LISTENING"):
 				_set_chip(chip, text, _on_fill(), HudTheme.ink_on(_on_fill()), zone_w, rw, rh)
 			else:
-				_kit.fit_text(value, text, zone_w)
+				var disp: String = _display_binding_text(text)
+				_kit.fit_text(value, disp, zone_w)
 				value.position = Vector2(zone_x, 0.0)
 				value.size = Vector2(zone_w, rh)
 				value.visible = true
