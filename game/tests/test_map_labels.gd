@@ -354,3 +354,43 @@ func test_map_labels_suppressed_behind_fleet_panel_and_board_panel() -> String:
 	if saw_occluded == 0:
 		return "no station disc ever fell inside BoardPanel across %d rounds" % ROUNDS
 	return "ok"
+
+
+func test_docked_ring_and_sol_dyson_arc_clearance() -> String:
+	if not is_equal_approx(TacticalMapView.DOCKED_RING_CLEARANCE_PX, SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0):
+		return "DOCKED_RING_CLEARANCE_PX must equal STATION_NODE_RADIUS_PX + 14.0"
+	if not is_equal_approx(TacticalMapView.SOL_LABEL_CLEARANCE_PX, SolTacticalMap.SOL_NODE_RADIUS_PX + 8.0):
+		return "SOL_LABEL_CLEARANCE_PX must equal SOL_NODE_RADIUS_PX + 8.0"
+	var scene := _scene(84)
+	var sun: Vector2 = scene._map_center()
+	var bounds: Rect2 = scene._map_label_bounds()
+	var mars_disc := sun + Vector2(180.0, 0.0)
+	var discs: Dictionary = {"mars": mars_disc}
+	# A box sitting inside the docked dashed ring (distance 32 px < 41 px) must be rejected even for its own label.
+	var ring_box := Rect2(mars_disc + Vector2(32.0, -6.0), Vector2(80.0, 14.0))
+	var ring_rejected_own: bool = not scene._map_label_fits(ring_box, "mars", discs, [], bounds, "mars")
+	var ring_allowed_undocked: bool = scene._map_label_fits(ring_box, "mars", discs, [], bounds, "")
+	# A box sitting inside Sol's Dyson arc clearance (distance 49 px < 52 px) must be rejected.
+	var sol_box_tight := Rect2(sun + Vector2(-20.0, -49.0 - 10.0), Vector2(40.0, 10.0))
+	var sol_rejected: bool = not scene._map_label_fits(sol_box_tight, "", discs, [], bounds, "mars")
+	# Check live layouts for docked mars (ARCADIA FOUNDRIES · DOCKED) and SOL across rounds.
+	var found: Array = []
+	scene.loop.dock_at("mars")
+	scene.hud.set_station("mars")
+	scene._refresh_readouts()
+	for r in [0, 7, 15, 23, 35, 47]:
+		var layout: Dictionary = scene.map_layout(r)
+		var boxes: Dictionary = layout["boxes"]
+		if boxes.has("mars"):
+			var docked_pos: Vector2 = Vector2(layout["discs"]["mars"])
+			if SolTacticalMap.circle_hits_rect(docked_pos, TacticalMapView.DOCKED_RING_CLEARANCE_PX, boxes["mars"]):
+				found.append("round %d: docked mars label %s intrudes on docked ring" % [r, str(boxes["mars"])])
+		if boxes.has("sol"):
+			if SolTacticalMap.circle_hits_rect(sun, TacticalMapView.SOL_LABEL_CLEARANCE_PX, boxes["sol"]):
+				found.append("round %d: SOL label %s intrudes on Dyson arc clearance" % [r, str(boxes["sol"])])
+	scene.free()
+	if not ring_rejected_own or not ring_allowed_undocked:
+		return "map_label_fits docked ring check wrong: rejected_own=%s allowed_undocked=%s" % [str(ring_rejected_own), str(ring_allowed_undocked)]
+	if not sol_rejected:
+		return "map_label_fits did not reject box inside SOL_NODE_RADIUS_PX + 8.0"
+	return "ok" if found.is_empty() else "; ".join(PackedStringArray(found))

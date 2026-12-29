@@ -173,3 +173,33 @@ func test_alias_stem_cache_identity_and_clear_cache() -> String:
 	return "ok"
 
 
+func test_fallback_load_png_caps_width_at_512_preserving_aspect() -> String:
+	var tmp_dir: String = "user://test_tmp"
+	DirAccess.make_dir_recursive_absolute(tmp_dir)
+	var large_path: String = tmp_dir.path_join("card_art_large_%d.png" % Time.get_ticks_usec())
+	var small_path: String = tmp_dir.path_join("card_art_small_%d.png" % Time.get_ticks_usec())
+	var large_img := Image.create(1152, 864, false, Image.FORMAT_RGBA8)
+	large_img.fill(Color(0.8, 0.4, 0.2, 1.0))
+	var small_img := Image.create(320, 240, false, Image.FORMAT_RGBA8)
+	small_img.fill(Color(0.2, 0.5, 0.7, 1.0))
+	var err_l: int = large_img.save_png(ProjectSettings.globalize_path(large_path))
+	var err_s: int = small_img.save_png(ProjectSettings.globalize_path(small_path))
+	if err_l != OK or err_s != OK:
+		return "could not write temp PNGs (large=%d small=%d)" % [err_l, err_s]
+	var tex_large: Texture2D = CardArt._load_png(large_path)
+	var tex_small: Texture2D = CardArt._load_png(small_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(large_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(small_path))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_dir))
+	if tex_large == null or tex_small == null:
+		return "CardArt._load_png() returned null for temp fallback PNG"
+	if tex_large.get_width() != 512 or tex_large.get_height() != 384:
+		return "expected fallback resize 1152x864 -> 512x384, got %dx%d" % [tex_large.get_width(), tex_large.get_height()]
+	var large_out_img: Image = tex_large.get_image()
+	if large_out_img == null or not large_out_img.has_mipmaps():
+		return "fallback ImageTexture must generate mipmaps after resize"
+	if tex_small.get_width() != 320 or tex_small.get_height() != 240:
+		return "small fallback image <= 512px must not be resized, got %dx%d" % [tex_small.get_width(), tex_small.get_height()]
+	return "ok"
+
+

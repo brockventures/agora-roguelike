@@ -52,6 +52,8 @@ const CARDS: Dictionary = {
 	"mars": "card_mars",
 }
 
+const FALLBACK_MAX_WIDTH: int = 512
+
 static var _cache: Dictionary = {}
 
 
@@ -64,6 +66,9 @@ static func _load_png(path: String) -> Texture2D:
 	if FileAccess.file_exists(abs_path):
 		var img := Image.load_from_file(abs_path)
 		if img != null and not img.is_empty():
+			if img.get_width() > FALLBACK_MAX_WIDTH:
+				var target_h: int = maxi(1, int(round(float(img.get_height()) * float(FALLBACK_MAX_WIDTH) / float(img.get_width()))))
+				img.resize(FALLBACK_MAX_WIDTH, target_h, Image.INTERPOLATE_LANCZOS)
 			img.generate_mipmaps()
 			return ImageTexture.create_from_image(img)
 	return null

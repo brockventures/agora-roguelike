@@ -4,12 +4,12 @@ shader_type canvas_item;
 // Stylized retro-futuristic CRT scanlines, phosphor glow, curvature, and chromatic aberration.
 
 uniform float scanline_count : hint_range(100.0, 1200.0, 10.0) = 400.0;
-uniform float scanline_intensity : hint_range(0.0, 1.0, 0.05) = 0.25;
+uniform float scanline_intensity : hint_range(0.0, 1.0, 0.05) = 0.12;
 uniform float curvature : hint_range(0.0, 0.2, 0.005) = 0.01;
 uniform float vignette_intensity : hint_range(0.0, 2.0, 0.05) = 0.4;
-uniform float vignette_opacity : hint_range(0.0, 1.0, 0.05) = 0.5;
-uniform float aberration_amount : hint_range(0.0, 0.02, 0.0002) = 0.0008;
-uniform float phosphor_glow : hint_range(0.0, 1.0, 0.05) = 0.10;
+uniform float vignette_opacity : hint_range(0.0, 1.0, 0.05) = 0.25;
+uniform float aberration_amount : hint_range(0.0, 0.02, 0.0002) = 0.0004;
+uniform float phosphor_glow : hint_range(0.0, 1.0, 0.05) = 0.08;
 uniform float flicker_speed : hint_range(0.0, 50.0, 1.0) = 15.0;
 uniform float flicker_intensity : hint_range(0.0, 0.1, 0.005) = 0.015;
 uniform float flicker_time = 0.0;

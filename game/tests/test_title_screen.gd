@@ -316,6 +316,7 @@ func test_title_disabled_continue_alpha_and_locale_retranslation() -> String:
 	Loc.set_locale(Loc.LOCALE_EN)
 	var t := _title(store, [])
 	var cont: Button = t.menu_buttons[1]
+	var norm_sb := cont.get_theme_stylebox("normal") as StyleBoxFlat
 	var dis_sb := cont.get_theme_stylebox("disabled") as StyleBoxFlat
 	var dis_col: Color = cont.get_theme_color("font_disabled_color")
 	var en_wm: String = t._word_label.text
@@ -333,7 +334,9 @@ func test_title_disabled_continue_alpha_and_locale_retranslation() -> String:
 	Loc.set_locale(Loc.LOCALE_EN)
 	_release(t)
 	_cleanup(store)
-	if not is_equal_approx(dis_sb.bg_color.a, 0.65) or not is_equal_approx(dis_col.a, 0.8):
+	if not is_equal_approx(norm_sb.bg_color.a, 1.0):
+		return "normal button fill must stay opaque (got alpha=%.2f)" % norm_sb.bg_color.a
+	if not is_equal_approx(dis_sb.bg_color.a, 0.90) or not is_equal_approx(dis_col.a, 0.8):
 		return "disabled Continue alpha wrong: fill=%.2f font=%.2f" % [dis_sb.bg_color.a, dis_col.a]
 	if ps_wm == en_wm or ps_sub == en_sub or ps_foot == en_foot or ps_cap == en_cap or ps_btn0 == en_btn0:
 		return "title screen text did not re-translate on locale change"
@@ -462,4 +465,31 @@ func test_title_polish_viewport_styles_subtitle_flicker_and_sfx() -> String:
 		return "title.gd must reuse Loc.is_locale_pinned_by_env() and TactileAudio.sync_audio_buses()"
 	if src.contains("func _locale_pinned_by_env(") or src.contains("AudioServer.set_bus_volume_db("):
 		return "title.gd must not duplicate env-locale check or AudioServer bus loop"
+	return "ok"
+
+
+func test_crt_shader_defaults_and_main_tscn_clarity() -> String:
+	var shader_src: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
+	var want_defaults: Dictionary = {
+		"scanline_intensity": 0.12,
+		"vignette_opacity": 0.25,
+		"aberration_amount": 0.0004,
+		"curvature": 0.01,
+		"phosphor_glow": 0.08,
+	}
+	for param in want_defaults:
+		var rx := RegEx.new()
+		rx.compile("uniform float %s[^=]*=\\s*([0-9.]+);" % param)
+		var m := rx.search(shader_src)
+		if m == null:
+			return "crt_retro.gdshader missing default for %s" % param
+		var got: float = float(m.get_string(1))
+		if not is_equal_approx(got, float(want_defaults[param])):
+			return "crt_retro.gdshader %s default is %s, want %s" % [param, str(got), str(want_defaults[param])]
+	var tscn_src: String = FileAccess.get_file_as_string("res://scenes/main.tscn")
+	for stale in ["scanline_intensity", "curvature", "vignette_opacity", "aberration_amount", "phosphor_glow"]:
+		if tscn_src.contains("shader_parameter/" + stale):
+			return "main.tscn must not carry stale CRT override shader_parameter/%s" % stale
+	if not is_equal_approx(TitleScreen.BUTTON_DISABLED_FILL_ALPHA, 0.90) or not is_equal_approx(TitleScreen.BUTTON_REST_FILL.a, 1.0):
+		return "TitleScreen button alpha wrong: disabled=%.2f rest=%.2f" % [TitleScreen.BUTTON_DISABLED_FILL_ALPHA, TitleScreen.BUTTON_REST_FILL.a]
 	return "ok"

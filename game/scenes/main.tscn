@@ -8,12 +8,7 @@
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_crt"]
 shader = ExtResource("2_shader")
 shader_parameter/scanline_count = 400.0
-shader_parameter/scanline_intensity = 0.25
-shader_parameter/curvature = 0.03
 shader_parameter/vignette_intensity = 0.4
-shader_parameter/vignette_opacity = 0.5
-shader_parameter/aberration_amount = 0.003
-shader_parameter/phosphor_glow = 0.15
 shader_parameter/flicker_speed = 15.0
 shader_parameter/flicker_intensity = 0.015
 shader_parameter/phosphor_tint = Color(0.92, 1, 0.94, 1)

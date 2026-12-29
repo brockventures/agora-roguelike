@@ -2622,24 +2622,24 @@ func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: floa
 	map_view._draw_dashed_ring(center, radius, color, width, march_px)
 
 
-func _map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}) -> Dictionary:
-	return map_view.map_label_offsets(discs, widths, font, fs, placed, ticker_panel, texts, short_texts, failed, wrapped)
+func _map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}, docked: String = "") -> Dictionary:
+	return map_view.map_label_offsets(discs, widths, font, fs, placed, ticker_panel, texts, short_texts, failed, wrapped, {}, docked)
 
 
 static func _wrap_label_in_two(text: String) -> PackedStringArray:
 	return TacticalMapView.wrap_label_in_two(text)
 
 
-func _map_label_spots(wd: float, height: float, reach: int = 0) -> Array:
-	return map_view.map_label_spots(wd, height, reach)
+func _map_label_spots(wd: float, height: float, reach: int = 0, is_docked: bool = false) -> Array:
+	return map_view.map_label_spots(wd, height, reach, is_docked)
 
 
 func _map_label_bounds() -> Rect2:
 	return map_view.map_label_bounds(ticker_panel)
 
 
-func _map_label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array, bounds: Rect2) -> bool:
-	return map_view.map_label_fits(box, own, discs, placed, bounds)
+func _map_label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array, bounds: Rect2, docked: String = "") -> bool:
+	return map_view.map_label_fits(box, own, discs, placed, bounds, docked)
 
 
 func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:

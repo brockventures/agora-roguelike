@@ -27,6 +27,10 @@ const MAP_WAKE_SEGMENTS: int = 128
 const ORBIT_PLANE_BANDS: Array = [[1.0, 0.45], [0.62, 0.3], [0.3, 0.15]]
 const ORBIT_PLANE_SEGMENTS: int = 64
 const MAP_LABEL_LINE_GAP: float = 2.0
+## Docked station dashed ring is drawn at STATION_NODE_RADIUS_PX + 13.0; keep labels outside +14.0.
+const DOCKED_RING_CLEARANCE_PX: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0
+## Extra clearance beyond Sol's disc so the SOL tag clears its upper Dyson arc.
+const SOL_LABEL_CLEARANCE_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 8.0
 
 var map_panel: Panel = null
 var map_label: Label = null
@@ -629,7 +633,7 @@ func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: floa
 ## node, the Sun, the route card and earlier labels. `placed` starts with the boxes already
 ## taken (the SOL tag, the card) and gains each label's box. Fixed spot order and station
 ## order, no randomness: the same round always draws the same labels.
-func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, ticker_panel: Panel, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}, skip_labels: Dictionary = {}) -> Dictionary:
+func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, ticker_panel: Panel, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}, skip_labels: Dictionary = {}, docked: String = "") -> Dictionary:
 	var ascent: float = font.get_ascent(fs)
 	var height: float = ascent + font.get_descent(fs)
 	var bounds: Rect2 = map_label_bounds(ticker_panel)
@@ -637,6 +641,7 @@ func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: in
 	for st in discs:
 		if skip_labels.has(st):
 			continue
+		var is_docked: bool = st == docked
 		var chosen: Rect2 = Rect2()
 		var tries: Array = [str(texts.get(st, ""))]
 		if short_texts.has(st):
@@ -646,12 +651,12 @@ func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: in
 				texts[st] = tries[attempt]
 				widths[st] = font.get_string_size(tries[attempt], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 			var wd: float = float(widths[st])
-			var spots: Array = map_label_spots(wd, height)
+			var spots: Array = map_label_spots(wd, height, 0, is_docked)
 			if attempt == 0:
 				out[st] = spots[0]
 			for off in spots:
 				var b := Rect2(Vector2(discs[st]) + off + Vector2(0.0, -ascent), Vector2(wd, height)).grow(1.0)
-				if map_label_fits(b, st, discs, placed, bounds):
+				if map_label_fits(b, st, discs, placed, bounds, docked):
 					out[st] = off
 					chosen = b
 					break
@@ -665,9 +670,9 @@ func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: in
 					continue
 				var w2: float = maxf(font.get_string_size(parts[0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font.get_string_size(parts[1], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
 				var box_h: float = 2.0 * height + MAP_LABEL_LINE_GAP
-				for off in map_label_spots(w2, height, 3):
+				for off in map_label_spots(w2, height, 3, is_docked):
 					var b2 := Rect2(Vector2(discs[st]) + off + Vector2(0.0, -ascent), Vector2(w2, box_h)).grow(1.0)
-					if map_label_fits(b2, st, discs, placed, bounds):
+					if map_label_fits(b2, st, discs, placed, bounds, docked):
 						out[st] = off
 						chosen = b2
 						texts[st] = parts[0] + "\n" + parts[1]
@@ -697,8 +702,8 @@ static func wrap_label_in_two(text: String) -> PackedStringArray:
 
 ## The spots tried around a node for a label of width `wd`, in order: the eight around it,
 ## then rows further above and below, then stepped out sideways (leader offsets).
-func map_label_spots(wd: float, height: float, reach: int = 0) -> Array:
-	var near: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 4.0
+func map_label_spots(wd: float, height: float, reach: int = 0, is_docked: bool = false) -> Array:
+	var near: float = (SolTacticalMap.STATION_NODE_RADIUS_PX + 15.0) if is_docked else (SolTacticalMap.STATION_NODE_RADIUS_PX + 4.0)
 	var spots: Array = [Vector2(near, 5.0), Vector2(-near - wd, 5.0), Vector2(-wd * 0.5, -near - 6.0), Vector2(-wd * 0.5, near + 16.0),
 		Vector2(near - 4.0, -near), Vector2(near - 4.0, near + 14.0), Vector2(-near + 4.0 - wd, -near), Vector2(-near + 4.0 - wd, near + 14.0)]
 	for lift in range(1, 4 + reach):
@@ -721,14 +726,15 @@ func map_label_bounds(ticker_panel: Panel) -> Rect2:
 	return Rect2(Vector2(8.0, 8.0), Vector2(map_panel.size.x - 16.0, bottom - 8.0))
 
 
-func map_label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array, bounds: Rect2) -> bool:
+func map_label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array, bounds: Rect2, docked: String = "") -> bool:
 	if not bounds.encloses(box):
 		return false
 	var r_node: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 1.0
 	for st in discs:
-		if SolTacticalMap.circle_hits_rect(Vector2(discs[st]), r_node if st != own else SolTacticalMap.STATION_NODE_RADIUS_PX, box):
+		var r: float = DOCKED_RING_CLEARANCE_PX if st == docked else (r_node if st != own else SolTacticalMap.STATION_NODE_RADIUS_PX)
+		if SolTacticalMap.circle_hits_rect(Vector2(discs[st]), r, box):
 			return false
-	if SolTacticalMap.circle_hits_rect(map_center(), SolTacticalMap.SOL_NODE_RADIUS_PX + 1.0, box):
+	if SolTacticalMap.circle_hits_rect(map_center(), SOL_LABEL_CLEARANCE_PX, box):
 		return false
 	for other in placed:
 		if box.intersects(other):
@@ -797,7 +803,7 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 	var center: Vector2 = map_center()
 	var sol_text: String = "" if (board_open and board_local.has_point(center)) else tr("MAP_SOL_TAG")
 	var bounds: Rect2 = map_label_bounds(ticker_panel)
-	var sol_r: float = SolTacticalMap.SOL_NODE_RADIUS_PX
+	var sol_r: float = SOL_LABEL_CLEARANCE_PX
 	var all_placed: bool = false
 	var sol_w: float = font.get_string_size(sol_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x if sol_text != "" else 0.0
 	var card_spot: Variant = null
@@ -819,7 +825,7 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 			sol_pos = center + Vector2(sol_spots[0])
 			for off in sol_spots:
 				var b := Rect2(center + Vector2(off) + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
-				if map_label_fits(b, "", discs, placed, bounds):
+				if map_label_fits(b, "", discs, placed, bounds, docked):
 					sol_pos = center + Vector2(off)
 					break
 			var sol_box: Rect2 = Rect2(sol_pos + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
@@ -829,7 +835,7 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 		var try_widths: Dictionary = widths.duplicate()
 		var failed: Array = []
 		wrapped = {}
-		offsets = map_label_offsets(discs, try_widths, font, fs, placed, ticker_panel, try_texts, short_texts, failed, wrapped, occluded)
+		offsets = map_label_offsets(discs, try_widths, font, fs, placed, ticker_panel, try_texts, short_texts, failed, wrapped, occluded, docked)
 		for st in discs:
 			if occluded.has(st) or not offsets.has(st):
 				try_texts.erase(st)
@@ -850,7 +856,7 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 		var ship: Vector2 = map_point(Vector2(voyage["pos"]))
 		if not (board_open and board_local.has_point(ship)):
 			var tag: String = tr("MAP_SHIP_TAG")
-			var spot = free_tag_pos(ship, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel)
+			var spot = free_tag_pos(ship, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel, docked)
 			placed.append(Rect2(ship - Vector2(10.0, 10.0), Vector2(20.0, 20.0)))  # the hull itself
 			ship_tag = Vector2(spot) if spot != null else ship + Vector2(-12.0, 28.0)
 			if spot != null:
@@ -869,7 +875,7 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 			var tag: String = Loc.maker_tag(id, str(controller.world.rival_def(id).get("name", "")).split(" ")[0].to_upper())
 			var spot: Variant = null
 			if not (board_open and board_local.has_point(hull)):
-				spot = free_tag_pos(hull, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel)
+				spot = free_tag_pos(hull, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel, docked)
 			rivals.append({"fleet": id, "hull": hull, "tag": tag, "spot": spot, "start": map_point(Vector2(v["start_pos"])), "end": map_point(Vector2(v["end_pos"]))})
 			if spot != null:
 				boxes["fleet_" + id] = placed[placed.size() - 1]
@@ -1026,7 +1032,7 @@ func draw_map_text(font: Font, at: Vector2, text: String, fs: int, color: Color)
 ## it that stays on the panel and clear of every node, station label and earlier tag.
 ## Returns null when none is free (the hull is then drawn without its tag). Appends the
 ## box it takes to `placed`.
-func free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionary, placed: Array, ticker_panel: Panel) -> Variant:
+func free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionary, placed: Array, ticker_panel: Panel, docked: String = "") -> Variant:
 	var ascent: float = font.get_ascent(fs)
 	var height: float = ascent + font.get_descent(fs)
 	var bounds: Rect2 = map_label_bounds(ticker_panel)
@@ -1039,7 +1045,7 @@ func free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionar
 			Vector2(far, -far), Vector2(-far - w, -far), Vector2(far, far + height), Vector2(-far - w, far + height)])
 	for off in spots:
 		var box := Rect2(hull + off + Vector2(0.0, -ascent), Vector2(w, height)).grow(4.0)  # 4 px air: tags never touch the SOL tag
-		if map_label_fits(box, "", discs, placed, bounds) and not SolTacticalMap.circle_hits_rect(hull, 8.0, box):
+		if map_label_fits(box, "", discs, placed, bounds, docked) and not SolTacticalMap.circle_hits_rect(hull, 8.0, box):
 			placed.append(box)
 			return hull + off
 	return null
