@@ -140,7 +140,7 @@ static func policy_branch(branch: String) -> String:
 ## The numbers a policy's `_DESC` string takes, one per effect in the node's order, computed from
 ## the effect itself so the CSV can never disagree with policies.json: a mul_bps value shows as
 ## the percent it moves the stat (7000 -> 30, 12500 -> 25), an add on a bps stat as percent points
-## (1500 -> 15) except interest, which is quoted in bps; ticks as rounds; CR with grouping.
+## (1500 -> 15) except interest, which is formatted as a two-decimal percentage (50 -> "0.50"); ticks as rounds; CR with grouping.
 static func policy_args(node: Dictionary, ticks_per_round: int = DoomsdayClock.TICKS_PER_ROUND) -> Array:
 	var out: Array = []
 	for e in node.get("effects", []):
@@ -149,7 +149,9 @@ static func policy_args(node: Dictionary, ticks_per_round: int = DoomsdayClock.T
 			out.append(absi(Parachutes.BPS - v) / 100)
 			continue
 		match str(e["stat"]):
-			"interest_bps", "takeover_threshold_shares":
+			"interest_bps":
+				out.append("%.2f" % (float(absi(v)) / 100.0))
+			"takeover_threshold_shares":
 				out.append(absi(v))
 			"bankruptcy_grace_ticks":
 				out.append(absi(v) / maxi(1, ticks_per_round))

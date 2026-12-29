@@ -356,7 +356,7 @@ func test_policy_numbers_are_computed_from_the_effects() -> String:
 	var pol: Parachutes = Parachutes.load_policies()
 	var want := {
 		"supply_chain": "15", "risk_transfer": "30", "corridor_access": "50 / 50", "cost_containment": "10",
-		"covenant_relief": "50", "wind_down": "15", "training_module": "2", "prepack_reorg": "3,000",
+		"covenant_relief": "0.50", "wind_down": "15", "training_module": "2", "prepack_reorg": "3,000",
 		"exit_package": "25", "synergy_review": "20", "lbo_framework": "40", "rollup_mandate": "30"}
 	for id in want:
 		var got: Array = []
@@ -560,4 +560,29 @@ func test_rounds_and_skeleton_pluralization_and_copy_cleanup() -> String:
 		checks.append("HUD_TICKET unit mismatch: '%s' | '%s'" % [Loc.t("HUD_TICKET_STOCK_VALUE"), Loc.t("HUD_TICKET_HOLD_VALUE")])
 	if Loc.t("SET_SCROLL_RANGE") % [1, 7, 19] != "(1-7 / 19)":
 		checks.append("SET_SCROLL_RANGE='%s'" % Loc.t("SET_SCROLL_RANGE"))
+	# Singular 1-round keys, US Stabilizer spelling, ONB_CONTINUE clarity & percentage copy (#269).
+	var cd1: String = Loc.format("HL_CORRIDOR_DELAY_ONE", [Loc.station_arg("luna"), Loc.station_arg("mars"), 1])
+	var cd2: String = Loc.format("HL_CORRIDOR_DELAY", [Loc.station_arg("luna"), Loc.station_arg("mars"), 2])
+	if not cd1.ends_with("pushed back 1 round") or not cd2.ends_with("pushed back 2 rounds"):
+		checks.append("HL_CORRIDOR_DELAY singular/plural: '%s' | '%s'" % [cd1, cd2])
+	var ghud := OrbitalHUD.new(rc)
+	GalnetFeed.post_corridor_headline(ghud, {"kind": "corridor_hazard", "origin": "luna", "destination": "mars", "delay": 1})
+	GalnetFeed.post_corridor_headline(ghud, {"kind": "corridor_hazard", "origin": "luna", "destination": "mars", "delay": 2})
+	var gkeys: Array = ghud.ticker.headlines.map(func(h): return str(h.get("key", "")))
+	if not gkeys.has("HL_CORRIDOR_DELAY_ONE") or not gkeys.has("HL_CORRIDOR_DELAY"):
+		checks.append("GalnetFeed delay keys: %s" % str(gkeys))
+	if Loc.t("SOVEREIGN_ROUNDS_ONE") % 1 != "1 ROUND REMAINING" or Loc.t("SOVEREIGN_ROUNDS_LEFT") % 3 != "3 ROUNDS REMAINING":
+		checks.append("SOVEREIGN_ROUNDS singular/plural mismatch")
+	for rk in ["HL_RESCUE_OPEN", "HL_RESCUE_DELIVER", "HL_RESCUE_PHASE", "HL_RESCUE_FIELD"]:
+		var rv: String = Loc.t(rk)
+		if rv.contains("Stabiliser") or not rv.contains("Stabilizer"):
+			checks.append("%s spelling: '%s'" % [rk, rv])
+	if Loc.t("ONB_CONTINUE") != "A: Resume" or Loc.t("ONB_CONTINUE_KB") != "%s: Resume":
+		checks.append("ONB_CONTINUE copy: '%s' | '%s'" % [Loc.t("ONB_CONTINUE"), Loc.t("ONB_CONTINUE_KB")])
+	var cr_pol: String = Loc.policy_desc(Parachutes.load_policies().perks["covenant_relief"])
+	if not cr_pol.contains("0.50%") or cr_pol.to_lower().contains("bps"):
+		checks.append("POLICY_COVENANT_RELIEF_DESC: '%s'" % cr_pol)
+	var cr_perk: String = Loc.t("PERK_CORRUPT_REGULATOR_DESC")
+	if not cr_perk.contains("0.50%") or cr_perk.to_lower().contains("bps"):
+		checks.append("PERK_CORRUPT_REGULATOR_DESC: '%s'" % cr_perk)
 	return "ok" if checks.is_empty() else "; ".join(PackedStringArray(checks))

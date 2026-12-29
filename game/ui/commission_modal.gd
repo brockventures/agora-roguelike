@@ -81,7 +81,7 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 
 	var rows: Array = [
 		{"kind": "text", "text": Loc.t("SOVEREIGN_DECREE_BODY")},
-		{"kind": "kv", "key": Loc.t("SOVEREIGN_SEIZURE_TIMER"), "value": Loc.t("SOVEREIGN_ROUNDS_LEFT") % rounds_left},
+		{"kind": "kv", "key": Loc.t("SOVEREIGN_SEIZURE_TIMER"), "value": Loc.t("SOVEREIGN_ROUNDS_ONE" if rounds_left == 1 else "SOVEREIGN_ROUNDS_LEFT") % rounds_left},
 	]
 
 	var b_cost: int = sov.get_bribe_cost(reg) if sov != null else 0

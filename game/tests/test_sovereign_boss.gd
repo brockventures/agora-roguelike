@@ -656,3 +656,24 @@ func test_sovereign_preserves_across_chapter11_when_rescue_open() -> String:
 	if decree_count[0] != 1:
 		return "expected no duplicate decree when reclaiming monopoly with preserved sovereign, got %d" % decree_count[0]
 	return "ok"
+
+
+func test_sovereign_modal_singular_round_remaining() -> String:
+	var rc := _make_monopoly_rc()
+	rc.open_rescue()
+	var lp := M0Loop.new(OrbitalHUD.new(rc))
+	rc.sovereign.ticks_remaining = rc.ticks_per_round
+	var m1: Dictionary = CommissionModal.sovereign_decree_model(lp, rc)
+	rc.sovereign.ticks_remaining = 2 * rc.ticks_per_round
+	var m2: Dictionary = CommissionModal.sovereign_decree_model(lp, rc)
+	var v1: String = ""
+	var v2: String = ""
+	for r in m1["rows"]:
+		if str(r.get("kind", "")) == "kv" and str(r.get("key", "")) == Loc.t("SOVEREIGN_SEIZURE_TIMER"):
+			v1 = str(r.get("value", ""))
+	for r in m2["rows"]:
+		if str(r.get("kind", "")) == "kv" and str(r.get("key", "")) == Loc.t("SOVEREIGN_SEIZURE_TIMER"):
+			v2 = str(r.get("value", ""))
+	if v1 != "1 ROUND REMAINING" or v2 != "2 ROUNDS REMAINING":
+		return "expected '1 ROUND REMAINING' / '2 ROUNDS REMAINING', got '%s' / '%s'" % [v1, v2]
+	return "ok"

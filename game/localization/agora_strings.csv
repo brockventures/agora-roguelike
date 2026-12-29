@@ -510,6 +510,7 @@ HL_RAID_PAID,RAID: pirates board your ship and take a %d CR ransom
 HL_RAID_TAKEN,RAID: pirates board your ship and seize %d %s
 HL_RAID_SPARED,RAID: pirates board your ship but find nothing left worth taking
 HL_CORRIDOR_DELAY,"STORM on the %s -> %s lane: arrival pushed back %d rounds"
+HL_CORRIDOR_DELAY_ONE,"STORM on the %s -> %s lane: arrival pushed back %d round"
 HL_CORRIDOR_LOSS,HULL BREACH: %d units of cargo lost
 HL_CORRIDOR_HELD,HULL BREACH: the hold was sealed in time
 MAP_CARD_RISK,PIRACY %d%% · HAZARD %d%%
@@ -518,10 +519,10 @@ MAP_CARD_ALIGNED,ALIGNED: -%d%% hazard
 MAP_CARD_SMUGGLE,%s: NO BELT TOLL
 MAP_ROUTE_LANE,"Route to %s via %s: %s. A departs."
 LANE_DARK_RUN_NAME,Dark Run
-HL_RESCUE_OPEN,"Sol System Rescue Project open: build the Stabiliser in %d phases. Phase 1, %s, is at %s"
-HL_RESCUE_DELIVER,"Stabiliser: %d units delivered at %s for %d CR"
-HL_RESCUE_PHASE,"Stabiliser phase %d of %d complete. Next: %s at %s"
-HL_RESCUE_FIELD,Stabiliser field up: doomsday clock at %d%% speed
+HL_RESCUE_OPEN,"Sol System Rescue Project open: build the Stabilizer in %d phases. Phase 1, %s, is at %s"
+HL_RESCUE_DELIVER,"Stabilizer: %d units delivered at %s for %d CR"
+HL_RESCUE_PHASE,"Stabilizer phase %d of %d complete. Next: %s at %s"
+HL_RESCUE_FIELD,Stabilizer field up: doomsday clock at %d%% speed
 HL_RESCUE_DONE,"SOL SYSTEM RESCUED in round %d with %d rounds of clock to spare"
 HL_RESCUE_REFUSED,"Delivery refused: %s"
 RESCUE_REASON_NOT_OPEN,the Rescue Project is not open
@@ -565,7 +566,7 @@ ONB_CHIP,ORIENTATION %d/%d
 ONB_CHIP_HELD,ORIENTATION %d/%d · HELD
 ONB_CHIP_NOTE,ORIENTATION NOTE
 ONB_CHIP_NOTE_HELD,ORIENTATION NOTE · HELD
-ONB_CONTINUE,A: CONTINUE
+ONB_CONTINUE,A: Resume
 ONB_HINT,VIEW: Opt out of orientation
 ONB_TABS_TITLE,Press RB to open MARKET.
 ONB_TABS_1,LB/RB change tab. %s pauses the clock.
@@ -615,7 +616,7 @@ POLICY_CORRIDOR_ACCESS_DESC,"Fast-tracked lane permits. Hazard odds down %d%%, t
 POLICY_COST_CONTAINMENT,Cost Containment Initiative
 POLICY_COST_CONTAINMENT_DESC,Headcount-neutral savings cut the clock's burn %d%%.
 POLICY_COVENANT_RELIEF,Covenant Relief Package
-POLICY_COVENANT_RELIEF_DESC,Lender-friendly restructuring. Interest down %d bps a minute.
+POLICY_COVENANT_RELIEF_DESC,Lender-friendly restructuring. Interest down %s%% a minute.
 POLICY_WIND_DOWN,Managed Wind-Down Plan
 POLICY_WIND_DOWN_DESC,Orderly asset disposal. Liquidation keeps %d points more.
 POLICY_TRAINING_MODULE,Mandatory Training Module
@@ -641,6 +642,7 @@ SOVEREIGN_DECREE_TITLE,EMERGENCY SOVEREIGN EXPROPRIATION DECREE
 SOVEREIGN_DECREE_BODY,"The dying Sol System Government has issued an executive seizure order to nationalize the corporation and confiscate all monopoly assets."
 SOVEREIGN_SEIZURE_TIMER,SEIZURE COUNTDOWN
 SOVEREIGN_ROUNDS_LEFT,%d ROUNDS REMAINING
+SOVEREIGN_ROUNDS_ONE,%d ROUND REMAINING
 SUM_SEV_SOVEREIGN,Sovereign Buyout Bonus
 HL_SOVEREIGN_DECREE,"EMERGENCY DECREE: Sol System Government orders expropriation of all corporate assets!"
 SOVEREIGN_DECREE_EYEBROW,SOL SYSTEM CRISIS · EMERGENCY ASSET SEIZURE
@@ -711,7 +713,7 @@ COMM_DESC_PRESS,"Tips off GalNet one round early whenever a rival syndicate flee
 COMM_NAME_CHAIR,Chairwoman Merrick
 COMM_PORTFOLIO_CHAIR,The Chair
 COMM_DESC_CHAIR,"Can only be retained after the other four. Flips the final vote to defeat dissolution and pass the Sun Privatization Act ($SOL)."
-PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest rate by 50 bps.
+PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest rate by 0.50%.
 PERK_DEFERRED_AUDIT_DESC,"Adds 1,800 ticks of grace period before automatic Chapter 11 filing."
 PERK_SEED_CAPITAL_DESC,"Adds 2,000 CR starting stake to every new corporation."
 PERK_ASSET_PROTECTION_DESC,Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 percentage points).
@@ -876,7 +878,7 @@ BOARD_HINT_KB,"%s commodity   %s ladder/qty   %s back"
 SET_HINT_KB,Arrows move   Left/Right change   Enter select   Esc back
 SET_LISTEN_HINT_KB,Press the new button or key. Esc cancels.
 SLEEP_PRESS_START_KB,Press %s to resume.
-ONB_CONTINUE_KB,%s: CONTINUE
+ONB_CONTINUE_KB,%s: Resume
 ONB_HINT_KB,%s: Opt out of orientation
 HUD_PROMPT_DELIVER,Deliver
 HUD_PROMPT_DECREE,Decree

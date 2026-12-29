@@ -189,8 +189,10 @@ static func post_corridor_headline(hud: OrbitalHUD, e: Dictionary) -> void:
 		"corridor_hazard":
 			var origin: Dictionary = Loc.station_arg(str(e.get("origin", "")))
 			var dest: Dictionary = Loc.station_arg(str(e.get("destination", "")))
-			if int(e.get("delay", 0)) > 0:
-				hud.post_headline_tr("HL_CORRIDOR_DELAY", [origin, dest, int(e["delay"])], "HAZARD", "WARNING")
+			var delay_rounds: int = int(e.get("delay", 0))
+			if delay_rounds > 0:
+				var delay_key: String = "HL_CORRIDOR_DELAY_ONE" if delay_rounds == 1 else "HL_CORRIDOR_DELAY"
+				hud.post_headline_tr(delay_key, [origin, dest, delay_rounds], "HAZARD", "WARNING")
 			if int(e.get("lost", 0)) > 0:
 				hud.post_headline_tr("HL_CORRIDOR_LOSS", [int(e["lost"])], "HAZARD", "CRITICAL")
 			elif int(e.get("requested", 0)) > 0:

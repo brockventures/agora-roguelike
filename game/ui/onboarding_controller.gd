@@ -117,7 +117,7 @@ func is_held() -> bool:
 	return hold != ""
 
 
-## The active beat as desk-notes entries: the chip, the A: CONTINUE line while held, the beat's
+## The active beat as desk-notes entries: the chip, the A: Resume line while held, the beat's
 ## action headline, its detail lines and the permanent opt-out hint. Hidden while a modal owns
 ## the screen, and after the tutorial has nothing to say. Stored as keys, rendered here, so a
 ## language swap re-translates a live row.

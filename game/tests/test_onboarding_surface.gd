@@ -76,7 +76,7 @@ func test_every_beat_renders_as_notes_without_debug_text() -> String:
 			if str(notes[0]["kind"]) != "chip":
 				bad.append("%s: first entry is not the chip" % id)
 			if held and str(notes[1]["text"]) != m.tr("ONB_CONTINUE"):
-				bad.append("%s: held row does not lead with A: CONTINUE" % id)
+				bad.append("%s: held row does not lead with A: Resume" % id)
 			if str(notes[notes.size() - 1]["text"]) != m.tr("ONB_HINT"):
 				bad.append("%s: the permanent hint is not last" % id)
 			for e in notes:

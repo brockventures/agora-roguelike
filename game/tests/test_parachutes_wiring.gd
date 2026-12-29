@@ -337,4 +337,14 @@ func test_summary_gates_severance_rounds_row_when_zero() -> String:
 			saw_rounds = true
 	if not saw_rounds:
 		return "expected SUM_SEV_ROUNDS shown when severance_rounds_pts > 0"
+	if Parachutes.SEVERANCE_PER_FILING == 0:
+		var rc_f := RunController.new(MetaProfile.new(), 1, DoomsdayClock.new(5000, 0, 0, 0))
+		rc_f.pending_bankruptcy = true
+		rc_f.file_bankruptcy()
+		_collapse(rc_f)
+		var lp_f := M0Loop.new(OrbitalHUD.new(rc_f))
+		var sm_f: Dictionary = mc.summary_model(lp_f, rc_f)
+		for row in sm_f["rows"]:
+			if str(row.get("key", "")).begins_with("FILINGS"):
+				return "expected SUM_SEV_FILINGS omitted when SEVERANCE_PER_FILING == 0, got %s" % str(row)
 	return "ok"

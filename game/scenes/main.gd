@@ -1565,7 +1565,7 @@ func _onb_on_headline(item: Dictionary) -> void:
 	var key: String = str(item.get("key", ""))
 	if ["HL_RAID_PAID", "HL_RAID_TAKEN", "HL_RAID_SPARED"].has(key):
 		_onb_event("corridor_raid")
-	elif ["HL_CORRIDOR_DELAY", "HL_CORRIDOR_LOSS", "HL_CORRIDOR_HELD"].has(key):
+	elif ["HL_CORRIDOR_DELAY", "HL_CORRIDOR_DELAY_ONE", "HL_CORRIDOR_LOSS", "HL_CORRIDOR_HELD"].has(key):
 		_onb_event("corridor_hazard")
 
 
