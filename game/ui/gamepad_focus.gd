@@ -121,144 +121,27 @@ func step_ladder_cursor(direction: int) -> int:
 func get_max_allowed_quantity(quote_override: Dictionary = {}, station_avail_override: int = -1) -> int:
 	if hud == null:
 		return MAX_ORDER_QTY
-	var rc: RunController = hud.controller
-	if rc == null:
-		return MAX_ORDER_QTY
-	var station: String = hud.active_station
-	var commodity: String = hud.active_commodity
 	var quote: Dictionary = quote_override if not quote_override.is_empty() else get_focused_quote()
-	var px: float = float(quote.get("price", 0.0))
-	var avail_qty: int = int(quote.get("available_qty", 0))
-	var is_buy: bool = (active_side == OrderSide.BUY)
-
-	var mkt: StationMarket = hud.market
-	var use_book: bool = mkt != null and mkt.has_book(station, commodity)
-	var station_avail: int = 0
-	if station_avail_override >= 0:
-		station_avail = station_avail_override
-	elif use_book:
-		var sweep: Dictionary = mkt.sweep_quote(station, commodity, "BUY" if is_buy else "SELL", MAX_ORDER_QTY, px if px > 0.0 else 999999.0)
-		station_avail = int(sweep.get("filled", 0))
-	else:
-		station_avail = avail_qty if avail_qty > 0 else MAX_ORDER_QTY
-
-	return _calc_max_allowed_qty(rc, mkt, use_book, station, commodity, is_buy, px, station_avail)
-
-
-func _calc_max_allowed_qty(rc: RunController, mkt: StationMarket, use_book: bool, station: String, commodity: String, is_buy: bool, px: float, station_avail: int) -> int:
-	if is_buy:
-		var max_buy: int = station_avail
-		var remaining_capacity: int = rc.get_remaining_cargo_capacity()
-		max_buy = mini(max_buy, remaining_capacity)
-		if rc.trade_cap_qty() > 0:
-			max_buy = mini(max_buy, rc.audit_units_remaining())
-		if px > 0.0 and max_buy > 0:
-			var check_solvency: bool = not bool(rc.assess()["insolvent"])
-			var snap: Dictionary = rc.snapshot() if check_solvency else {}
-			var post_cargo: Dictionary = (snap.get("cargo", {}) as Dictionary).duplicate() if check_solvency else {}
-			if check_solvency:
-				snap["cargo"] = post_cargo
-			var base_cargo_qty: int = int(rc.cargo.get(commodity, 0))
-			var haircut: int = rc.haircut_bps() if check_solvency else Chapter11.LIQUIDATION_HAIRCUT_BPS
-			var hi: int = max_buy if use_book else mini(max_buy, int(rc.cr / px))
-			var hi_cost: int = int(mkt.sweep_quote(station, commodity, "BUY", hi, px)["cost"]) if use_book else int(round(px * float(hi)))
-			if hi > 0 and _buy_within_solvency(rc, snap, post_cargo, base_cargo_qty, check_solvency, haircut, commodity, hi, hi_cost):
-				max_buy = hi
-			else:
-				var lo: int = 0
-				while lo < hi:
-					var mid: int = (lo + hi + 1) >> 1
-					var mid_cost: int = int(mkt.sweep_quote(station, commodity, "BUY", mid, px)["cost"]) if use_book else int(round(px * float(mid)))
-					if _buy_within_solvency(rc, snap, post_cargo, base_cargo_qty, check_solvency, haircut, commodity, mid, mid_cost):
-						lo = mid
-					else:
-						hi = mid - 1
-				max_buy = lo
-		return maxi(0, max_buy)
-	else:
-		var held: int = int(rc.cargo.get(commodity, 0))
-		var max_sell: int = held
-		if use_book or station_avail > 0:
-			max_sell = mini(max_sell, station_avail)
-		if rc.trade_cap_qty() > 0:
-			max_sell = mini(max_sell, rc.audit_units_remaining())
-		return maxi(0, max_sell)
+	return OrderExecution.get_max_allowed_quantity(hud, active_side == OrderSide.BUY, quote, MAX_ORDER_QTY, station_avail_override)
 
 
 ## Computes focused quote, station stock, max allowed qty, and submittability in one pass
 ## so UI ticket refreshes avoid redundant ladder() and sweep_quote() calls.
 func get_order_metrics(ladder_override: Dictionary = {}) -> Dictionary:
-	if hud == null:
-		return {
-			"quote": {"price": 0.0, "qty": 0, "side": "BUY", "index": 0},
-			"station_stock": 0,
-			"max_allowed": 0,
-			"can_submit": false,
-		}
 	var quote: Dictionary = get_focused_quote(ladder_override)
-	var px: float = float(quote.get("price", 0.0))
-	var avail_qty: int = int(quote.get("available_qty", 0))
-	var is_buy: bool = (active_side == OrderSide.BUY)
-	var station: String = hud.active_station
-	var commodity: String = hud.active_commodity
-	var mkt: StationMarket = hud.market
-	var use_book: bool = mkt != null and mkt.has_book(station, commodity)
-	var station_stock: int = 0
-	if use_book:
-		var sweep: Dictionary = mkt.sweep_quote(station, commodity, "BUY" if is_buy else "SELL", MAX_ORDER_QTY, px if px > 0.0 else 999999.0)
-		station_stock = int(sweep.get("filled", 0))
-	else:
-		station_stock = avail_qty
-	var rc: RunController = hud.controller
-	var max_allowed: int = MAX_ORDER_QTY
-	if rc != null:
-		var station_avail: int = station_stock if use_book else (avail_qty if avail_qty > 0 else MAX_ORDER_QTY)
-		max_allowed = _calc_max_allowed_qty(rc, mkt, use_book, station, commodity, is_buy, px, station_avail)
-	var can_sub: bool = order_qty > 0
-	if rc != null and can_sub:
-		can_sub = not rc.is_in_transit() and rc.docked_at == station and px > 0.0 and order_qty <= max_allowed
-	return {
-		"quote": quote,
-		"station_stock": station_stock,
-		"max_allowed": max_allowed,
-		"can_submit": can_sub,
-	}
+	return OrderExecution.get_order_metrics(hud, active_side == OrderSide.BUY, order_qty, quote, MAX_ORDER_QTY)
 
 ## Returns the total available stock/depth at the active station for the active commodity.
 func get_station_stock() -> int:
 	if hud == null:
 		return 0
-	var station: String = hud.active_station
-	var commodity: String = hud.active_commodity
-	var quote: Dictionary = get_focused_quote()
-	var px: float = float(quote.get("price", 0.0))
-	var is_buy: bool = (active_side == OrderSide.BUY)
-	var mkt: StationMarket = hud.market
-	if mkt != null and mkt.has_book(station, commodity):
-		var sweep: Dictionary = mkt.sweep_quote(station, commodity, "BUY" if is_buy else "SELL", MAX_ORDER_QTY, px if px > 0.0 else 999999.0)
-		return int(sweep.get("filled", 0))
-	return int(quote.get("available_qty", 0))
+	return OrderExecution.get_station_stock(hud, active_side == OrderSide.BUY, get_focused_quote(), MAX_ORDER_QTY)
 
 ## Returns true if the current order quantity, side, and dock state represent a valid submittable order.
 func can_submit_order() -> bool:
-	if hud == null:
+	if hud == null or order_qty <= 0:
 		return false
-	if order_qty <= 0:
-		return false
-	var rc: RunController = hud.controller
-	if rc != null:
-		if rc.is_in_transit():
-			return false
-		if rc.docked_at != hud.active_station:
-			return false
-		var quote: Dictionary = get_focused_quote()
-		var px: float = float(quote.get("price", 0.0))
-		if px <= 0.0:
-			return false
-		var max_allowed: int = get_max_allowed_quantity()
-		if order_qty > max_allowed:
-			return false
-	return true
+	return OrderExecution.can_submit_order(hud, active_side == OrderSide.BUY, order_qty, get_focused_quote(), MAX_ORDER_QTY)
 
 ## Clamps the active order quantity to valid bounds based on current inventory, capacity, and credits.
 func clamp_quantity() -> int:
@@ -363,245 +246,27 @@ func get_focused_quote(ladder_override: Dictionary = {}) -> Dictionary:
 
 ## Executes an order based on current focused quote and side with full validation.
 func execute_focused_order() -> Dictionary:
-	if hud == null:
-		last_rejection_reason = "NO_HUD_BOUND"
-		var rej: Dictionary = {"ok": false, "reason": last_rejection_reason}
+	var quote: Dictionary = get_focused_quote() if hud != null else {}
+	var outcome: Dictionary = OrderExecution.execute_focused_order(
+		hud,
+		active_side == OrderSide.BUY,
+		ladder_index,
+		order_qty,
+		quote,
+		MAX_ORDER_QTY,
+	)
+	if not bool(outcome.get("ok", false)):
+		last_rejection_reason = str(outcome.get("reason", ""))
+		var rej: Dictionary = outcome.get("payload", {}) as Dictionary
 		_note_rejection(rej)
 		return rej
-
-	var is_buy: bool = (active_side == OrderSide.BUY)
-	var station: String = hud.active_station
-	var commodity: String = hud.active_commodity
-	var rc: RunController = hud.controller
-	var check_qty: int = maxi(1, order_qty)
-
-	# 0. In-transit gate (#111): a ship between stations trades nowhere.
-	if rc != null and rc.is_in_transit():
-		last_rejection_reason = "IN_TRANSIT"
-		var rej_transit: Dictionary = {
-			"ok": false,
-			"reason": last_rejection_reason,
-			"destination": str(rc.transit.get("destination", "")),
-			"active_station": station,
-			"commodity": commodity
-		}
-		_note_rejection(rej_transit)
-		return rej_transit
-
-	# 1. Docked Station Gate (Marvin Review Catch):
-	# The player ship can only execute market trades at the station where it is currently docked.
-	# Cycling HUD station tabs allows browsing other stations' order books read-only, but prevents
-	# free cross-station arbitrage without physical transit.
-	if rc != null and rc.docked_at != station:
-		last_rejection_reason = "NOT_DOCKED_AT_STATION"
-		var rej_dock: Dictionary = {
-			"ok": false,
-			"reason": last_rejection_reason,
-			"docked_at": rc.docked_at,
-			"active_station": station,
-			"commodity": commodity
-		}
-		_note_rejection(rej_dock)
-		return rej_dock
-
-	var quote: Dictionary = get_focused_quote()
-	var px: float = float(quote.get("price", 0.0))
-	if px <= 0.0:
-		last_rejection_reason = "INVALID_PRICE"
-		var rej_px: Dictionary = {"ok": false, "reason": last_rejection_reason, "quote": quote}
-		_note_rejection(rej_px)
-		return rej_px
-
-	if order_qty <= 0 and get_max_allowed_quantity() > 0:
-		last_rejection_reason = "INVALID_QUANTITY"
-		var rej_zero: Dictionary = {"ok": false, "reason": last_rejection_reason, "order_qty": order_qty}
-		_note_rejection(rej_zero)
-		return rej_zero
-
-	# Antitrust audit (#12): unit cap per round while one is active. Cumulative
-	# over the round (D5), so several small orders cannot add up past the cap.
-	if rc != null and rc.trade_cap_qty() > 0 and check_qty > rc.audit_units_remaining():
-		last_rejection_reason = "AUDIT_TRADE_CAP"
-		var rej_audit: Dictionary = {"ok": false, "reason": last_rejection_reason, "order_qty": order_qty, "cap": rc.trade_cap_qty(), "remaining": rc.audit_units_remaining()}
-		_note_rejection(rej_audit)
-		return rej_audit
-
-	if not is_buy and rc != null:
-		var held_cargo: int = int(rc.cargo.get(commodity, 0))
-		if held_cargo < check_qty:
-			last_rejection_reason = "INSUFFICIENT_CARGO"
-			var rej_cargo_early: Dictionary = {
-				"ok": false,
-				"reason": last_rejection_reason,
-				"held": held_cargo,
-				"required": check_qty,
-				"quote": quote
-			}
-			_note_rejection(rej_cargo_early)
-			return rej_cargo_early
-
-	if order_qty <= 0:
-		last_rejection_reason = "INVALID_QUANTITY"
-		var rej_zero_pre: Dictionary = {"ok": false, "reason": last_rejection_reason, "order_qty": order_qty}
-		_note_rejection(rej_zero_pre)
-		return rej_zero_pre
-
-	# Sol Central's call auction (Epic 3 task 6): at Earth, in an auction round, the
-	# commodity being auctioned takes limit orders into a buffer instead of sweeping
-	# the book. The focused level's price is the limit; the clear settles it.
-	if rc != null and rc.world != null:
-		var au: Dictionary = rc.world.auction_at(station, rc.get_current_round(), rc.run_seed)
-		if not au.is_empty() and str(au["commodity"]) == commodity:
-			var q: Dictionary = rc.world.submit_auction_order(rc, station, "BUY" if is_buy else "SELL", check_qty, int(round(px)))
-			if not bool(q["ok"]):
-				last_rejection_reason = str(q["reason"])
-				var rej_au: Dictionary = {"ok": false, "reason": last_rejection_reason, "quote": quote, "order_qty": check_qty}
-				_note_rejection(rej_au)
-				return rej_au
-			var queued: Dictionary = {
-				"ok": true, "buffered": true, "station": station, "commodity": commodity,
-				"side": "BUY" if is_buy else "SELL", "qty": order_qty, "limit_price": int(round(px)),
-				"close_round": int(au["close_round"]), "baron": str(au["baron"]),
-			}
-			last_executed_order = {}
-			last_rejection_reason = ""
-			last_rejection_payload = {}
-			auction_queued.emit(queued)
-			return queued
-
-	# Live resting book (Earth/Mars): sweep it up to the focused level's price.
-	var mkt: StationMarket = hud.market
-	var use_book: bool = mkt != null and mkt.has_book(station, commodity)
-	var side_str: String = "BUY" if is_buy else "SELL"
-	var sweep: Dictionary = {}
-	if use_book:
-		sweep = mkt.sweep_quote(station, commodity, side_str, check_qty, px)
-		if int(sweep["filled"]) < check_qty:
-			last_rejection_reason = "INSUFFICIENT_LIQUIDITY"
-			var rej_liq: Dictionary = {
-				"ok": false,
-				"reason": last_rejection_reason,
-				"order_qty": check_qty,
-				"available_qty": int(sweep["filled"]),
-				"quote": quote
-			}
-			_note_rejection(rej_liq)
-			return rej_liq
-
-	# 2. Level Available Quantity Gate (Marvin Review Catch):
-	# A single book depth level cannot fill more units than its resting liquidity.
-	var avail_qty: int = int(quote.get("available_qty", 0))
-	if not use_book and avail_qty > 0 and check_qty > avail_qty:
-		last_rejection_reason = "EXCEEDS_AVAILABLE_QTY"
-		var rej_qty: Dictionary = {
-			"ok": false,
-			"reason": last_rejection_reason,
-			"order_qty": check_qty,
-			"available_qty": avail_qty,
-			"quote": quote
-		}
-		_note_rejection(rej_qty)
-		return rej_qty
-
-	var total_cost: int = int(sweep["cost"]) if use_book else int(round(px * float(check_qty)))
-
-	# Antitrust fee (#12) on the swept notional; zero with no audit active.
-	var fee: int = rc.trade_fee(total_cost) if rc != null else 0
-
-	if rc != null:
-		if is_buy:
-			# 3. Solvency Gate: Player must have sufficient liquid CR (fee included)
-			if rc.cr < total_cost + fee:
-				last_rejection_reason = "INSUFFICIENT_CR"
-				var rej_cr: Dictionary = {
-					"ok": false,
-					"reason": last_rejection_reason,
-					"cr": rc.cr,
-					"required": total_cost + fee,
-					"quote": quote
-				}
-				_note_rejection(rej_cr)
-				return rej_cr
-
-			# 4. Cargo Capacity Gate (Marvin Review Catch):
-			# Purchasing cargo cannot exceed the vessel's physical hold capacity.
-			var remaining_capacity: int = rc.get_remaining_cargo_capacity()
-			if check_qty > remaining_capacity:
-				last_rejection_reason = "INSUFFICIENT_CARGO_CAPACITY"
-				var rej_cap: Dictionary = {
-					"ok": false,
-					"reason": last_rejection_reason,
-					"remaining_capacity": remaining_capacity,
-					"order_qty": check_qty,
-					"cargo_capacity": rc.cargo_capacity,
-					"total_cargo": rc.get_total_cargo()
-				}
-				_note_rejection(rej_cap)
-				return rej_cap
-
-			# 5. Chapter 11 Solvency Gate (#265):
-			# Prevent a BUY from tipping a solvent corp into insolvency (e.g. after leveraged
-			# borrowing where purchased cargo takes a liquidation haircut).
-			if not bool(rc.assess()["insolvent"]):
-				var snap: Dictionary = rc.snapshot()
-				snap["cr"] = rc.cr - (total_cost + fee)
-				var post_cargo: Dictionary = snap.get("cargo", {}) as Dictionary
-				post_cargo[commodity] = int(post_cargo.get(commodity, 0)) + order_qty
-				snap["cargo"] = post_cargo
-				if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]):
-					last_rejection_reason = "WOULD_BANKRUPT"
-					var rej_bk: Dictionary = {
-						"ok": false,
-						"reason": last_rejection_reason,
-						"cr": rc.cr,
-						"required": total_cost + fee,
-						"quote": quote
-					}
-					_note_rejection(rej_bk)
-					return rej_bk
-
-			## Deduct CR and credit cargo
-			rc.cr -= total_cost + fee
-			var current_cargo: int = int(rc.cargo.get(commodity, 0))
-			rc.cargo[commodity] = current_cargo + order_qty
-		else:
-			## SELL: cargo sufficiency was already validated above.
-			var current_cargo: int = int(rc.cargo.get(commodity, 0))
-			## Deduct cargo and credit CR
-			var remaining_cargo: int = current_cargo - order_qty
-			if remaining_cargo <= 0:
-				rc.cargo.erase(commodity)
-			else:
-				rc.cargo[commodity] = remaining_cargo
-			rc.cr += maxi(0, total_cost - fee)
-
-	if rc != null:
-		rc.record_audit_trade(order_qty)
-
-	var counterparty: String = ""
-	var counterparty_id: String = ""
-	if use_book:
-		# Gates passed: consume the resting liquidity the sweep priced.
-		var fill: Dictionary = mkt.execute(station, commodity, side_str, order_qty, px)
-		counterparty = str(fill.get("counterparty", ""))
-		counterparty_id = str(fill.get("counterparty_id", ""))
-
-	var result: Dictionary = {
-		"ok": true,
-		"station": station,
-		"commodity": commodity,
-		"side": "BUY" if is_buy else "SELL",
-		"price": (float(total_cost) / float(order_qty)) if use_book else px,
-		"limit_price": px,
-		"counterparty": counterparty,
-		"counterparty_id": counterparty_id,
-		"qty": order_qty,
-		"total_cr": total_cost,
-		"fee": fee,
-		"ladder_index": ladder_index,
-		"cr_remaining": rc.cr if rc != null else 0,
-		"cargo_remaining": int(rc.cargo.get(commodity, 0)) if rc != null else 0
-	}
+	var result: Dictionary = outcome.get("result", {}) as Dictionary
+	if str(outcome.get("kind", "")) == "auction_queued":
+		last_executed_order = {}
+		last_rejection_reason = ""
+		last_rejection_payload = {}
+		auction_queued.emit(result)
+		return result
 	last_executed_order = result
 	last_rejection_reason = ""
 	last_rejection_payload = {}
@@ -681,27 +346,6 @@ func handle_action(action: String) -> bool:
 			return false
 	return false
 
-func _buy_within_solvency(
-	rc: RunController,
-	snap: Dictionary,
-	post_cargo: Dictionary,
-	base_cargo_qty: int,
-	check_solvency: bool,
-	haircut: int,
-	commodity: String,
-	qty: int,
-	cost: int,
-) -> bool:
-	var spend: int = cost + rc.trade_fee(cost)
-	if spend > rc.cr:
-		return false
-	if not check_solvency:
-		return true
-	snap["cr"] = rc.cr - spend
-	post_cargo[commodity] = base_cargo_qty + qty
-	return not bool(Chapter11.assess(snap, haircut)["insolvent"])
-
-
 ## Records and emits a rejection; the payload keeps the context a message needs.
 func _note_rejection(payload: Dictionary) -> void:
 	last_rejection_payload = payload
@@ -709,39 +353,11 @@ func _note_rejection(payload: Dictionary) -> void:
 
 ## Player-facing text for a rejection reason code. Pass the payload for context.
 static func rejection_message(reason: String, payload: Dictionary = {}) -> String:
-	match reason:
-		"INVALID_QUANTITY":
-			return Loc.t("REJ_INVALID_QTY")
-		"NOT_DOCKED_AT_STATION":
-			var st: String = str(payload.get("active_station", ""))
-			return Loc.t("REJ_NOT_DOCKED") % (Loc.station(st) if st != "" else Loc.t("REJ_THIS_STATION"))
-		"IN_TRANSIT":
-			var dest: String = str(payload.get("destination", ""))
-			return Loc.t("REJ_IN_TRANSIT") % (Loc.station(dest) if dest != "" else Loc.t("REJ_THIS_STATION"))
-		"INSUFFICIENT_CR":
-			return Loc.t("REJ_INSUFFICIENT_CR")
-		"WOULD_BANKRUPT":
-			return Loc.t("REJ_WOULD_BANKRUPT")
-		"INSUFFICIENT_CARGO":
-			return Loc.t("REJ_INSUFFICIENT_CARGO")
-		"INSUFFICIENT_CARGO_CAPACITY":
-			return Loc.t("REJ_CARGO_FULL")
-		"INSUFFICIENT_LIQUIDITY", "EXCEEDS_AVAILABLE_QTY":
-			return Loc.t("REJ_NO_VOLUME")
-		"AUDIT_TRADE_CAP":
-			return Loc.t("REJ_AUDIT_CAP") % int(payload.get("cap", 0))
-		"INVALID_PRICE":
-			return Loc.t("REJ_NO_QUOTE")
-		"NO_HUD_BOUND":
-			return Loc.t("REJ_OFFLINE")
-		_:
-			return reason.capitalize()
+	return OrderExecution.rejection_message(reason, payload)
 
 ## Readable text for the last rejection ("" when the last order filled).
 func get_rejection_message() -> String:
-	if last_rejection_reason == "":
-		return ""
-	return rejection_message(last_rejection_reason, last_rejection_payload)
+	return OrderExecution.get_rejection_message(last_rejection_reason, last_rejection_payload)
 
 func _emit_depth_snap() -> void:
 	var q: Dictionary = get_focused_quote()

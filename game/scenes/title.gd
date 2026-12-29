@@ -9,7 +9,7 @@ extends Control
 ## focus between the buttons, accept presses the focused one. While the settings overlay
 ## is open the SettingsMenu model takes every event (B closes it).
 
-const KEYART_PATH: String = "res://assets/title/keyart.png"
+const KEYART_PATH: String = TitleMenuView.KEYART_PATH
 ## The CRT shader main.tscn uses. Same file, not a copy; its uniform defaults match the
 ## values main.tscn sets, so only `enabled` needs setting here.
 const CRT_SHADER_PATH: String = "res://shaders/crt_retro.gdshader"
@@ -20,25 +20,25 @@ const VIEW_SIZE: Vector2i = Vector2i(1280, 800)
 const DRIFT_SECONDS: float = 40.0
 const DRIFT_SCALE: float = 1.06
 const DRIFT_OFFSET: Vector2 = Vector2(-24.0, -12.0)
-const WORDMARK_SIZE: int = 50
-const WORDMARK_OUTLINE_SIZE: int = 3
-const WORDMARK_COLOR: Color = HudTheme.BONE
-const WORDMARK_OUTLINE: Color = Color("1a1410")
-const SUBTITLE_SIZE: int = 24
-const SUBTITLE_SPACING: int = 6
-const SUBTITLE_COLOR: Color = Color("4fb3a9")
-const BUTTON_SIZE: Vector2 = Vector2(360.0, 56.0)
-const BUTTON_FONT_SIZE: int = 22
-const BUTTON_REST_FILL: Color = HudTheme.SLATE
-const BUTTON_HOVER_FILL: Color = HudTheme.PAPER
-const BUTTON_FOCUS_FILL: Color = HudTheme.OCHRE
-const BUTTON_PRESSED_FILL: Color = HudTheme.OCHRE_DARK
-const BUTTON_DISABLED_FILL_ALPHA: float = 0.65
-const BUTTON_DISABLED_FONT_ALPHA: float = 0.8
-const MENU_KEYS: Array[String] = ["TITLE_NEW", "TITLE_CONTINUE", "TITLE_SETTINGS", "TITLE_QUIT"]
-const FOOTER_SIZE: int = 14
-const FOOTER_ALPHA: float = 0.6
-const SHADE_COLOR: Color = Color(0.07, 0.06, 0.05)
+const WORDMARK_SIZE: int = TitleMenuView.WORDMARK_SIZE
+const WORDMARK_OUTLINE_SIZE: int = TitleMenuView.WORDMARK_OUTLINE_SIZE
+const WORDMARK_COLOR: Color = TitleMenuView.WORDMARK_COLOR
+const WORDMARK_OUTLINE: Color = TitleMenuView.WORDMARK_OUTLINE
+const SUBTITLE_SIZE: int = TitleMenuView.SUBTITLE_SIZE
+const SUBTITLE_SPACING: int = TitleMenuView.SUBTITLE_SPACING
+const SUBTITLE_COLOR: Color = TitleMenuView.SUBTITLE_COLOR
+const BUTTON_SIZE: Vector2 = TitleMenuView.BUTTON_SIZE
+const BUTTON_FONT_SIZE: int = TitleMenuView.BUTTON_FONT_SIZE
+const BUTTON_REST_FILL: Color = TitleMenuView.BUTTON_REST_FILL
+const BUTTON_HOVER_FILL: Color = TitleMenuView.BUTTON_HOVER_FILL
+const BUTTON_FOCUS_FILL: Color = TitleMenuView.BUTTON_FOCUS_FILL
+const BUTTON_PRESSED_FILL: Color = TitleMenuView.BUTTON_PRESSED_FILL
+const BUTTON_DISABLED_FILL_ALPHA: float = TitleMenuView.BUTTON_DISABLED_FILL_ALPHA
+const BUTTON_DISABLED_FONT_ALPHA: float = TitleMenuView.BUTTON_DISABLED_FONT_ALPHA
+const MENU_KEYS: Array[String] = TitleMenuView.MENU_KEYS
+const FOOTER_SIZE: int = TitleMenuView.FOOTER_SIZE
+const FOOTER_ALPHA: float = TitleMenuView.FOOTER_ALPHA
+const SHADE_COLOR: Color = TitleMenuView.SHADE_COLOR
 const SETTINGS_MODAL_W: float = 1000.0
 const CRT_FLICKER_INTENSITY: float = 0.015
 const CRT_FLICKER_UPDATE_INTERVAL: float = 1.0 / 30.0
@@ -67,6 +67,7 @@ var _dim: HudKit.Plate = null
 var _settings_panel: Panel = null
 var _settings_view: SettingsView = null
 var _capture_label: Label = null
+var _menu_view: TitleMenuView = TitleMenuView.new()
 var kit: HudKit = HudKit.new()
 var audio: TactileAudio = TactileAudio.new()
 var _sfx_player: AudioStreamPlayer = null
@@ -226,184 +227,28 @@ func _build_stage() -> void:
 
 
 func _build_art() -> void:
-	var holder := Control.new()
-	holder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	holder.clip_contents = true
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.add_child(holder)
-	_art = TextureRect.new()
-	_art.texture = load(KEYART_PATH)
-	_art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_art.resized.connect(func() -> void: _art.pivot_offset = _art.size * 0.5)
-	holder.add_child(_art)
-	# The darkened left band behind the text: black at the left edge, clear by 45% across.
-	var grad := Gradient.new()
-	grad.colors = PackedColorArray([Color(SHADE_COLOR, 0.92), Color(SHADE_COLOR, 0.0)])
-	grad.offsets = PackedFloat32Array([0.0, 1.0])
-	var tex := GradientTexture2D.new()
-	tex.gradient = grad
-	tex.width = 256
-	tex.height = 4
-	tex.fill_from = Vector2(0.0, 0.5)
-	tex.fill_to = Vector2(1.0, 0.5)
-	var shade := TextureRect.new()
-	shade.texture = tex
-	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	shade.stretch_mode = TextureRect.STRETCH_SCALE
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.anchor_right = 0.45
-	shade.offset_right = 0.0
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.add_child(shade)
+	_art = _menu_view.build_art(_page)
 
 
 func _build_column() -> void:
-	var col := VBoxContainer.new()
-	col.anchor_top = 0.5
-	col.anchor_bottom = 0.5
-	col.anchor_right = 0.0
-	col.offset_left = 80.0
-	col.offset_right = 560.0
-	col.offset_top = -280.0
-	col.offset_bottom = 280.0
-	col.grow_vertical = Control.GROW_DIRECTION_BOTH
-	col.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_theme_constant_override("separation", 6)
-	_page.add_child(col)
-
-	_word_label = Label.new()
-	_word_label.text = Loc.t("TITLE_WORDMARK")
-	_word_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_word_label.custom_minimum_size = Vector2(480.0, 0.0)
-	_word_label.size = Vector2(480.0, 0.0)
-	_word_label.add_theme_font_override("font", HudTheme.role_font(HudTheme.ROLE_DISPLAY))
-	_word_label.add_theme_font_size_override("font_size", WORDMARK_SIZE)
-	_word_label.add_theme_color_override("font_color", WORDMARK_COLOR)
-	_word_label.add_theme_color_override("font_outline_color", WORDMARK_OUTLINE)
-	_word_label.add_theme_constant_override("outline_size", WORDMARK_OUTLINE_SIZE)
-	col.add_child(_word_label)
-
-	_sub_label = Label.new()
-	_sub_label.text = Loc.t("TITLE_SUBTITLE")
-	_sub_label.add_theme_font_override("font", HudTheme.role_font(HudTheme.ROLE_TITLE))
-	_sub_label.add_theme_font_size_override("font_size", SUBTITLE_SIZE)
-	_sub_label.add_theme_color_override("font_color", SUBTITLE_COLOR)
-	col.add_child(_sub_label)
-
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0.0, 36.0)
-	col.add_child(gap)
-
-	var menu := VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 12)
-	col.add_child(menu)
-	_menu_button(menu, "TITLE_NEW", _on_new_pressed)
-	_continue_button = _menu_button(menu, "TITLE_CONTINUE", _on_continue_pressed)
-	_settings_button = _menu_button(menu, "TITLE_SETTINGS", _on_settings_pressed)
-	_menu_button(menu, "TITLE_QUIT", _on_quit_pressed)
-
-
-func _button_style(fill: Color, with_shadow: bool = true) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.border_color = HudTheme.INK
-	sb.border_width_left = HudTheme.OUTLINE_CONTROL
-	sb.border_width_top = HudTheme.OUTLINE_CONTROL
-	sb.border_width_right = HudTheme.OUTLINE_CONTROL
-	sb.border_width_bottom = HudTheme.OUTLINE_CONTROL
-	sb.corner_radius_top_left = HudTheme.RADIUS_FRAME
-	sb.corner_radius_top_right = HudTheme.RADIUS_FRAME
-	sb.corner_radius_bottom_right = HudTheme.RADIUS_FRAME
-	sb.corner_radius_bottom_left = HudTheme.RADIUS_FRAME
-	sb.content_margin_left = float(HudTheme.SPACE_4)
-	sb.content_margin_right = float(HudTheme.SPACE_4)
-	sb.content_margin_top = float(HudTheme.SPACE_2)
-	sb.content_margin_bottom = float(HudTheme.SPACE_2)
-	if with_shadow:
-		sb.shadow_color = HudTheme.INK
-		sb.shadow_size = 0
-		sb.shadow_offset = HudTheme.SHADOW_OFFSET
-	return sb
-
-
-func _ensure_button_styles() -> void:
-	if not _button_styles.is_empty():
-		return
-	_button_styles = {
-		"normal": _button_style(BUTTON_REST_FILL, true),
-		"hover": _button_style(BUTTON_HOVER_FILL, true),
-		"focus": _button_style(BUTTON_FOCUS_FILL, true),
-		"pressed": _button_style(BUTTON_PRESSED_FILL, false),
-		"disabled": _button_style(Color(BUTTON_REST_FILL, BUTTON_DISABLED_FILL_ALPHA), false),
-	}
-
-
-func _menu_button(parent: Control, key: String, handler: Callable) -> Button:
-	_ensure_button_styles()
-	var b := Button.new()
-	b.text = Loc.t(key)
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.custom_minimum_size = BUTTON_SIZE
-	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	b.focus_mode = Control.FOCUS_ALL
-	b.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
-	for state in _button_styles:
-		b.add_theme_stylebox_override(state, _button_styles[state])
-	b.add_theme_color_override("font_color", HudTheme.BONE)
-	b.add_theme_color_override("font_hover_color", HudTheme.INK)
-	b.add_theme_color_override("font_focus_color", HudTheme.INK)
-	b.add_theme_color_override("font_hover_focus_color", HudTheme.INK)
-	b.add_theme_color_override("font_pressed_color", HudTheme.INK)
-	b.add_theme_color_override("font_disabled_color", Color(HudTheme.BONE_DIM, BUTTON_DISABLED_FONT_ALPHA))
-	b.pressed.connect(handler)
-	parent.add_child(b)
-	menu_buttons.append(b)
-	return b
+	_menu_view.build_column(_page, _on_new_pressed, _on_continue_pressed, _on_settings_pressed, _on_quit_pressed)
+	_word_label = _menu_view.word_label
+	_sub_label = _menu_view.sub_label
+	menu_buttons = _menu_view.menu_buttons
+	_continue_button = _menu_view.continue_button
+	_settings_button = _menu_view.settings_button
+	_button_styles = _menu_view.button_styles
 
 
 func _build_footer() -> void:
-	_capture_label = Label.new()
-	_capture_label.text = capture_text()
-	_capture_label.visible = _capture_label.text != ""
-	_capture_label.add_theme_font_size_override("font_size", FOOTER_SIZE)
-	_capture_label.add_theme_color_override("font_color", SUBTITLE_COLOR)
-	_capture_label.anchor_top = 1.0
-	_capture_label.anchor_bottom = 1.0
-	_capture_label.offset_left = 80.0
-	_capture_label.offset_top = -102.0
-	_capture_label.offset_right = 560.0
-	_capture_label.offset_bottom = -58.0
-	_capture_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_capture_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_capture_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.add_child(_capture_label)
-	_foot_label = Label.new()
-	_foot_label.text = Loc.t("TITLE_FOOTER")
-	_foot_label.add_theme_font_size_override("font_size", FOOTER_SIZE)
-	_foot_label.add_theme_color_override("font_color", Color(WORDMARK_COLOR, FOOTER_ALPHA))
-	_foot_label.anchor_top = 1.0
-	_foot_label.anchor_bottom = 1.0
-	_foot_label.offset_left = 80.0
-	_foot_label.offset_top = -54.0
-	_foot_label.offset_right = 560.0
-	_foot_label.offset_bottom = -12.0
-	_foot_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_foot_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_foot_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.add_child(_foot_label)
+	_menu_view.build_footer(_page, save_store)
+	_capture_label = _menu_view.capture_label
+	_foot_label = _menu_view.foot_label
 
 
 ## Regulatory Capture readout for the title screen; "" before any rescue or consultant is on file.
 func capture_text() -> String:
-	if save_store == null:
-		return ""
-	var p: MetaProfile = save_store.load_profile()
-	if p == null or (p.rescues_completed <= 0 and p.consultants.is_empty() and p.skeletons <= 0):
-		return ""
-	return Loc.t("TITLE_CAPTURE") % [Commission.capture_pct(p), p.consultants.size(), Commission.ids().size()]
+	return TitleMenuView.capture_text(save_store)
 
 
 func _build_settings_panel() -> void:
@@ -438,31 +283,11 @@ func _layout_settings_panel() -> void:
 
 
 func _apply_title_text() -> void:
-	if _word_label != null:
-		_word_label.text = Loc.t("TITLE_WORDMARK")
-	if _sub_label != null:
-		_sub_label.text = Loc.t("TITLE_SUBTITLE")
-	for i in mini(menu_buttons.size(), MENU_KEYS.size()):
-		menu_buttons[i].text = Loc.t(MENU_KEYS[i])
-	if _capture_label != null:
-		_capture_label.text = capture_text()
-		_capture_label.visible = _capture_label.text != ""
-	if _foot_label != null:
-		_foot_label.text = Loc.t("TITLE_FOOTER")
+	_menu_view.apply_title_text(save_store)
 
 
 func _apply_title_scale() -> void:
-	var s: float = settings.text_scale
-	if _word_label != null:
-		_word_label.add_theme_font_size_override("font_size", int(round(float(WORDMARK_SIZE) * s)))
-	if _sub_label != null:
-		_sub_label.add_theme_font_size_override("font_size", int(round(float(SUBTITLE_SIZE) * s)))
-	for b in menu_buttons:
-		b.add_theme_font_size_override("font_size", int(round(float(BUTTON_FONT_SIZE) * s)))
-	if _capture_label != null:
-		_capture_label.add_theme_font_size_override("font_size", int(round(float(FOOTER_SIZE) * s)))
-	if _foot_label != null:
-		_foot_label.add_theme_font_size_override("font_size", int(round(float(FOOTER_SIZE) * s)))
+	_menu_view.apply_title_scale(settings.text_scale)
 
 
 ## Stepped 12 fps key-art drift pose at `elapsed_s` (ping-pong over 2 * DRIFT_SECONDS).
