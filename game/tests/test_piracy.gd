@@ -406,3 +406,100 @@ func test_corridor_value_ref_scales_realistic_holds_without_breaking_parity() ->
 	if absf(float(c_low["value_mult"]) - 0.5) > 1e-6 or absf(float(c_hi["value_mult"]) - 2.0) > 1e-6:
 		return "corridor desk scaling wrong: low=%s hi=%s" % [str(c_low["value_mult"]), str(c_hi["value_mult"])]
 	return "ok"
+
+
+func test_fenced_loot_tracking_discount_purchase_and_persistence() -> String:
+	var desk := Piracy.new([1.0, 1.0], null, null, 250)
+	desk.roll_departure("tx-fence-1", "player", "earth", "ceres", true, "ORE", 100, false, 3)
+	var sr: Dictionary = desk.respond("player", "tx-fence-1", "surrender")
+	if sr["kind"] != "piracy_respond_ok":
+		return "surrender failed"
+	var lots: Array[Dictionary] = desk.fenced_lots(Piracy.FENCE_STATION)
+	if lots.size() != 1 or int(lots[0]["qty"]) != 25 or str(lots[0]["commodity"]) != "ORE":
+		return "expected 1 fenced lot of 25 ORE at ceres, got %s" % str(lots)
+	if not desk.fenced_lots("earth").is_empty():
+		return "non-ceres stations must not expose fenced lots"
+	var expected_px: int = Piracy.fence_unit_price("ORE")
+	if expected_px >= 19 or int(lots[0]["unit_price_cr"]) != expected_px:
+		return "expected 30%% discounted ORE price (<19), got %d" % int(lots[0]["unit_price_cr"])
+
+	# Wrong station rejected.
+	var bad_st: Dictionary = desk.buy_fenced_lot(str(lots[0]["lot_id"]), 5, 10000, "mars")
+	if bool(bad_st["ok"]) or str(bad_st["reason"]) != "WRONG_STATION":
+		return "expected WRONG_STATION reject: %s" % str(bad_st)
+
+	# Persistence roundtrip.
+	var desk2 := Piracy.new(true)
+	desk2.load_fenced_lots(desk.export_fenced_lots())
+	var buy_ok: Dictionary = desk2.buy_fenced_lot(str(lots[0]["lot_id"]), 10, 10000, Piracy.FENCE_STATION)
+	if not bool(buy_ok["ok"]) or int(buy_ok["qty"]) != 10 or int(buy_ok["cost_cr"]) != 10 * expected_px or int(buy_ok["heat_penalty"]) != Piracy.FENCE_HEAT_PENALTY:
+		return "buy_fenced_lot failed: %s" % str(buy_ok)
+	if int(desk2.fenced_lots()[0]["qty"]) != 15:
+		return "remaining fenced lot qty should be 15"
+	return "ok"
+
+
+func test_corridors_insurance_wingman_escort_and_ceres_fence_heat() -> String:
+	var w := Barons.for_new_run()
+	var rc := RunController.new(null, 303, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
+	rc.world = w
+	rc.cr = 30000
+	rc.cargo = {"MACHINERY": 100}
+	rc.cargo_capacity = 200
+	# Buy armed_escort wingman (cuts raid loss 35% + absorbs hull_pct wear).
+	if not bool(rc.buy_wingman(RunController.WINGMAN_ROLE_ESCORT)["ok"]):
+		return "setup: buy armed_escort failed"
+	var dep: Dictionary = rc.depart("ceres", null, "", true)
+	if not bool(dep["ok"]) or not bool(rc.transit.get("insured", false)):
+		return "setup: insured depart failed"
+	var desk := Piracy.new([1.0, 1.0], null, null, 303)
+	desk.bags.force("raid", true)
+	var rolled = desk.roll_departure("raid-test-1", StationMarket.PLAYER_ID, "earth", "ceres", true, "MACHINERY", 100, false, 1, "", 2120, 100)
+	if rolled == null or not bool(rolled.get("raided", false)):
+		return "setup: expected forced raid"
+	var pending: Dictionary = {
+		"desk": desk,
+		"demand": rolled["demand"],
+		"transit_id": "raid-test-1",
+		"origin": "earth",
+		"destination": "ceres",
+		"commodity": "MACHINERY",
+		"value": 2120,
+		"sponsor": "",
+		"apply_bounty": false,
+		"was_traced": false,
+		"round_num": 1,
+	}
+	var cr_before: int = rc.cr
+	var evs: Array = []
+	var settled: Dictionary = Corridors.settle_pending_raid(w, rc, pending, "surrender", evs)
+	if not bool(settled["ok"]):
+		return "settle_pending_raid failed: %s" % str(settled)
+	# Base surrender = 25 units; 1 armed_escort -> 25 * 6500 / 10000 = 16 units.
+	if int(settled["qty_taken"]) != 16 or int(settled["escort_loss_mitigated"]) != 9:
+		return "expected escort to mitigate 25 -> 16 units, got %s" % str(settled)
+	if int(rc.wingmen()[0]["hull_pct"]) != 100 - RunController.WINGMAN_ESCORT_WEAR_PER_RAID:
+		return "expected escort hull_pct wear absorbed"
+	if int(settled["insurance_payout"]) <= 0 or rc.cr != cr_before + int(settled["insurance_payout"]):
+		return "expected 75%% insurance payout on surrender: %s" % str(settled)
+	var lots: Array[Dictionary] = Corridors.fenced_lots(rc)
+	if lots.size() != 1 or int(lots[0]["qty"]) != 16:
+		return "expected seized lot recorded for Ceres fence: %s" % str(lots)
+
+	# Land at Ceres and buy fenced loot without Transponders T2 -> +1 Heat on Ceres baron.
+	rc.transit = {}
+	rc.docked_at = Piracy.FENCE_STATION
+	var ceres_baron: String = w.baron_at(Piracy.FENCE_STATION)
+	var heat0: int = Heat.level(w, ceres_baron)
+	var b1: Dictionary = Corridors.buy_fenced_lot(rc, w, str(lots[0]["lot_id"]), 5)
+	if not bool(b1["ok"]) or int(b1["heat_applied"]) != 1 or Heat.level(w, ceres_baron) != heat0 + 1:
+		return "expected +1 Heat buying fenced loot without Transponders T2+: %s" % str(b1)
+
+	# Upgrade to Transponders T2 -> bypasses Heat penalty.
+	rc.upgrades = Upgrades.new()
+	rc.upgrades.tiers[Upgrades.ID_TRANSPONDERS] = 2
+	var heat1: int = Heat.level(w, ceres_baron)
+	var b2: Dictionary = Corridors.buy_fenced_lot(rc, w, str(lots[0]["lot_id"]), 5)
+	if not bool(b2["ok"]) or int(b2["heat_applied"]) != 0 or not bool(b2["transponders_bypass"]) or Heat.level(w, ceres_baron) != heat1:
+		return "expected Transponders T2+ to bypass Heat penalty: %s" % str(b2)
+	return "ok"

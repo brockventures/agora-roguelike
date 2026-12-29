@@ -61,12 +61,71 @@ signal contract_expired(contract: Dictionary, penalty_cr: int)
 signal short_opened(position: Dictionary)
 signal short_covered(position: Dictionary, pnl_cr: int)
 signal short_margin_call(amount_cr: int, liquidated: int)
+## Track 4 depth: Wingman hulls & mid-transit storm overburn (#266).
+signal wingman_purchased(ship: Dictionary)
+signal wingman_shuttle_completed(ship_id: String, payout_cr: int, rescue_units: int)
+signal storm_delay_overburned(info: Dictionary)
 
 ## 15 seconds per round at 1x (60 ticks per second).
 const DEFAULT_TICKS_PER_ROUND: int = DoomsdayClock.TICKS_PER_ROUND
 const DEFAULT_CARGO_CAPACITY: int = 100
 const HULLS_DATA_PATH: String = "res://data/hulls.json"
 const DEFAULT_HULL_ID: String = "HAULER"
+## Auxiliary wingman hulls (#266).
+const MAX_WINGMEN: int = 2
+const WINGMAN_ROLE_ESCORT: String = "armed_escort"
+const WINGMAN_ROLE_SHUTTLE: String = "auto_shuttle"
+const WINGMAN_ROLES: Array[String] = ["armed_escort", "auto_shuttle"]
+const WINGMAN_MIN_PRICE_CR: int = 5000
+const WINGMAN_MAX_PRICE_CR: int = 12000
+const WINGMAN_ESCORT_LOSS_BPS_ONE: int = 6500
+const WINGMAN_ESCORT_LOSS_BPS_TWO: int = 4500
+const WINGMAN_ESCORT_WEAR_PER_RAID: int = 15
+const WINGMAN_SHUTTLE_LEG_ROUNDS: int = 4
+const WINGMAN_SHUTTLE_PAYOUT_CR: int = 250
+const WINGMAN_REPAIR_CR_PER_PCT: int = 10
+const WINGMAN_MODELS: Dictionary = {
+	"armed_escort": {"id": "armed_escort", "name": "Escort Corvette", "price_cr": 8500, "default_role": "armed_escort"},
+	"auto_shuttle": {"id": "auto_shuttle", "name": "Cislunar Shuttle", "price_cr": 6000, "default_role": "auto_shuttle"},
+	"heavy_escort": {"id": "heavy_escort", "name": "Aegis Gunship", "price_cr": 12000, "default_role": "armed_escort"},
+	"courier_shuttle": {"id": "courier_shuttle", "name": "Relay Courier", "price_cr": 5000, "default_role": "auto_shuttle"},
+}
+## Seeded macro regimes (#266).
+const MACRO_REGIMES: Array[String] = ["belt_boom", "solar_max", "credit_crunch"]
+const MACRO_REGIME_SPECS: Dictionary = {
+	"belt_boom": {
+		"id": "belt_boom",
+		"name": "Belt Boom",
+		"desc": "-25% belt tolls, +25% salvage yield, +15% piracy odds.",
+		"salvage_bps": 12500,
+		"effects": {
+			"toll_discount_bps": {"add": 2500, "mul_bps": 10000},
+			"piracy_odds_bps": {"add": 0, "mul_bps": 11500},
+		},
+	},
+	"solar_max": {
+		"id": "solar_max",
+		"name": "Solar Maximum",
+		"desc": "+35% storm/breach odds, +15% salvage yield, +10% Severance.",
+		"salvage_bps": 11500,
+		"effects": {
+			"hazard_odds_bps": {"add": 0, "mul_bps": 13500},
+			"severance_bps": {"add": 0, "mul_bps": 11000},
+		},
+	},
+	"credit_crunch": {
+		"id": "credit_crunch",
+		"name": "Credit Crunch",
+		"desc": "+25% debt interest, +15% burn rate, -5% liquidation value, +15% Severance.",
+		"salvage_bps": 10000,
+		"effects": {
+			"interest_bps": {"add": 0, "mul_bps": 12500},
+			"burn_rate": {"add": 0, "mul_bps": 11500},
+			"liquidation_haircut_bps": {"add": -500, "mul_bps": 10000},
+			"severance_bps": {"add": 0, "mul_bps": 11500},
+		},
+	},
+}
 ## Sanity ceilings applied to loaded saves (D12). Far above anything reachable
 ## in play; they exist so a tampered file cannot carry absurd values.
 const MAX_LOADED_CR: int = 1 << 40
@@ -128,6 +187,11 @@ var short_desk: ShortDesk = null
 var hull_id: String = DEFAULT_HULL_ID
 var _hull_spec: Dictionary = {}
 static var _hulls_cache: Dictionary = {}
+## Track 4 depth (#266): seeded macro regime, post-win mandate, and Ceres fenced cargo lots.
+## All omitted from to_dict() when empty/default so existing runs and goldens hash identically.
+var macro_regime: String = ""
+var active_mandate: String = ""
+var fenced_lots: Array[Dictionary] = []
 
 # --- Travel (Epic 3 task 0, #111) ---
 
@@ -214,10 +278,28 @@ func can_depart(destination: String, mkt: StationMarket = null, lane: String = "
 ## (plus origin / destination when it worked); on failure nothing changes. With `mkt`
 ## the fuel is paid first from the hold, then by an immediate-or-cancel buy on the
 ## station's FUEL book, so the purchase dents the book like any other fill.
-func depart(destination: String, mkt: StationMarket = null, lane: String = "") -> Dictionary:
+func depart(destination: String, mkt: StationMarket = null, lane: String = "", insure_cargo: bool = false) -> Dictionary:
 	var check: Dictionary = can_depart(destination, mkt, lane)
 	if not bool(check["ok"]):
 		return check
+	var ins_premium: int = 0
+	var ins_waived: bool = false
+	if insure_cargo:
+		var iq: Dictionary = cargo_insurance_quote()
+		ins_premium = int(iq["premium_cr"])
+		ins_waived = bool(iq["waived"])
+		var base_spend: int = int(check["toll"]) + int(check["fuel_cr"]) + int(check["fuel_fee"])
+		if cr < base_spend + ins_premium:
+			check["ok"] = false
+			check["reason"] = "INSUFFICIENT_CR"
+			return check
+		if ins_premium > 0:
+			var snap: Dictionary = snapshot()
+			snap["cr"] = cr - base_spend - ins_premium
+			if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+				check["ok"] = false
+				check["reason"] = "WOULD_BANKRUPT"
+				return check
 	if bool(check.get("customs_waived", false)):
 		customs_waiver_used = true
 	var dest: String = destination.to_lower().strip_edges()
@@ -234,6 +316,11 @@ func depart(destination: String, mkt: StationMarket = null, lane: String = "") -
 			check["fuel_fee"] = trade_fee(fuel_paid)
 			cr -= fuel_paid + int(check["fuel_fee"])
 	cr -= int(check["toll"])
+	if insure_cargo:
+		cr -= ins_premium
+		check["insured"] = true
+		check["insurance_premium"] = ins_premium
+		check["insurance_waived"] = ins_waived
 	transit = {
 		"origin": docked_at,
 		"destination": dest,
@@ -248,6 +335,9 @@ func depart(destination: String, mkt: StationMarket = null, lane: String = "") -
 	}
 	if lane != "":
 		transit["lane"] = lane  # saved only for a smuggle lane, so an ordinary voyage saves as before
+	if insure_cargo:
+		transit["insured"] = true
+		transit["insurance_premium"] = ins_premium
 	docked_at = ""
 	if world != null:
 		world.cancel_auctions()  # queued call-auction orders do not follow the ship
@@ -365,6 +455,12 @@ static func _sanitise_transit(raw, p_ticks_per_round: int) -> Dictionary:
 	var delay: int = clampi(int(raw.get("delay_rounds", 0)), 0, Hazards.DELAY_ROUNDS[1])
 	if delay > 0:
 		out["delay_rounds"] = delay
+	if bool(raw.get("insured", false)):
+		out["insured"] = true
+		out["insurance_premium"] = maxi(0, int(raw.get("insurance_premium", 0)))
+		var ip: int = maxi(0, int(raw.get("insurance_payout", 0)))
+		if ip > 0:
+			out["insurance_payout"] = ip
 	return out
 
 func get_total_cargo() -> int:
@@ -557,7 +653,330 @@ func hull_piracy_bps() -> int:
 	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(0, int(hull_spec().get("piracy_bps", Parachutes.BPS)))
 
 func hull_salvage_bps() -> int:
-	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(0, int(hull_spec().get("salvage_bps", Parachutes.BPS)))
+	var base: int = Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(0, int(hull_spec().get("salvage_bps", Parachutes.BPS)))
+	if macro_regime != "" and MACRO_REGIME_SPECS.has(macro_regime):
+		var m_sal: int = int((MACRO_REGIME_SPECS[macro_regime] as Dictionary).get("salvage_bps", Parachutes.BPS))
+		if m_sal != Parachutes.BPS:
+			base = base * m_sal / Parachutes.BPS
+	return base
+
+# --- Seeded Macro Regimes & Commission.chair Ascension Mandates (#266) ---
+
+static func roll_macro_regime(p_seed: int) -> String:
+	var idx: int = absi(StableHash.hash32("macro-regime-%d" % p_seed)) % MACRO_REGIMES.size()
+	return MACRO_REGIMES[idx]
+
+static func macro_regime_spec(regime_id: String) -> Dictionary:
+	var norm: String = regime_id.strip_edges().to_lower()
+	return (MACRO_REGIME_SPECS[norm] as Dictionary).duplicate(true) if MACRO_REGIME_SPECS.has(norm) else {}
+
+static func _macro_regime_modifiers(regime_id: String) -> Dictionary:
+	var spec: Dictionary = macro_regime_spec(regime_id)
+	var fx = spec.get("effects", {})
+	return (fx as Dictionary).duplicate(true) if fx is Dictionary else {}
+
+## Activates a deterministic macro regime rolled from `run_seed` (or `regime_override` if valid).
+func attach_macro_regime(regime_override: String = "") -> String:
+	var norm: String = regime_override.strip_edges().to_lower()
+	macro_regime = norm if MACRO_REGIME_SPECS.has(norm) else RunController.roll_macro_regime(run_seed)
+	_refresh_modifiers()
+	return macro_regime
+
+func macro_regime_info() -> Dictionary:
+	return RunController.macro_regime_spec(macro_regime) if macro_regime != "" else {}
+
+func available_mandates() -> Array[Dictionary]:
+	return Commission.available_mandates(profile)
+
+## Selects or clears (`""`) a post-win Ascension Mandate (+25% Severance mutator).
+func apply_mandate(mandate_id: String) -> Dictionary:
+	var norm: String = mandate_id.strip_edges().to_lower()
+	if norm == "":
+		active_mandate = ""
+		_refresh_modifiers()
+		return {"ok": true, "reason": "", "mandate": {}}
+	if not Commission.mandates_unlocked(profile):
+		return {"ok": false, "reason": "MANDATES_LOCKED"}
+	var spec: Dictionary = Commission.mandate_spec(norm)
+	if spec.is_empty():
+		return {"ok": false, "reason": "UNKNOWN_MANDATE"}
+	active_mandate = norm
+	_refresh_modifiers()
+	return {"ok": true, "reason": "", "mandate": spec}
+
+# --- Cargo Insurance & Mid-Transit Storm Overburn (#266) ---
+
+func has_risk_transfer_policy() -> bool:
+	return policies != null and policies.picks.has("risk_transfer")
+
+func cargo_insurance_quote(value_cr: int = -1) -> Dictionary:
+	var val: int = maxi(0, value_cr) if value_cr >= 0 else int(Corridors.hold_value(self)["value"])
+	var waived: bool = has_risk_transfer_policy()
+	var premium: int = Hazards.insurance_premium(val, waived)
+	return {
+		"value_cr": val,
+		"premium_cr": premium,
+		"waived": waived,
+		"payout_bps": Hazards.INSURANCE_PAYOUT_BPS,
+		"affordable": waived or cr >= premium,
+	}
+
+## Insures the active transit manifest (5% premium, waived under Risk Transfer policy).
+func insure_transit_cargo() -> Dictionary:
+	if is_run_over() or pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER"}
+	if transit.is_empty():
+		return {"ok": false, "reason": "NOT_IN_TRANSIT"}
+	if bool(transit.get("insured", false)):
+		return {"ok": false, "reason": "ALREADY_INSURED"}
+	var q: Dictionary = cargo_insurance_quote()
+	var prem: int = int(q["premium_cr"])
+	if cr < prem:
+		return {"ok": false, "reason": "INSUFFICIENT_CR", "premium_cr": prem}
+	if prem > 0:
+		var snap: Dictionary = snapshot()
+		snap["cr"] = cr - prem
+		if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+			return {"ok": false, "reason": "WOULD_BANKRUPT", "premium_cr": prem}
+	cr -= prem
+	transit["insured"] = true
+	transit["insurance_premium"] = prem
+	return {"ok": true, "reason": "", "premium_cr": prem, "waived": bool(q["waived"]), "payout_bps": Hazards.INSURANCE_PAYOUT_BPS}
+
+## Spends FUEL or flagship hull_pct to negate an active transit storm delay (#266).
+## `mode`: "auto" (prefers FUEL, falls back to hull_pct), "fuel", or "hull".
+func overburn_storm_delay(mode: String = "auto") -> Dictionary:
+	if is_run_over() or pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER"}
+	if transit.is_empty():
+		return {"ok": false, "reason": "NOT_IN_TRANSIT"}
+	var delay_r: int = int(transit.get("delay_rounds", 0))
+	if delay_r <= 0:
+		return {"ok": false, "reason": "NO_DELAY"}
+	var cost: Dictionary = Hazards.overburn_cost(delay_r)
+	var need_fuel: int = int(cost["fuel_units"])
+	var need_hull: int = int(cost["hull_pct"])
+	var have_fuel: int = maxi(0, int(cargo.get("FUEL", 0)))
+	var have_hull: int = int(ships[0].get("hull_pct", 100)) if (not ships.is_empty() and ships[0] is Dictionary) else 100
+	var norm: String = mode.strip_edges().to_lower()
+	var used_mode: String = ""
+	if norm == "fuel":
+		if have_fuel < need_fuel:
+			return {"ok": false, "reason": "INSUFFICIENT_FUEL", "need_fuel": need_fuel, "have_fuel": have_fuel}
+		used_mode = "fuel"
+	elif norm == "hull":
+		if have_hull <= need_hull:
+			return {"ok": false, "reason": "INSUFFICIENT_HULL", "need_hull": need_hull, "have_hull": have_hull}
+		used_mode = "hull"
+	elif norm == "auto":
+		if have_fuel >= need_fuel:
+			used_mode = "fuel"
+		elif have_hull > need_hull:
+			used_mode = "hull"
+		else:
+			return {"ok": false, "reason": "INSUFFICIENT_RESOURCES", "need_fuel": need_fuel, "need_hull": need_hull}
+	else:
+		return {"ok": false, "reason": "INVALID_MODE"}
+	var fuel_spent: int = 0
+	var hull_spent: int = 0
+	if used_mode == "fuel":
+		fuel_spent = need_fuel
+		var rem_fuel: int = have_fuel - fuel_spent
+		if rem_fuel > 0:
+			cargo["FUEL"] = rem_fuel
+		else:
+			cargo.erase("FUEL")
+	else:
+		hull_spent = need_hull
+		if not ships.is_empty() and ships[0] is Dictionary:
+			ships[0]["hull_pct"] = maxi(1, have_hull - hull_spent)
+	var ticks_cut: int = delay_r * ticks_per_round
+	var min_arrive: int = maxi(sim_clock.total_ticks + 1, int(transit["depart_tick"]) + 1)
+	transit["arrive_tick"] = maxi(min_arrive, int(transit["arrive_tick"]) - ticks_cut)
+	transit.erase("delay_rounds")
+	var new_hull: int = int(ships[0].get("hull_pct", 100)) if (not ships.is_empty() and ships[0] is Dictionary) else 100
+	var info: Dictionary = {
+		"ok": true,
+		"reason": "",
+		"mode": used_mode,
+		"delay_negated": delay_r,
+		"fuel_spent": fuel_spent,
+		"hull_pct_spent": hull_spent,
+		"hull_pct": new_hull,
+		"arrive_tick": int(transit["arrive_tick"]),
+	}
+	storm_delay_overburned.emit(info)
+	return info
+
+# --- Auxiliary Wingman Hulls (#266) ---
+
+func wingmen() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for s in ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)):
+			out.append((s as Dictionary).duplicate(true))
+	return out
+
+func wingman_count() -> int:
+	var count: int = 0
+	for s in ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)):
+			count += 1
+	return count
+
+func _resolve_wingman_spec(role_or_model: String, custom_price_cr: int = -1) -> Dictionary:
+	var key: String = role_or_model.strip_edges().to_lower()
+	if not WINGMAN_MODELS.has(key):
+		return {}
+	var base: Dictionary = (WINGMAN_MODELS[key] as Dictionary).duplicate(true)
+	if custom_price_cr >= 0:
+		if custom_price_cr < WINGMAN_MIN_PRICE_CR or custom_price_cr > WINGMAN_MAX_PRICE_CR:
+			return {}
+		base["price_cr"] = custom_price_cr
+	return base
+
+func can_buy_wingman(role_or_model: String = WINGMAN_ROLE_ESCORT, custom_price_cr: int = -1) -> Dictionary:
+	var spec: Dictionary = _resolve_wingman_spec(role_or_model, custom_price_cr)
+	var price: int = int(spec.get("price_cr", 0))
+	if is_run_over() or pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER", "price": price}
+	if is_in_transit():
+		return {"ok": false, "reason": "IN_TRANSIT", "price": price}
+	if spec.is_empty():
+		return {"ok": false, "reason": "UNKNOWN_WINGMAN", "price": price}
+	if wingman_count() >= MAX_WINGMEN:
+		return {"ok": false, "reason": "MAX_WINGMEN", "price": price}
+	if cr < price:
+		return {"ok": false, "reason": "INSUFFICIENT_CR", "price": price}
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - price
+	var snap_ships: Array = snap.get("ships", [])
+	snap_ships.append({"id": "wingman-preview", "auxiliary": true, "hull_value_cr": price, "hull_pct": 100})
+	snap["ships"] = snap_ships
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		return {"ok": false, "reason": "WOULD_BANKRUPT", "price": price}
+	return {"ok": true, "reason": "", "price": price, "spec": spec}
+
+func buy_wingman(role_or_model: String = WINGMAN_ROLE_ESCORT, custom_price_cr: int = -1) -> Dictionary:
+	var check: Dictionary = can_buy_wingman(role_or_model, custom_price_cr)
+	if not bool(check.get("ok", false)):
+		return check
+	var spec: Dictionary = check["spec"]
+	var price: int = int(check["price"])
+	var next_idx: int = 1
+	for s in ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)):
+			next_idx += 1
+	var ship_id: String = "wingman-%d" % next_idx
+	var ship: Dictionary = {
+		"id": ship_id,
+		"model": str(spec["id"]),
+		"name": str(spec["name"]),
+		"auxiliary": true,
+		"role": str(spec["default_role"]),
+		"hull_value_cr": price,
+		"hull_pct": 100,
+		"price_cr": price,
+		"shuttle_progress": 0,
+	}
+	cr -= price
+	ships.append(ship)
+	_track_peak(assess())
+	wingman_purchased.emit(ship.duplicate(true))
+	return {"ok": true, "reason": "", "ship": ship.duplicate(true), "price": price, "count": wingman_count()}
+
+func assign_wingman_role(wingman_id: String, new_role: String) -> Dictionary:
+	var norm_role: String = new_role.strip_edges().to_lower()
+	if not (norm_role in WINGMAN_ROLES):
+		return {"ok": false, "reason": "INVALID_ROLE"}
+	for s in ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("id", "")) == wingman_id:
+			s["role"] = norm_role
+			return {"ok": true, "reason": "", "ship": (s as Dictionary).duplicate(true)}
+	return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
+
+func repair_wingman(wingman_id: String) -> Dictionary:
+	if is_run_over() or pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER"}
+	if is_in_transit():
+		return {"ok": false, "reason": "IN_TRANSIT"}
+	for s in ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("id", "")) == wingman_id:
+			var pct: int = clampi(int(s.get("hull_pct", 100)), 0, 100)
+			if pct >= 100:
+				return {"ok": false, "reason": "FULL_HULL"}
+			var missing: int = 100 - pct
+			var cost: int = missing * WINGMAN_REPAIR_CR_PER_PCT
+			if cr < cost:
+				return {"ok": false, "reason": "INSUFFICIENT_CR", "cost_cr": cost}
+			cr -= cost
+			s["hull_pct"] = 100
+			return {"ok": true, "reason": "", "cost_cr": cost, "hull_pct": 100, "ship": (s as Dictionary).duplicate(true)}
+	return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
+
+func _active_escort_count() -> int:
+	var n: int = 0
+	for s in ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == WINGMAN_ROLE_ESCORT and int(s.get("hull_pct", 100)) > 0:
+			n += 1
+	return n
+
+func has_active_escort_wingman() -> bool:
+	return _active_escort_count() > 0
+
+func wingman_raid_loss_bps() -> int:
+	var count: int = _active_escort_count()
+	if count >= 2:
+		return WINGMAN_ESCORT_LOSS_BPS_TWO
+	if count == 1:
+		return WINGMAN_ESCORT_LOSS_BPS_ONE
+	return Parachutes.BPS
+
+## Absorbs `wear_pct` of hull wear on the first operational armed_escort wingman.
+func absorb_escort_wear(wear_pct: int = WINGMAN_ESCORT_WEAR_PER_RAID) -> int:
+	if wear_pct <= 0:
+		return 0
+	for s in ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == WINGMAN_ROLE_ESCORT:
+			var pct: int = clampi(int(s.get("hull_pct", 100)), 0, 100)
+			if pct > 0:
+				var absorbed: int = mini(pct, wear_pct)
+				s["hull_pct"] = pct - absorbed
+				return absorbed
+	return 0
+
+func _tick_auto_shuttles(_round_num: int) -> void:
+	for s in ships:
+		if not (s is Dictionary):
+			continue
+		if not bool((s as Dictionary).get("auxiliary", false)):
+			continue
+		if str((s as Dictionary).get("role", "")) != WINGMAN_ROLE_SHUTTLE:
+			continue
+		if int((s as Dictionary).get("hull_pct", 100)) <= 0:
+			continue
+		var prog: int = int(s.get("shuttle_progress", 0)) + 1
+		if prog < WINGMAN_SHUTTLE_LEG_ROUNDS:
+			s["shuttle_progress"] = prog
+			continue
+		s["shuttle_progress"] = 0
+		var payout: int = WINGMAN_SHUTTLE_PAYOUT_CR
+		cr += payout
+		var rescue_units: int = 0
+		if rescue != null and rescue.is_open() and has_monopoly():
+			var rem: Dictionary = rescue.remaining()
+			if not rem.is_empty():
+				var keys: Array = rem.keys()
+				keys.sort()
+				var total_left: int = 0
+				for k in keys:
+					total_left += int(rem[k])
+				if total_left > 1:
+					var com: String = str(keys[0])
+					rescue.deposits[com] = int(rescue.deposits.get(com, 0)) + 1
+					rescue_units = 1
+		_track_peak(assess())
+		wingman_shuttle_completed.emit(str(s.get("id", "")), payout, rescue_units)
 
 ## Set the active modifiers and apply the live doomsday knobs (interest_bps,
 ## burn_rate) from their pre-modifier base. Idempotent. Does not touch cr:
@@ -1215,12 +1634,21 @@ func reassess() -> bool:
 func _refresh_modifiers() -> void:
 	apply_modifiers(perk_modifiers)
 
-## perk_modifiers stacked with the held policies. No policies: a plain copy, so the result is
-## identical to the pre-policy dictionary however odd the base is.
+## perk_modifiers stacked with held policies, active macro regime, and post-win mandate.
+## When none are active: a plain copy, identical to the pre-policy dictionary.
 func _effective_modifiers() -> Dictionary:
-	if policies == null or policies.picks.is_empty():
-		return perk_modifiers.duplicate(true)
-	return Parachutes.combine(perk_modifiers, policies.tree().modifiers_for(policies.picks))
+	var out: Dictionary = perk_modifiers.duplicate(true)
+	if policies != null and not policies.picks.is_empty():
+		out = Parachutes.combine(out, policies.tree().modifiers_for(policies.picks))
+	if macro_regime != "":
+		var m_mods: Dictionary = RunController._macro_regime_modifiers(macro_regime)
+		if not m_mods.is_empty():
+			out = Parachutes.combine(out, m_mods)
+	if active_mandate != "":
+		var man_mods: Dictionary = Commission.mandate_modifiers(active_mandate)
+		if not man_mods.is_empty():
+			out = Parachutes.combine(out, man_mods)
+	return out
 
 ## Attach a fresh PolicyState (idempotent). Whoever starts a run that should have policies calls
 ## this; the constructor never does, so goldens and bare controllers stay untouched.
@@ -1657,6 +2085,12 @@ func to_dict() -> Dictionary:
 		out["short_desk"] = short_desk.to_dict()
 	if hull_id != "" and hull_id != DEFAULT_HULL_ID:
 		out["hull_id"] = hull_id
+	if macro_regime != "":
+		out["macro_regime"] = macro_regime
+	if active_mandate != "":
+		out["active_mandate"] = active_mandate
+	if not fenced_lots.is_empty():
+		out["fenced_lots"] = fenced_lots.duplicate(true)
 	return out
 
 static func from_dict(d: Dictionary) -> RunController:
@@ -1709,6 +2143,17 @@ static func from_dict(d: Dictionary) -> RunController:
 	else:
 		rc.hull_id = DEFAULT_HULL_ID
 		rc._hull_spec = {}
+	var mr_raw: String = str(d.get("macro_regime", "")).strip_edges().to_lower()
+	rc.macro_regime = mr_raw if MACRO_REGIME_SPECS.has(mr_raw) else ""
+	var man_raw: String = str(d.get("active_mandate", "")).strip_edges().to_lower()
+	rc.active_mandate = man_raw if (man_raw != "" and not Commission.mandate_spec(man_raw).is_empty()) else ""
+	var fl = d.get("fenced_lots", [])
+	if fl is Array and not (fl as Array).is_empty():
+		var f_desk := Piracy.new(true)
+		f_desk.load_fenced_lots(fl)
+		rc.fenced_lots = f_desk.export_fenced_lots()
+	else:
+		rc.fenced_lots = []
 	rc._corp_start_tick = maxi(0, int(d.get("corp_start_tick", 0)))
 	rc.end_reason = str(d.get("end_reason", ""))
 	var co = d.get("carry_over", {})
@@ -1804,6 +2249,8 @@ func _on_sub_ticked(total: int) -> void:
 				contracts.post_flash_offers(round_num, run_seed)
 		if short_desk != null and short_desk.has_open():
 			advance_short_desk(round_num)
+		if ships.size() > 1:
+			_tick_auto_shuttles(round_num)
 		if crisis_deck != null:
 			_advance_crisis_deck(round_num)
 		round_advanced.emit(round_num)

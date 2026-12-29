@@ -309,3 +309,29 @@ func test_sovereign_buyout_win_enters_hearing_and_fires_steam_hooks() -> String:
 	scene.free()
 	hooks.unbind()
 	return "ok"
+
+
+func test_chair_ascension_mandates_unlock_specs_and_severance_mutator() -> String:
+	var locked := _p(0, ["enforcement", "customs", "treasury", "press"] as Array[String])
+	if Commission.mandates_unlocked(locked) or not Commission.available_mandates(locked).is_empty():
+		return "mandates must stay locked before Chair or rescue win"
+
+	var chaired := _p(0, ["enforcement", "customs", "treasury", "press", "chair"] as Array[String])
+	if not Commission.mandates_unlocked(chaired):
+		return "Chair must unlock Ascension Mandates"
+	var list: Array[Dictionary] = Commission.available_mandates(chaired)
+	if list.size() != 3:
+		return "expected 3 Ascension Mandates, got %d" % list.size()
+	for id in Commission.mandate_ids():
+		var mods: Dictionary = Commission.mandate_modifiers(id)
+		var sev = mods.get("severance_bps", {})
+		if not (sev is Dictionary) or int(sev.get("mul_bps", 0)) != Commission.MANDATE_SEVERANCE_BPS:
+			return "mandate %s missing +25%% severance_bps mutator: %s" % [id, str(mods)]
+	if not Commission.mandate_spec("unknown").is_empty():
+		return "unknown mandate spec should be empty"
+
+	var rescued_only := _p()
+	rescued_only.rescues_completed = 1
+	if not Commission.mandates_unlocked(rescued_only):
+		return "post-win rescue should also unlock Ascension Mandates"
+	return "ok"

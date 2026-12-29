@@ -311,3 +311,205 @@ func test_hulls_catalog_profile_unlocks_and_modifiers() -> String:
 	if barge.hull_id != "SCRAP_BARGE" or barge.cargo_capacity != 130 or str(barge.ships[0].get("archetype", "")) != "SCRAP_BARGE":
 		return "Chapter 11 did not preserve starting hull chassis: id=%s cap=%d" % [barge.hull_id, barge.cargo_capacity]
 	return "ok"
+
+
+func test_wingman_buy_solvency_cap_roles_and_ch11_forfeit() -> String:
+	var rc := _rc(0, 36000, 0, 0)
+	rc.cr = 10000
+	# Solvency check: 7,500 CR debt blocks 8,500 CR escort due to 50% hull haircut (1500 + 4250 = 5750 < 7500).
+	rc.doomsday.principal_debt = 7500
+	var bad_solv: Dictionary = rc.buy_wingman(RunController.WINGMAN_ROLE_ESCORT)
+	if bool(bad_solv["ok"]) or str(bad_solv["reason"]) != "WOULD_BANKRUPT":
+		return "expected WOULD_BANKRUPT, got %s" % str(bad_solv)
+	rc.doomsday.principal_debt = 0
+
+	# Custom price outside 5,000-12,000 CR rejected.
+	if bool(rc.buy_wingman(RunController.WINGMAN_ROLE_SHUTTLE, 4999)["ok"]):
+		return "must reject wingman below 5,000 CR"
+	if bool(rc.buy_wingman(RunController.WINGMAN_ROLE_ESCORT, 12001)["ok"]):
+		return "must reject wingman above 12,000 CR"
+
+	# Buy 2 wingmen (cap = 2).
+	rc.cr = 30000
+	var w1: Dictionary = rc.buy_wingman(RunController.WINGMAN_ROLE_ESCORT)
+	if not bool(w1["ok"]) or rc.wingman_count() != 1 or rc.cr != 21500:
+		return "first wingman failed: %s cr=%d" % [str(w1), rc.cr]
+	var w2: Dictionary = rc.buy_wingman(RunController.WINGMAN_ROLE_SHUTTLE, 5000)
+	if not bool(w2["ok"]) or rc.wingman_count() != 2 or rc.cr != 16500:
+		return "second wingman failed: %s cr=%d" % [str(w2), rc.cr]
+	var w3: Dictionary = rc.buy_wingman(RunController.WINGMAN_ROLE_SHUTTLE)
+	if bool(w3["ok"]) or str(w3["reason"]) != "MAX_WINGMEN":
+		return "expected MAX_WINGMEN on 3rd buy, got %s" % str(w3)
+
+	# Escort wear absorption and raid loss bps.
+	if rc.wingman_raid_loss_bps() != RunController.WINGMAN_ESCORT_LOSS_BPS_ONE:
+		return "expected single-escort raid loss bps"
+	var w1_id: String = str(w1["ship"]["id"])
+	var w2_id: String = str(w2["ship"]["id"])
+	var worn: int = rc.absorb_escort_wear(20)
+	if worn != 20 or int(rc.wingmen()[0]["hull_pct"]) != 80:
+		return "expected 20 hull wear absorbed -> 80 pct, got worn=%d" % worn
+	var rep: Dictionary = rc.repair_wingman(w1_id)
+	if not bool(rep["ok"]) or int(rep["cost_cr"]) != 200 or int(rc.wingmen()[0]["hull_pct"]) != 100:
+		return "repair_wingman failed: %s" % str(rep)
+
+	# Role reassignment to armed_escort activates two-escort bps.
+	var asgn: Dictionary = rc.assign_wingman_role(w2_id, RunController.WINGMAN_ROLE_ESCORT)
+	if not bool(asgn["ok"]) or rc.wingman_raid_loss_bps() != RunController.WINGMAN_ESCORT_LOSS_BPS_TWO:
+		return "two-escort reassignment failed: %s bps=%d" % [str(asgn), rc.wingman_raid_loss_bps()]
+	if bool(rc.assign_wingman_role(w2_id, "invalid_role")["ok"]):
+		return "invalid role must be rejected"
+
+	# Roundtrip preserves wingmen in ships.
+	var rt := RunController.from_dict(JSON.parse_string(JSON.stringify(rc.to_dict())))
+	if rt.wingman_count() != 2 or rt.wingman_raid_loss_bps() != RunController.WINGMAN_ESCORT_LOSS_BPS_TWO:
+		return "wingmen did not survive roundtrip"
+
+	# Chapter 11 forfeits auxiliary wingmen with the failed corp.
+	rc.doomsday.principal_debt = 1000000
+	if rc.file_bankruptcy().is_empty() or rc.wingman_count() != 0:
+		return "Chapter 11 must forfeit auxiliary wingmen"
+	return "ok"
+
+
+func test_wingman_auto_shuttle_passive_payout_and_rescue_progress() -> String:
+	var clock := DoomsdayClock.new(360000, 0, 0, 0)
+	var rc := RunController.new(null, 42, clock, {}, 10)
+	rc.cr = 15000
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.open_rescue()
+	var completed: Array = []
+	rc.wingman_shuttle_completed.connect(func(sid, pay, ru): completed.append({"id": sid, "pay": pay, "ru": ru}))
+	if not bool(rc.buy_wingman(RunController.WINGMAN_ROLE_SHUTTLE)["ok"]):
+		return "setup: failed to buy auto_shuttle"
+	var cr_before: int = rc.cr
+	var units_before: int = rc.rescue.units_delivered()
+	# Advance 4 rounds (40 ticks at 10 ticks/round).
+	for i in 40:
+		rc.advance(1.0 / 60.0)
+	if completed.size() != 1:
+		return "expected 1 auto_shuttle leg completion, got %d" % completed.size()
+	if rc.cr != cr_before + RunController.WINGMAN_SHUTTLE_PAYOUT_CR:
+		return "expected passive payout %d CR, got %d" % [RunController.WINGMAN_SHUTTLE_PAYOUT_CR, rc.cr - cr_before]
+	if rc.rescue.units_delivered() != units_before + 1:
+		return "expected +1 rescue unit progress, got %d -> %d" % [units_before, rc.rescue.units_delivered()]
+	return "ok"
+
+
+func test_cargo_insurance_quote_policy_waiver_and_overburn() -> String:
+	var rc := _rc(0, 36000, 0, 0)
+	rc.ticks_per_round = 10
+	rc.cr = 10000
+	rc.cargo = {"MACHINERY": 50, "FUEL": 10}  # 50*21.2=1060 + 10*16=160 -> 1220 CR
+	var iq: Dictionary = rc.cargo_insurance_quote()
+	if bool(iq["waived"]) or int(iq["premium_cr"]) != Hazards.insurance_premium(int(iq["value_cr"]), false):
+		return "insurance quote mismatch: %s" % str(iq)
+
+	# Depart with insurance.
+	var dep: Dictionary = rc.depart("mars", null, "", true)
+	if not bool(dep["ok"]) or not bool(dep["insured"]) or int(dep["insurance_premium"]) != int(iq["premium_cr"]):
+		return "insured departure failed: %s" % str(dep)
+	if rc.cr != 10000 - int(iq["premium_cr"]):
+		return "insurance premium not charged"
+	if not bool(rc.transit.get("insured", false)):
+		return "transit missing insured flag"
+
+	# Simulate a 2-round storm delay and negate via FUEL overburn (2*2 = 4 FUEL).
+	var base_arrive: int = int(rc.transit["arrive_tick"])
+	rc.transit["delay_rounds"] = 2
+	rc.transit["arrive_tick"] = base_arrive + 20
+	var ob_fuel: Dictionary = rc.overburn_storm_delay("fuel")
+	if not bool(ob_fuel["ok"]) or str(ob_fuel["mode"]) != "fuel" or int(ob_fuel["fuel_spent"]) != 4:
+		return "fuel overburn failed: %s" % str(ob_fuel)
+	if int(rc.cargo.get("FUEL", 0)) != 6 or int(rc.transit["arrive_tick"]) != base_arrive or rc.transit.has("delay_rounds"):
+		return "fuel overburn state mismatch: fuel=%d transit=%s" % [int(rc.cargo.get("FUEL", 0)), str(rc.transit)]
+
+	# Negate a 1-round storm delay via hull_pct overburn (10% hull wear).
+	rc.cargo.erase("FUEL")
+	rc.transit["delay_rounds"] = 1
+	rc.transit["arrive_tick"] = base_arrive + 10
+	var ob_hull: Dictionary = rc.overburn_storm_delay("auto")
+	if not bool(ob_hull["ok"]) or str(ob_hull["mode"]) != "hull" or int(ob_hull["hull_pct_spent"]) != 10:
+		return "hull overburn failed: %s" % str(ob_hull)
+	if int(rc.ships[0].get("hull_pct", 100)) != 90 or int(rc.transit["arrive_tick"]) != base_arrive:
+		return "hull overburn state mismatch: ship=%s transit=%s" % [str(rc.ships[0]), str(rc.transit)]
+
+	# Risk Transfer policy waives the 5% insurance premium.
+	var rc2 := _rc(0, 36000, 0, 0)
+	rc2.attach_policies()
+	rc2.policies.picks.append("risk_transfer")
+	rc2.cr = 10000
+	rc2.cargo = {"MACHINERY": 50}
+	var iq2: Dictionary = rc2.cargo_insurance_quote()
+	if not bool(iq2["waived"]) or int(iq2["premium_cr"]) != 0:
+		return "Risk Transfer policy did not waive insurance premium: %s" % str(iq2)
+	var dep2: Dictionary = rc2.depart("mars", null, "", true)
+	if not bool(dep2["ok"]) or rc2.cr != 10000 or not bool(rc2.transit.get("insured", false)):
+		return "waived insured departure failed: %s cr=%d" % [str(dep2), rc2.cr]
+	return "ok"
+
+
+func test_macro_regime_seeded_determinism_modifiers_and_roundtrip() -> String:
+	var r_a: String = RunController.roll_macro_regime(12345)
+	var r_b: String = RunController.roll_macro_regime(12345)
+	if r_a != r_b or not RunController.MACRO_REGIMES.has(r_a):
+		return "macro regime roll not deterministic/valid: %s vs %s" % [r_a, r_b]
+	var seen: Dictionary = {}
+	for s in range(100):
+		seen[RunController.roll_macro_regime(s)] = true
+	if seen.size() < 3:
+		return "expected all 3 macro regimes reachable across 100 seeds, saw %s" % str(seen.keys())
+
+	# Bare controller omits macro_regime from to_dict().
+	var bare := _rc()
+	if bare.macro_regime != "" or bare.to_dict().has("macro_regime"):
+		return "bare controller must omit macro_regime"
+
+	# Attach credit_crunch and confirm interest/burn/haircut/severance adjust.
+	var rc := _rc(10000, 36000, 100, 200)
+	var base_int: int = rc.interest_rate_bps()
+	var base_hair: int = rc.haircut_bps()
+	rc.attach_macro_regime("credit_crunch")
+	if rc.interest_rate_bps() <= base_int or rc.haircut_bps() != base_hair - 500:
+		return "credit_crunch modifiers not applied: int=%d->%d hair=%d->%d" % [base_int, rc.interest_rate_bps(), base_hair, rc.haircut_bps()]
+	var rt := RunController.from_dict(JSON.parse_string(JSON.stringify(rc.to_dict())))
+	if rt.macro_regime != "credit_crunch" or rt.interest_rate_bps() != rc.interest_rate_bps() or rt.haircut_bps() != rc.haircut_bps():
+		return "macro_regime did not survive roundtrip"
+	return "ok"
+
+
+func test_mandate_unlock_application_and_severance_boost() -> String:
+	var locked_rc := _rc()
+	if not locked_rc.available_mandates().is_empty():
+		return "mandates must be locked without Chair or rescue win"
+	if str(locked_rc.apply_mandate("austerity_charter")["reason"]) != "MANDATES_LOCKED":
+		return "expected MANDATES_LOCKED"
+
+	var p := MetaProfile.new()
+	p.consultants.append(Commission.CHAIR)
+	var rc := RunController.new(p, 77, DoomsdayClock.new(36000, 0, 100, 100))
+	var res: Dictionary = rc.apply_mandate("redline_sol")
+	if not bool(res["ok"]) or rc.active_mandate != "redline_sol":
+		return "failed to apply redline_sol mandate: %s" % str(res)
+	if rc.hazard_odds_bps() != 13000 or rc.piracy_odds_bps() != 12500:
+		return "redline_sol modifiers wrong: hz=%d pir=%d" % [rc.hazard_odds_bps(), rc.piracy_odds_bps()]
+	if Parachutes.apply_stat(rc.modifiers, "severance_bps", Parachutes.BPS) != Commission.MANDATE_SEVERANCE_BPS:
+		return "mandate must apply +25%% severance_bps"
+
+	# Verify actual end_run Severance award receives +25% boost vs baseline.
+	var p_base := MetaProfile.new()
+	p_base.consultants.append(Commission.CHAIR)
+	var rc_base := RunController.new(p_base, 77, DoomsdayClock.new(36000, 0, 100, 100))
+	rc.cr = 100000
+	rc_base.cr = 100000
+	var sev_base: int = rc_base.end_run("manual")
+	var sev_man: int = rc.end_run("manual")
+	var expected_man: int = sev_base * Commission.MANDATE_SEVERANCE_BPS / Parachutes.BPS
+	if sev_man != expected_man:
+		return "expected mandate Severance %d (+25%% of %d), got %d" % [expected_man, sev_base, sev_man]
+	var rt := RunController.from_dict(JSON.parse_string(JSON.stringify(rc.to_dict())))
+	if rt.active_mandate != "redline_sol":
+		return "active_mandate did not survive roundtrip"
+	return "ok"

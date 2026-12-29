@@ -15,11 +15,38 @@ const DEFAULT_P_LOSS: float = 0.25
 const DELAY_ROUNDS: Array[int] = [1, 3]
 const LOSS_FRACTION: Array[float] = [0.10, 0.20]
 
+## Dock-side cargo insurance & mid-transit storm overburn (#266).
+const INSURANCE_PREMIUM_BPS: int = 500
+const INSURANCE_PAYOUT_BPS: int = 7500
+const OVERBURN_FUEL_PER_ROUND: int = 2
+const OVERBURN_HULL_PCT_PER_ROUND: int = 10
+
 const CME_RELAY_CORRIDORS: Array = [
 	["earth", "mars"], ["mars", "earth"],
 	["luna", "mars"], ["mars", "luna"]
 ]
 const CME_STATIONS: Array[String] = ["earth", "luna", "mars"]
+
+## Calculates departure cargo insurance premium (5% of cargo value, 0 when waived).
+static func insurance_premium(cargo_value_cr: int, waived: bool = false) -> int:
+	if waived or cargo_value_cr <= 0:
+		return 0
+	return maxi(1, cargo_value_cr * INSURANCE_PREMIUM_BPS / 10000)
+
+## Calculates cargo insurance payout (75% of lost cargo value).
+static func insurance_payout(lost_value_cr: int) -> int:
+	if lost_value_cr <= 0:
+		return 0
+	return lost_value_cr * INSURANCE_PAYOUT_BPS / 10000
+
+## Returns resource cost options to negate `delay_rounds` via mid-transit overburn.
+static func overburn_cost(delay_rounds: int) -> Dictionary:
+	var rounds: int = maxi(0, delay_rounds)
+	return {
+		"delay_rounds": rounds,
+		"fuel_units": rounds * OVERBURN_FUEL_PER_ROUND,
+		"hull_pct": rounds * OVERBURN_HULL_PCT_PER_ROUND,
+	}
 
 ## Parses hazard configuration from various input representations.
 ## Matches agora/hazards.py:parse_hazards.

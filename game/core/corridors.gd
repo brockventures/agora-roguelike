@@ -326,8 +326,23 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 	var row: Dictionary = out.get("payload", {})
 	var paid: int = mini(int(row.get("cr_taken", 0)), maxi(0, rc.cr))
 	rc.cr -= paid
-	var want: int = int(row.get("qty_taken", 0))
+	var orig_want: int = int(row.get("qty_taken", 0))
+	var want: int = orig_want
+	var escort_mitigated: int = 0
+	var escort_wear: int = 0
+	if want > 0 and rc.has_active_escort_wingman():
+		want = maxi(0, orig_want * rc.wingman_raid_loss_bps() / BPS)
+		escort_mitigated = maxi(0, orig_want - want)
+		escort_wear = rc.absorb_escort_wear()
+	var val_before: int = int(hold_value(rc)["value"]) if want > 0 else 0
 	var taken: int = _strip(rc, want, head) if want > 0 else 0
+	var lost_val: int = maxi(0, val_before - int(hold_value(rc)["value"])) if taken > 0 else 0
+	var ins_payout: int = 0
+	if choice == "surrender" and taken > 0 and not rc.transit.is_empty() and bool(rc.transit.get("insured", false)):
+		ins_payout = Hazards.insurance_payout(lost_val)
+		if ins_payout > 0:
+			rc.cr += ins_payout
+			rc.transit["insurance_payout"] = int(rc.transit.get("insurance_payout", 0)) + ins_payout
 	var delay: int = maxi(0, int(row.get("delay", 0)))
 	if delay > 0 and not rc.transit.is_empty():
 		rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + delay * rc.ticks_per_round
@@ -344,6 +359,14 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 	var value: int = int(pending.get("value", 0))
 	var was_traced: bool = bool(pending.get("was_traced", false))
 	var round_num: int = int(pending.get("round_num", rc.get_current_round()))
+	var fenced_lot_id: String = ""
+	if taken > 0 and str(row.get("fenced_at", "")) == Piracy.FENCE_STATION:
+		var fence_desk := Piracy.new(true)
+		fence_desk.load_fenced_lots(rc.fenced_lots)
+		var lot_src: String = "surrender" if choice == "surrender" else "fight_loss"
+		var recorded: Dictionary = fence_desk.record_fenced_lot(tid, com, taken, round_num, lot_src, origin, str(pending.get("destination", "")))
+		rc.fenced_lots = fence_desk.export_fenced_lots()
+		fenced_lot_id = str(recorded.get("lot_id", ""))
 	var ev: Dictionary = {
 		"kind": "rival_raid" if sponsor != "" else "corridor_raid",
 		"fleet": sponsor,
@@ -357,6 +380,15 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 		"station": origin,
 		"clamped": taken < want,
 	}
+	if escort_mitigated > 0:
+		ev["escort_loss_mitigated"] = escort_mitigated
+	if escort_wear > 0:
+		ev["escort_wear_absorbed"] = escort_wear
+	if ins_payout > 0:
+		ev["insurance_payout"] = ins_payout
+	if not fenced_lot_id.is_empty():
+		ev["fenced_at"] = Piracy.FENCE_STATION
+		ev["fenced_lot_id"] = fenced_lot_id
 	if sponsor != "":
 		var traced_now: int = int(demand.get("traced", 0))
 		ev["traced"] = 1 if (was_traced or traced_now > 0) else 0
@@ -374,6 +406,10 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 		"qty_taken": taken,
 		"delay": delay,
 		"clamped": taken < want,
+		"escort_loss_mitigated": escort_mitigated,
+		"escort_wear_absorbed": escort_wear,
+		"insurance_payout": ins_payout,
+		"fenced_lot_id": fenced_lot_id,
 	}
 
 
@@ -402,9 +438,90 @@ static func hazard(w: Barons, rc: RunController, info: Dictionary, round_num: in
 	var lost: int = int(res["lost"])
 	if delay <= 0 and lost <= 0:
 		return
+	var val_before: int = int(hold["value"]) if lost > 0 else 0
 	var taken: int = _strip(rc, lost, w.lethal_headroom(rc)) if lost > 0 else 0
+	var lost_val: int = maxi(0, val_before - int(hold_value(rc)["value"])) if taken > 0 else 0
+	var ins_payout: int = 0
+	if taken > 0 and bool(rc.transit.get("insured", false)):
+		ins_payout = Hazards.insurance_payout(lost_val)
+		if ins_payout > 0:
+			rc.cr += ins_payout
+			rc.transit["insurance_payout"] = int(rc.transit.get("insurance_payout", 0)) + ins_payout
 	if delay > 0:
 		rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + delay * rc.ticks_per_round
 		rc.transit["delay_rounds"] = delay
-	events.append({"kind": "corridor_hazard", "delay": delay, "lost": taken, "requested": lost, "commodity": str(hold["commodity"]),
-		"origin": origin, "destination": dest, "station": origin})
+	var ev: Dictionary = {"kind": "corridor_hazard", "delay": delay, "lost": taken, "requested": lost, "commodity": str(hold["commodity"]),
+		"origin": origin, "destination": dest, "station": origin}
+	if ins_payout > 0:
+		ev["insurance_payout"] = ins_payout
+	events.append(ev)
+
+
+## Returns deep copies of fenced raid cargo lots available at Ceres (Piracy.FENCE_STATION, #266).
+static func fenced_lots(rc: RunController) -> Array[Dictionary]:
+	if rc == null:
+		return []
+	var desk := Piracy.new(true)
+	desk.load_fenced_lots(rc.fenced_lots)
+	return desk.fenced_lots(Piracy.FENCE_STATION)
+
+
+## Buys up to `qty` units from a Ceres fenced-loot lot at a 30% discount.
+## Adds +1 Heat to the Ceres baron unless the player has Transponders T2+.
+static func buy_fenced_lot(rc: RunController, w: Barons, lot_id: String, qty: int) -> Dictionary:
+	if rc == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	if rc.is_run_over() or rc.pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER"}
+	if rc.is_in_transit():
+		return {"ok": false, "reason": "IN_TRANSIT"}
+	if rc.docked_at != Piracy.FENCE_STATION:
+		return {"ok": false, "reason": "WRONG_STATION"}
+	if qty <= 0:
+		return {"ok": false, "reason": "INVALID_QTY"}
+	var room: int = rc.get_remaining_cargo_capacity()
+	if room <= 0:
+		return {"ok": false, "reason": "CARGO_FULL"}
+	var desk := Piracy.new(true)
+	desk.load_fenced_lots(rc.fenced_lots)
+	var buy_qty: int = mini(qty, room)
+	var probe_lots: Array[Dictionary] = desk.fenced_lots(Piracy.FENCE_STATION)
+	var match_lot: Dictionary = {}
+	for l in probe_lots:
+		if str(l.get("lot_id", "")) == lot_id:
+			match_lot = l
+			break
+	if match_lot.is_empty():
+		return {"ok": false, "reason": "LOT_NOT_FOUND"}
+	var eff_qty: int = mini(buy_qty, int(match_lot.get("qty", 0)))
+	var est_cost: int = eff_qty * maxi(1, int(match_lot.get("unit_price_cr", 1)))
+	if rc.cr < est_cost:
+		return {"ok": false, "reason": "INSUFFICIENT_CR", "cost_cr": est_cost}
+	var com: String = str(match_lot.get("commodity", ""))
+	var snap: Dictionary = rc.snapshot()
+	snap["cr"] = rc.cr - est_cost
+	var snap_cargo: Dictionary = snap.get("cargo", {})
+	snap_cargo[com] = int(snap_cargo.get(com, 0)) + eff_qty
+	snap["cargo"] = snap_cargo
+	if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]):
+		return {"ok": false, "reason": "WOULD_BANKRUPT"}
+	var out: Dictionary = desk.buy_fenced_lot(lot_id, eff_qty, rc.cr, rc.docked_at)
+	if not bool(out.get("ok", false)):
+		return out
+	rc.fenced_lots = desk.export_fenced_lots()
+	rc.cr -= int(out["cost_cr"])
+	var bought_com: String = str(out["commodity"])
+	var bought_qty: int = int(out["qty"])
+	rc.cargo[bought_com] = int(rc.cargo.get(bought_com, 0)) + bought_qty
+	var trans_tier: int = rc.upgrades.tier(Upgrades.ID_TRANSPONDERS) if rc.upgrades != null else 0
+	var heat_applied: int = 0
+	if trans_tier < Piracy.FENCE_BYPASS_TRANSPONDER_TIER and w != null:
+		var bid: String = w.baron_at(Piracy.FENCE_STATION)
+		if bid != "":
+			var before_h: int = Heat.level(w, bid)
+			var after_h: int = Heat.raise(w, bid, Piracy.FENCE_HEAT_PENALTY)
+			heat_applied = maxi(0, after_h - before_h)
+	out["heat_applied"] = heat_applied
+	out["transponders_bypass"] = trans_tier >= Piracy.FENCE_BYPASS_TRANSPONDER_TIER
+	rc._track_peak(rc.assess())
+	return out

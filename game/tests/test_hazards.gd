@@ -209,3 +209,23 @@ func test_cme_relay_interference() -> String:
 		return "expected outside_corridor for Ceres-Ceres, got %s" % [var_to_str(r_out)]
 
 	return "ok"
+
+
+func test_insurance_premium_payout_and_overburn_cost() -> String:
+	if Hazards.INSURANCE_PREMIUM_BPS != 500 or Hazards.INSURANCE_PAYOUT_BPS != 7500:
+		return "unexpected insurance constants"
+	if Hazards.insurance_premium(0) != 0 or Hazards.insurance_premium(1000, true) != 0:
+		return "zero value or waived insurance must cost 0"
+	if Hazards.insurance_premium(1000, false) != 50:
+		return "expected 5% premium (50 CR) on 1000 CR, got %d" % Hazards.insurance_premium(1000, false)
+	if Hazards.insurance_premium(10, false) != 1:
+		return "expected minimum 1 CR premium on positive value"
+	if Hazards.insurance_payout(0) != 0 or Hazards.insurance_payout(1000) != 750:
+		return "expected 75% payout (750 CR) on 1000 CR loss, got %d" % Hazards.insurance_payout(1000)
+	var ob0: Dictionary = Hazards.overburn_cost(0)
+	var ob2: Dictionary = Hazards.overburn_cost(2)
+	if int(ob0["fuel_units"]) != 0 or int(ob0["hull_pct"]) != 0:
+		return "zero delay overburn should cost 0"
+	if int(ob2["fuel_units"]) != 2 * Hazards.OVERBURN_FUEL_PER_ROUND or int(ob2["hull_pct"]) != 2 * Hazards.OVERBURN_HULL_PCT_PER_ROUND:
+		return "2-round overburn cost mismatch: %s" % str(ob2)
+	return "ok"

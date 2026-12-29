@@ -6,6 +6,44 @@ extends RefCounted
 
 const DEFAULT_PATH := "res://data/commission.json"
 const CHAIR := "chair"
+const MANDATE_SEVERANCE_BPS: int = 12500
+
+## Selectable post-win Ascension Mandates (+25% Severance mutators, #266).
+const MANDATES: Array[Dictionary] = [
+	{
+		"id": "austerity_charter",
+		"name": "Austerity Charter",
+		"desc": "+20% burn rate, -5% liquidation value, +25% Severance.",
+		"severance_bps": MANDATE_SEVERANCE_BPS,
+		"effects": {
+			"burn_rate": {"add": 0, "mul_bps": 12000},
+			"liquidation_haircut_bps": {"add": -500, "mul_bps": 10000},
+			"severance_bps": {"add": 0, "mul_bps": MANDATE_SEVERANCE_BPS},
+		},
+	},
+	{
+		"id": "redline_sol",
+		"name": "Redline Sol",
+		"desc": "+30% storm/breach odds, +25% piracy odds, +25% Severance.",
+		"severance_bps": MANDATE_SEVERANCE_BPS,
+		"effects": {
+			"hazard_odds_bps": {"add": 0, "mul_bps": 13000},
+			"piracy_odds_bps": {"add": 0, "mul_bps": 12500},
+			"severance_bps": {"add": 0, "mul_bps": MANDATE_SEVERANCE_BPS},
+		},
+	},
+	{
+		"id": "predatory_credit",
+		"name": "Predatory Credit",
+		"desc": "+100 bps debt interest, -1,000 CR fresh start, +25% Severance.",
+		"severance_bps": MANDATE_SEVERANCE_BPS,
+		"effects": {
+			"interest_bps": {"add": 100, "mul_bps": 10000},
+			"fresh_start_cr": {"add": -1000, "mul_bps": 10000},
+			"severance_bps": {"add": 0, "mul_bps": MANDATE_SEVERANCE_BPS},
+		},
+	},
+]
 
 static var _data: Dictionary = {}
 static var _loaded: bool = false
@@ -102,3 +140,33 @@ static func dissolution_fails(profile: MetaProfile) -> bool:
 		if not profile.consultants.has(id):
 			return false
 	return true
+
+## True once the player has unlocked post-win Ascension Mandates (retaining Chair or completing a rescue).
+static func mandates_unlocked(profile: MetaProfile) -> bool:
+	return profile != null and (profile.consultants.has(CHAIR) or profile.rescues_completed > 0)
+
+static func mandate_ids() -> Array[String]:
+	var out: Array[String] = []
+	for m in MANDATES:
+		out.append(str(m.get("id", "")))
+	return out
+
+static func mandate_spec(mandate_id: String) -> Dictionary:
+	var norm: String = mandate_id.strip_edges().to_lower()
+	for m in MANDATES:
+		if str(m.get("id", "")) == norm:
+			return m.duplicate(true)
+	return {}
+
+static func available_mandates(profile: MetaProfile) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not mandates_unlocked(profile):
+		return out
+	for m in MANDATES:
+		out.append(m.duplicate(true))
+	return out
+
+static func mandate_modifiers(mandate_id: String) -> Dictionary:
+	var spec: Dictionary = mandate_spec(mandate_id)
+	var fx = spec.get("effects", {})
+	return (fx as Dictionary).duplicate(true) if fx is Dictionary else {}
