@@ -903,3 +903,79 @@ func test_shader_file_integrity() -> String:
 		return "Failed to bind Shader to ShaderMaterial"
 
 	return "ok"
+
+
+func test_trading_deck_view_and_modal_controller_delegation() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.world = Barons.for_new_run()
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main._refresh_readouts()
+
+	if not (main.trading_deck_view is TradingDeckView):
+		main.free()
+		return "MainScene.trading_deck_view is not a TradingDeckView"
+	if not (main.modal_ctrl is ModalController):
+		main.free()
+		return "MainScene.modal_ctrl is not a ModalController"
+
+	# Verify aliased fields remain bound to the extracted view/controller dictionaries and nodes.
+	if main._ladder != main.trading_deck_view.ladder or main._ticket != main.trading_deck_view.ticket \
+			or main._card != main.trading_deck_view.card or main._board != main.trading_deck_view.board:
+		main.free()
+		return "TradingDeckView aliased dictionaries do not match MainScene properties"
+	if main.market_modal != main.trading_deck_view.market_modal \
+			or main.sidebar_focus_bar != main.trading_deck_view.sidebar_focus_bar \
+			or main.market_highlight != main.trading_deck_view.market_highlight:
+		main.free()
+		return "TradingDeckView aliased nodes do not match MainScene properties"
+	if main._res != main.modal_ctrl.res or main._dim != main.modal_ctrl.dim \
+			or main._blocker != main.modal_ctrl.blocker \
+			or main.resolution_modal != main.modal_ctrl.resolution_modal \
+			or main.sleep_modal != main.modal_ctrl.sleep_modal \
+			or main.settings_modal != main.modal_ctrl.settings_modal \
+			or main.resolution_focus_bar != main.modal_ctrl.resolution_focus_bar:
+		main.free()
+		return "ModalController aliased nodes do not match MainScene properties"
+
+	# apply_text_scale() must clear signature caches on both extracted controllers.
+	main.trading_deck_view._sig["_sentinel"] = "stale"
+	main.modal_ctrl._sig["_sentinel"] = "stale"
+	main.apply_text_scale()
+	if main.trading_deck_view._sig.has("_sentinel") or main.modal_ctrl._sig.has("_sentinel"):
+		main.free()
+		return "apply_text_scale() did not clear signature caches on TradingDeckView / ModalController"
+
+	# Verify _resolution_model(), base_pos, and wheel scrolling delegation through ModalController.
+	rc.doomsday.principal_debt = 999999
+	main.loop.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	main._refresh_readouts()
+	var m_scene: Dictionary = main._resolution_model()
+	var m_ctrl: Dictionary = main.modal_ctrl.resolution_model(main.loop, main.controller, main.onboarding, main.onboarding_ctrl)
+	if var_to_str(m_scene) != var_to_str(m_ctrl):
+		main.free()
+		return "_resolution_model() diverged from ModalController.resolution_model()"
+	if main._res_base_pos != main.modal_ctrl.res_base_pos or not main.resolution_modal.visible:
+		main.free()
+		return "ModalController resolution_modal visibility or res_base_pos alias mismatch"
+
+	var wheel_down := InputEventMouseButton.new()
+	wheel_down.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel_down.pressed = true
+	wheel_down.position = main.resolution_modal.position + Vector2(20.0, 20.0)
+	if main.handle_resolution_mouse_event(wheel_down):
+		main.free()
+		return "wheel scroll should return false when res_max_scroll == 0"
+
+	# Verify HUD label inspection helpers remain intact.
+	var labels_ok: bool = not main.text_labels().is_empty() and main.label_shown(main.wordmark_label)
+	var sidebar_txt: String = main.panel_text(main.sidebar_panel)
+	main.free()
+	if not labels_ok or sidebar_txt.strip_edges().is_empty():
+		return "text_labels/label_shown/panel_text delegation check failed"
+	return "ok"
