@@ -27,8 +27,8 @@ func test_a_run_takes_its_picks_and_measures() -> String:
 	if str(one["error"]) != "" or str(base["error"]) != "":
 		return "a run failed: %s %s" % [str(base["error"]), str(one["error"])]
 	var picks: Array = one["picks"]
-	if picks.is_empty() or picks[0] != "20:supply_chain":
-		return "the first pick should be supply_chain at round 20, got %s" % str(picks)
+	if picks.is_empty() or picks[0] != "10:supply_chain":
+		return "the first pick should be supply_chain at round 10, got %s" % str(picks)
 	if (one["session"] as Replay.Session).controller.policies.pending() > 0:
 		return "a grant was left unanswered, so the clock stalled"
 	for r in [base, one]:
@@ -50,7 +50,7 @@ func test_a_four_pick_build_stands_in_the_takeover_pick() -> String:
 	var rounds: Array = []
 	for p in r["picks"]:
 		rounds.append(int(str(p).split(":")[0]))
-	if rounds.size() < 2 or rounds.slice(0, 2) != [20, pp.TAKEOVER_ROUND]:
+	if rounds.size() < 2 or rounds.slice(0, 2) != [10, pp.TAKEOVER_ROUND]:
 		return "picks landed at %s" % str(rounds)
 	return "ok"
 

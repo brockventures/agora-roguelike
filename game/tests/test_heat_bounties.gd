@@ -79,7 +79,7 @@ func test_the_shipped_data_validates_and_new_keys_are_checked() -> String:
 		return "barons.json invalid: %s" % str(errs)
 	var w := Barons.new()
 	var h: Dictionary = Heat.settings(w)
-	if int(h["retaliation_at"]) != 6 or int(h["corner_round"]) != 2 or Heat.random_event_bps(w) != 300:  # 300: switched on in task 12 (was 0), a placeholder
+	if int(h["retaliation_at"]) != 6 or int(h["corner_round"]) != 2 or int(h["credit_open"]) != 2 or Heat.random_event_bps(w) != 300:  # 300: switched on in task 12 (was 0), a placeholder
 		return "heat settings wrong: %s" % str(h)
 	var cases := {
 		"heat key": func(d: Dictionary): d["heat"]["warp"] = 1,
@@ -265,6 +265,10 @@ func test_a_front_runner_only_reacts_to_a_departure_that_it_can_beat() -> String
 		return "kessler front-ran without the cash"
 	# The chance is its own draw: at 0 it never fires, and the ordinary reaction is untouched.
 	var c4 := _ctx(21, 50000, {"front_run_chance_bps": 0, "react_chance_bps": 10000})
+	# Isolate Kessler at Mars so rebalanced Earth routes and sibling fleets don't starve its plan.
+	(c4["w"] as Barons).rivals.erase(BLACKWATER)
+	(c4["w"] as Barons).rivals.erase("ember_haulage")
+	(c4["w"] as Barons).rival(KESSLER).at = "mars"
 	_depart(c4, "earth", "mars", {"ORE": 80})
 	var k: RivalFleet = (c4["w"] as Barons).rival(KESSLER)
 	if int(k.route.get("front", 0)) == 1 or not k.front.is_empty():
@@ -533,11 +537,15 @@ func test_the_credit_line_and_its_default_raise_heat() -> String:
 	var w: Barons = c["w"]
 	w.state(ARES).treasury_cr = 1000  # pressed
 	var res: Dictionary = w.open_credit(rc, "mars")
-	if not bool(res["ok"]) or w.heat_of(ARES) != 1:
+	if not bool(res["ok"]) or w.heat_of(ARES) != 2:
 		return "open: %s heat %d" % [str(res), w.heat_of(ARES)]
+	# After 1 round of decay (decay_per_round = 1), credit_open heat persists at 1 instead of erasing to 0.
 	w.state(ARES).treasury_cr = 0
+	_boundary(c, 1)
+	if w.heat_of(ARES) != 1:
+		return "credit_open heat erased after round 1 decay: %d" % w.heat_of(ARES)
 	var due: int = int(res["due_round"])
-	for r in range(1, due + 1):
+	for r in range(2, due + 1):
 		_boundary(c, r)
 	if w.state(ARES).debt_cr <= 0:
 		return "the line did not default"
@@ -568,6 +576,18 @@ func test_a_held_baron_takes_no_heat() -> String:
 	_boundary(c, 1)
 	if w.heat_of(ARES) != 0:
 		return "heat survived a takeover"
+	return "ok"
+
+
+func test_heat_threshold_checked_before_decay() -> String:
+	var c := _ctx(21)
+	var w: Barons = c["w"]
+	w.raise_heat(ARES, 6)  # exactly retaliation_at
+	var ev: Array = _boundary(c, 1)
+	if not _kinds(ev).has("heat_queued") or Heat.queued(w, ARES).is_empty():
+		return "heat at retaliation_at (6) did not queue before decay: %s" % str(_kinds(ev))
+	if int(Heat.queued(w, ARES)["due"]) != 2 or w.heat_of(ARES) != 5:
+		return "expected due=2 and decayed heat=5, got queue=%s heat=%d" % [str(Heat.queued(w, ARES)), w.heat_of(ARES)]
 	return "ok"
 
 

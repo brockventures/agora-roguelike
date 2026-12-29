@@ -85,6 +85,19 @@ func test_dissolution_fails_at_five_only() -> String:
 		return "five should fail dissolution"
 	return "ok"
 
+func test_customs_waives_all_non_smuggle_belt_tolls() -> String:
+	var without := _p()
+	if Commission.customs_waives_all_belt_tolls(without) or Commission.customs_waives_belt_toll(without):
+		return "customs must not waive belt tolls when not retained"
+	var retained := _p(0, ["customs"] as Array[String])
+	if not Commission.customs_waives_all_belt_tolls(retained):
+		return "customs must waive all belt tolls for the full run/corp when retained"
+	if not Commission.customs_waives_belt_toll(retained, ""):
+		return "customs must waive non-smuggle belt tolls"
+	if Commission.customs_waives_belt_toll(retained, "dark_run"):
+		return "customs must never waive smuggle lanes"
+	return "ok"
+
 func test_hearing_modal_retains_consultant_and_shows_true_ending_at_full_capture() -> String:
 	var p := MetaProfile.new()
 	p.skeletons = 2

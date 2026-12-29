@@ -12,7 +12,7 @@
   "bands": [
     {"id": "low", "min_net_worth": -1000000000},
     {"id": "mid", "min_net_worth": 6000},
-    {"id": "high", "min_net_worth": 15000}
+    {"id": "high", "min_net_worth": 40000}
   ],
   "tiers": {
     "baron": {
@@ -53,7 +53,7 @@
       "stations": ["mars"],
       "commodities": [],
       "effects": {"depth_bps": 4000, "price_bps": 2500, "spread_bps": 15000},
-      "dilemma": {"relieve_qty": 5, "relieve_reward_cr": 650, "heat_relief": 15}
+      "dilemma": {"relieve_qty": 10, "relieve_reward_cr": 500, "heat_relief": 3}
     },
     {
       "id": "supply_chain_shortage",
@@ -67,7 +67,7 @@
       "stations": ["mars"],
       "commodities": [],
       "effects": {"depth_bps": 2500, "price_bps": 4000, "spread_bps": 20000},
-      "dilemma": {"relieve_qty": 5, "relieve_reward_cr": 650, "heat_relief": 15}
+      "dilemma": {"relieve_qty": 15, "relieve_reward_cr": 750, "heat_relief": 4}
     },
     {
       "id": "antitrust_audit",

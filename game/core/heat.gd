@@ -35,7 +35,7 @@ const DEFAULTS: Dictionary = {
 	"retaliation_at": 6,
 	"corner_round": 2,
 	"margin_call": 3,
-	"credit_open": 1,
+	"credit_open": 2,
 	"credit_default": 3,
 	"missed_contract": 4,
 	"bounty_sponsored": 3,
@@ -145,10 +145,10 @@ static func advance(w: Barons, round_num: int, rc: RunController) -> Array:
 				s.heat = int(cfg["reset_to"])
 				fired = true
 		if not fired:
-			s.heat = maxi(0, s.heat - int(cfg["decay_per_round"]))
 			if s.heat >= int(cfg["retaliation_at"]) and queued(w, id).is_empty():
 				s.scratch["retaliate"] = {"due": round_num + 1}
 				events.append({"kind": "heat_queued", "baron": id, "heat": s.heat, "due_round": round_num + 1})
+			s.heat = maxi(0, s.heat - int(cfg["decay_per_round"]))
 		if chance > 0 and rc != null and queued(w, id).is_empty():
 			if _draw("baron-event", id, rc.run_seed, round_num).randint(0, 9999) < chance:
 				var rev: Dictionary = _fire(w, id, round_num, rc, "random")

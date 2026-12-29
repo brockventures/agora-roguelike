@@ -16,7 +16,7 @@
           "value": -50
         }
       ],
-      "description": "Reduces doomsday debt interest and credit line borrowing rates by 50 bps."
+      "description": "Reduces doomsday debt interest rate by 50 bps."
     },
     {
       "id": "deferred_audit",

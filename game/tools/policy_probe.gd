@@ -139,7 +139,7 @@ static func run(p_seed: int, build: Array) -> Dictionary:
 		var keep: int = build.size() - (1 if build.size() == 4 else 0)  # four picks: three milestones + the takeover
 		rc.policies.tree().milestones = ms.slice(0, mini(keep, ms.size()))
 		rc.policies.tree().takeover_pick = false
-	s.loop.dock_at("earth")
+	s.loop.dock_at("mars")
 	var log = rb.Log.new()
 	log.recording = false
 	var nw: Dictionary = {}
@@ -171,6 +171,8 @@ static func run(p_seed: int, build: Array) -> Dictionary:
 				filings += 1
 				sev += rc.severance_award
 				taken.clear()  # rescinded (section 7); later milestone grants rebuild from the plan
+		elif s.loop.overlay_state == M0Loop.OVERLAY_SALVAGE:
+			s.loop.dispatch_action(M0Loop.ACT_CANCEL)
 		elif not rb.answer_overlay(s, log) and s.loop.overlay_state == M0Loop.OVERLAY_NONE:
 			if rc.docked_at != "" and rc.transit.is_empty():
 				var key: String = "%s@%d" % [rc.docked_at, r]

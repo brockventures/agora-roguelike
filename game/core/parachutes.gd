@@ -49,7 +49,7 @@ const BPS: int = 10000
 const STATS: Dictionary = {
 	"starting_cr": "live",
 	"fresh_start_cr": "live",
-	"interest_bps": "live",
+	"interest_bps": "live",              # player debt / borrowing rate only (never baron lending yield)
 	"burn_rate": "live",
 	"liquidation_haircut_bps": "live",   # the share of asset value KEPT in liquidation (50% base)
 	"fuel_discount_bps": "live",         # #138: RunController.depart burns fuel through Transit.calculate_fuel_burn
@@ -67,7 +67,7 @@ const STATS: Dictionary = {
 ## Severance scales with success: comes mainly from peak net worth + rounds survived.
 ## Flat per-filing grant is dropped to 0 so idle runs pressing X cannot afford perks.
 const SEVERANCE_PER_FILING: int = 0
-const SEVERANCE_NET_WORTH_BPS: int = 50   # 0.5% of peak net worth
+const SEVERANCE_NET_WORTH_BPS: int = 80   # 0.8% of peak net worth (tuned so early active runs earn meaningfully more while idle < 100)
 const SEVERANCE_PER_ROUND: int = 1        # 1 point per round survived
 ## Epic 3 task 9: banked per baron the corp holds when it ends (placeholder; Ryan may overrule).
 const SEVERANCE_PER_BARON: int = 400

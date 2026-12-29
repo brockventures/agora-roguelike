@@ -48,7 +48,7 @@ func test_shipped_policies_are_valid_and_shaped_like_the_doc() -> String:
 		return "shipped policies invalid: %s" % str(errs)
 	if t.perks.size() != 12:
 		return "expected 12 nodes, got %d" % t.perks.size()
-	if t.milestones != [20, 50, 80] or not t.takeover_pick:
+	if t.milestones != [10, 40, 75] or not t.takeover_pick:
 		return "pick rules wrong: %s %s" % [str(t.milestones), str(t.takeover_pick)]
 	var per_branch := {}
 	for id in t.perks:
@@ -77,9 +77,9 @@ func test_shipped_policy_effects_match_the_doc_table() -> String:
 	var want := {
 		"supply_chain": [["fuel_discount_bps", "add", 1500]],
 		"risk_transfer": [["piracy_odds_bps", "mul_bps", 7000]],
-		"corridor_access": [["hazard_odds_bps", "mul_bps", 6000], ["toll_discount_bps", "add", 10000]],
+		"corridor_access": [["hazard_odds_bps", "mul_bps", 5000], ["toll_discount_bps", "add", 5000]],
 		"cost_containment": [["burn_rate", "mul_bps", 9000]],
-		"covenant_relief": [["interest_bps", "add", -30]],
+		"covenant_relief": [["interest_bps", "add", -50]],
 		"wind_down": [["liquidation_haircut_bps", "add", 1500]],
 		"training_module": [["bankruptcy_grace_ticks", "add", 1800]],
 		"prepack_reorg": [["fresh_start_cr", "add", 3000]],
@@ -235,8 +235,8 @@ func test_stacking_examples_table() -> String:
 	var rows := [
 		["fuel_discount_bps", 0, ["fuel_hedge"], ["supply_chain"], 2500],
 		["piracy_odds_bps", 10000, ["black_market_corridors", "fuel_hedge"], ["risk_transfer"], 5600],
-		["hazard_odds_bps", 10000, [], ["corridor_access"], 6000],
-		["interest_bps", 100, ["corrupt_regulator"], ["covenant_relief"], 20],
+		["hazard_odds_bps", 10000, [], ["corridor_access"], 5000],
+		["interest_bps", 100, ["corrupt_regulator"], ["covenant_relief"], 0],
 		["takeover_threshold_shares", 501, ["hostile_buyout_line"], ["synergy_review", "rollup_mandate"], 401],
 		["liquidation_haircut_bps", 5000, ["asset_protection", "seed_capital"], ["wind_down"], 7500],
 		["bankruptcy_grace_ticks", 0, ["deferred_audit", "corrupt_regulator"], ["training_module"], 3600],

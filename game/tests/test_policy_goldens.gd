@@ -58,8 +58,8 @@ func test_picks_land_on_the_milestone_rounds_with_the_first_listed_offer() -> St
 		var picks: Array = pg.picks_of(pg.play(sd))
 		if RunSave.canonical(picks) != RunSave.canonical(rec["picks"]):
 			return "seed %d: the pinned picks %s disagree with the bot's %s" % [sd, str(rec["picks"]), str(picks)]
-		if picks.size() != 2 or int(picks[0]["round"]) != 20 or int(picks[1]["round"]) != 50:
-			return "seed %d: picks %s, wanted one at round 20 and one at round 50" % [sd, str(picks)]
+		if picks.size() != 2 or int(picks[0]["round"]) != 10 or int(picks[1]["round"]) != 40:
+			return "seed %d: picks %s, wanted one at round 10 and one at round 40" % [sd, str(picks)]
 		if str(picks[0]["id"]) != "supply_chain" or str(picks[1]["id"]) != "risk_transfer":
 			return "seed %d: first listed offers were %s" % [sd, str(picks)]
 	return "ok"
@@ -81,8 +81,8 @@ func test_dropping_a_pick_desyncs_the_replay() -> String:
 	var pg = load(PG)
 	var rec := _json(_fixture()["84"])
 	var idx: int = int(pg.play(84).get_meta("pick_inputs")[0])
-	if str(rec["inputs"][idx]["action"]) != M0Loop.ACT_SUBMIT or int(rec["inputs"][idx]["tick"]) != 600:
-		return "input #%d is not the round 20 pick: %s" % [idx, str(rec["inputs"][idx])]
+	if str(rec["inputs"][idx]["action"]) != M0Loop.ACT_SUBMIT or int(rec["inputs"][idx]["tick"]) != 300:
+		return "input #%d is not the round 10 pick: %s" % [idx, str(rec["inputs"][idx])]
 	(rec["inputs"] as Array).remove_at(idx)
 	return "ok" if not bool(Replay.replay(rec)["ok"]) else "a replay with a pick dropped still matched"
 

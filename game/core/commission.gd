@@ -52,6 +52,14 @@ static func cost(id: String) -> int:
 static func has_favour(profile: MetaProfile, id: String) -> bool:
 	return profile != null and id != CHAIR and ids().has(id) and profile.consultants.has(id)
 
+## Customs waives all non-smuggle belt tolls for the full run/corp while retained.
+static func customs_waives_all_belt_tolls(profile: MetaProfile) -> bool:
+	return has_favour(profile, "customs")
+
+## True when Customs waives the belt toll for a departure (smuggle lanes are never waived).
+static func customs_waives_belt_toll(profile: MetaProfile, lane: String = "") -> bool:
+	return lane == "" and has_favour(profile, "customs")
+
 static func param(id: String, key: String, default_value: int) -> int:
 	for e in _entries():
 		if e is Dictionary and e.get("id") == id:

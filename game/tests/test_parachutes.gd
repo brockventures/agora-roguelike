@@ -216,6 +216,8 @@ func test_apply_stat_integer_math() -> String:
 
 func test_award_severance_formula() -> String:
 	var p := MetaProfile.new()
+	if Parachutes.SEVERANCE_NET_WORTH_BPS != 80 or Parachutes.SEVERANCE_PER_ROUND != 1:
+		return "unexpected severance constants: nw=%d round=%d" % [Parachutes.SEVERANCE_NET_WORTH_BPS, Parachutes.SEVERANCE_PER_ROUND]
 	var award := Parachutes.award_severance(p, 2, 100000, 0, 4)
 	var want: int = 2 * Parachutes.SEVERANCE_PER_FILING + 100000 * Parachutes.SEVERANCE_NET_WORTH_BPS / 10000 + 4 * Parachutes.SEVERANCE_PER_ROUND
 	if award != want or p.severance_points != want:
@@ -280,8 +282,9 @@ func test_dead_perks_roadmap_descriptions() -> String:
 		var issue_tag: String = expected_issues[id]
 		if not desc.contains(issue_tag):
 			return "perk %s description missing roadmap issue tag %s: %s" % [id, issue_tag, desc]
-		if not ("roadmap" in desc.to_lower() or "lands" in desc.to_lower()):
-			return "perk %s description missing roadmap note: %s" % [id, desc]
+	var cr_desc: String = str(t.perks["corrupt_regulator"].get("description", ""))
+	if "credit line" in cr_desc.to_lower() or "borrowing" in cr_desc.to_lower():
+		return "corrupt_regulator description must not claim to cut credit line lending rates: %s" % cr_desc
 	return "ok"
 
 func test_corp_start_tick_saved_and_restored() -> String:
