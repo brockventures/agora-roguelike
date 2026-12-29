@@ -2126,6 +2126,8 @@ func pay_tribute(amount_cr: int = TRIBUTE_STEP_CR) -> Dictionary:
 
 ## Accepts a station-to-station delivery contract offer from the Fleet/Station board (#217, #259).
 func accept_station_contract(contract_id: String = "") -> bool:
+	if overlay_state != OVERLAY_NONE or sleep_trap_active():
+		return false
 	if controller == null or controller.contracts == null or controller.is_run_over() or controller.pending_bankruptcy:
 		last_contract_reason = "RUN_OVER"
 		_bump()
@@ -2792,6 +2794,7 @@ func start_next_run() -> RunController:
 	market = StationMarket.new()
 	tab = Tab.MAP
 	hud.close_trading_overlay()
+	hud.reset_for_new_run()
 	hud.gamepad_focus.set_zone(GamepadFocus.Zone.TACTICAL_MAP)
 	hud.gamepad_focus.active_side = GamepadFocus.OrderSide.BUY
 	hud.gamepad_focus.ladder_index = 0
@@ -2803,6 +2806,9 @@ func start_next_run() -> RunController:
 	last_depart_check = {}
 	last_debt_reason = ""
 	last_contract_reason = ""
+	last_shares_reason = ""
+	last_project_reason = ""
+	last_credit_reason = ""
 	pending_salvage = {}
 	salvage_cursor = 0
 	last_salvage_result = {}
@@ -2867,7 +2873,22 @@ func _on_bankruptcy_pending(_assessment: Dictionary) -> void:
 
 func _on_bankruptcy_filed(report: Dictionary) -> void:
 	_sovereign_decree_pending = false
+	pending_salvage = {}
+	salvage_cursor = 0
+	last_salvage_result = {}
+	last_depart_reason = ""
+	last_depart_check = {}
+	last_debt_reason = ""
+	last_contract_reason = ""
+	last_shares_reason = ""
+	last_project_reason = ""
+	last_credit_reason = ""
+	last_upgrade_reason = ""
+	last_tribute_reason = ""
+	last_tow_reason = ""
 	_set_overlay(OVERLAY_NONE)
+	if hud != null and controller != null and controller.docked_at != "":
+		hud.set_station(controller.docked_at)
 	for e in report.get("forfeited_barons", []):
 		_post_baron_event(e)  # held barons revert to their own management
 	# The controller leaves the clock paused for the caller; the new corp starts at 1x.

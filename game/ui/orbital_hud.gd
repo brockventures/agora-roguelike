@@ -517,6 +517,18 @@ func _seed_default_headlines() -> void:
 		"seq": _next_seq()
 	})
 
+## Clears per-run HUD state (selected lane, GalNet headlines, marquee clocks,
+## market move tracking and ladder cache) and re-seeds the default ticker lines.
+func reset_for_new_run() -> void:
+	active_lane = ""
+	galnet_headlines.clear()
+	_ticker_clock.clear()
+	_headline_seq = 0
+	_last_mid.clear()
+	_ladder_cache_key = []
+	_ladder_cache = {}
+	_seed_default_headlines()
+
 # --- Live feed: hazards, piracy, transit, market ---
 
 func set_market(m: StationMarket) -> void:

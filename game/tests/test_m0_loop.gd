@@ -1185,3 +1185,94 @@ func test_chunk2_wingman_insurance_overburn_fence_and_baron_distress() -> String
 		return "baron_distress_lines missing shortfall text: %s" % str(lines1)
 	return "ok"
 
+
+func test_accept_station_contract_rejected_under_modal_or_sleep() -> String:
+	var rc := RunController.new(null, 31)
+	rc.attach_contracts(true)
+	rc.docked_at = "earth"
+	rc.contracts.post_offer({"id": "modal_guard_ctr", "origin": "earth", "destination": "mars", "commodity": "ORE", "qty": 2, "reward_cr": 600, "deadline_round": 12}, 0)
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	var cid: String = "modal_guard_ctr"
+	# Reject while overlay is open.
+	lp.overlay_state = M0Loop.OVERLAY_POLICY
+	if lp.accept_station_contract(cid):
+		return "accept_station_contract must reject when overlay_state != OVERLAY_NONE"
+	lp.overlay_state = M0Loop.OVERLAY_NONE
+	# Reject while sleep trap is active.
+	lp.sleep_pause_active = true
+	rc.sim_clock.pause()
+	if lp.accept_station_contract(cid):
+		return "accept_station_contract must reject when sleep_trap_active()"
+	lp.sleep_pause_active = false
+	rc.sim_clock.resume()
+	# Succeed when clear.
+	if not lp.accept_station_contract(cid):
+		return "accept_station_contract should succeed when no modal or sleep active: %s" % lp.last_contract_reason
+	return "ok"
+
+
+func test_bankruptcy_filed_clears_salvage_reasons_and_resets_station() -> String:
+	var rc := RunController.new(null, 37)
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	rc.docked_at = "earth"
+	hud.set_station("mars")
+	hud.active_lane = "smuggle_lane"
+	lp.pending_salvage = {"station": "mars", "round": 4, "key": "mars:4"}
+	lp.salvage_cursor = 1
+	lp.last_salvage_result = {"ok": true, "cr": 500}
+	lp.last_depart_reason = "NO_FUEL"
+	lp.last_depart_check = {"ok": false}
+	lp.last_debt_reason = "MAX"
+	lp.last_contract_reason = "FULL"
+	lp.last_shares_reason = "NO_CASH"
+	lp.last_project_reason = "NO_CARGO"
+	lp.last_credit_reason = "CAP"
+	lp.last_upgrade_reason = "INSUFFICIENT_CR"
+	lp.last_tribute_reason = "AT_FULL_CLOCK"
+	lp.last_tow_reason = "COOLDOWN"
+	lp.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	lp._on_bankruptcy_filed({})
+	var bad: Array[String] = []
+	if not lp.pending_salvage.is_empty():
+		bad.append("pending_salvage")
+	if lp.salvage_cursor != 0:
+		bad.append("salvage_cursor")
+	if not lp.last_salvage_result.is_empty():
+		bad.append("last_salvage_result")
+	if lp.last_depart_reason != "" or not lp.last_depart_check.is_empty():
+		bad.append("depart_reason")
+	if lp.last_debt_reason != "" or lp.last_contract_reason != "":
+		bad.append("debt_or_contract_reason")
+	if lp.last_shares_reason != "" or lp.last_project_reason != "" or lp.last_credit_reason != "":
+		bad.append("lever_reasons")
+	if lp.last_upgrade_reason != "" or lp.last_tribute_reason != "" or lp.last_tow_reason != "":
+		bad.append("upgrade_tribute_tow_reasons")
+	if hud.active_station != "earth" or hud.active_lane != "":
+		bad.append("hud_station=%s/%s" % [hud.active_station, hud.active_lane])
+	if lp.overlay_state != M0Loop.OVERLAY_NONE:
+		bad.append("overlay=%s" % lp.overlay_state)
+	return "ok" if bad.is_empty() else "_on_bankruptcy_filed leaked: %s" % ", ".join(bad)
+
+
+func test_start_next_run_resets_extra_reasons_and_hud() -> String:
+	var rc := RunController.new(null, 41)
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	lp.last_shares_reason = "NO_CASH"
+	lp.last_project_reason = "NO_CARGO"
+	lp.last_credit_reason = "MAX_DEBT"
+	hud.active_lane = "belt_smuggle"
+	hud.post_headline("OLD_RUN_HEADLINE", "MARKET", "INFO")
+	hud.advance_ticker(5.0)
+	lp.start_next_run()
+	if lp.last_shares_reason != "" or lp.last_project_reason != "" or lp.last_credit_reason != "":
+		return "start_next_run did not reset lever reasons: %s/%s/%s" % [lp.last_shares_reason, lp.last_project_reason, lp.last_credit_reason]
+	if hud.active_lane != "":
+		return "start_next_run did not clear hud.active_lane: %s" % hud.active_lane
+	for item in hud.galnet_headlines:
+		if str(item.get("text", "")) == "OLD_RUN_HEADLINE":
+			return "start_next_run leaked old headline into Run 2"
+	return "ok"
+

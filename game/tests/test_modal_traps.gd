@@ -924,6 +924,11 @@ func test_start_next_run_resets_cursors_flags_and_held_state() -> String:
 	loop.fleet_cursor = 3
 	loop.upgrade_cursor = 2
 	loop.last_upgrade_reason = "INSUFFICIENT_CR"
+	loop.last_shares_reason = "NO_CASH"
+	loop.last_project_reason = "NO_CARGO"
+	loop.last_credit_reason = "MAX_DEBT"
+	loop.hud.active_lane = "smuggle_a"
+	loop.hud.post_headline("RUN1_STALE", "MARKET", "INFO")
 	loop.sleep_pause_active = true
 	loop.focus_anchor = M0Loop.FOCUS_ANCHOR_PAUSE
 	loop._held[M0Loop.ACT_UP] = true
@@ -944,6 +949,18 @@ func test_start_next_run_resets_cursors_flags_and_held_state() -> String:
 		bad.append("upgrade_cursor=%d" % loop.upgrade_cursor)
 	if loop.last_upgrade_reason != "":
 		bad.append("last_upgrade_reason=%s" % loop.last_upgrade_reason)
+	if loop.last_shares_reason != "":
+		bad.append("last_shares_reason=%s" % loop.last_shares_reason)
+	if loop.last_project_reason != "":
+		bad.append("last_project_reason=%s" % loop.last_project_reason)
+	if loop.last_credit_reason != "":
+		bad.append("last_credit_reason=%s" % loop.last_credit_reason)
+	if loop.hud.active_lane != "":
+		bad.append("hud.active_lane=%s" % loop.hud.active_lane)
+	for hl in loop.hud.galnet_headlines:
+		if str(hl.get("text", "")) == "RUN1_STALE":
+			bad.append("stale_headline_leaked")
+			break
 	if loop.sleep_pause_active:
 		bad.append("sleep_pause_active=true")
 	if loop.focus_anchor != "":
@@ -954,5 +971,58 @@ func test_start_next_run_resets_cursors_flags_and_held_state() -> String:
 		bad.append("_first_site=%s" % loop._first_site)
 	scene.free()
 	return "ok" if bad.is_empty() else "start_next_run leaked: %s" % ", ".join(bad)
+
+
+func test_sleep_hides_fleet_panel_and_blocks_contract_clicks() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.attach_contracts(true)
+	rc.docked_at = "earth"
+	loop.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+	if not scene.fleet_panel.visible:
+		scene.free()
+		return "fleet_panel should be visible on Tab.FLEET before sleep"
+	# Sleeping hides fleet_panel and blocks contract clicks.
+	loop.sleep_pause_active = true
+	rc.sim_clock.pause()
+	scene._refresh_readouts()
+	if scene.fleet_panel.visible:
+		scene.free()
+		return "fleet_panel must hide while sleep modal is active"
+	# Even if a click targets a visible offer row while _modal_has_focus() or _onb_hold != "", reject it.
+	scene.fleet_panel.visible = true
+	var c_rows: Array = scene.fleet_view.nodes.get("c_rows", []) as Array
+	var click_pos: Vector2 = Vector2.ZERO
+	var found_row: bool = false
+	for row_lbl in c_rows:
+		var lbl := row_lbl as Label
+		if lbl != null and lbl.visible:
+			click_pos = scene.fleet_panel.position + lbl.position + lbl.size * 0.5
+			found_row = true
+			break
+	var mb := InputEventMouseButton.new()
+	mb.button_index = MOUSE_BUTTON_LEFT
+	mb.pressed = true
+	mb.position = click_pos if found_row else scene.fleet_panel.position + Vector2(10.0, 10.0)
+	var sleep_click: bool = scene.handle_fleet_mouse_event(mb)
+	var sleep_input: bool = scene.handle_input(mb)
+	loop.sleep_pause_active = false
+	rc.sim_clock.resume()
+	scene._onb_hold = "tabs"
+	var onb_click: bool = scene.handle_fleet_mouse_event(mb)
+	var onb_input: bool = scene.handle_input(mb)
+	scene._onb_hold = ""
+	scene.free()
+	if sleep_click:
+		return "handle_fleet_mouse_event must return false under sleep modal"
+	if sleep_input:
+		return "handle_input must not accept fleet click under sleep modal"
+	if onb_click:
+		return "handle_fleet_mouse_event must return false under onboarding hold"
+	if onb_input:
+		return "handle_input must not accept fleet click under onboarding hold"
+	return "ok"
 
 

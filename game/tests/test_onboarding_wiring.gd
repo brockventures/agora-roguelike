@@ -651,3 +651,23 @@ func test_first_run_severance_lift_fires_on_run_collapse() -> String:
 	if after_second != 100:
 		return "first-run severance lift must apply only once, got %d" % after_second
 	return "ok"
+
+
+func test_onb_sync_context_uses_profile_runs_completed_floor() -> String:
+	var m := _main(true)
+	var rc: RunController = m.controller
+	var ob: Onboarding = m.onboarding
+	rc.corp_number = 1
+	rc.profile.runs_completed = 1
+	m._onb_sync_context()
+	var run_num: int = ob._run_number
+	var checklist_active: bool = ob.is_checklist_active()
+	var lift: int = ob.apply_first_run_severance_lift(rc.profile, 20)
+	m.free()
+	if run_num != 2:
+		return "expected onboarding run_number=2 when profile.runs_completed=1, got %d" % run_num
+	if checklist_active:
+		return "Run-1 checklist must not arm when profile.runs_completed=1"
+	if lift != 0:
+		return "Run-1 severance lift must not grant when profile.runs_completed=1, got %d" % lift
+	return "ok"

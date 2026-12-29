@@ -403,3 +403,60 @@ func test_settings_view_slider_focus_bar_and_label_wcag() -> String:
 	if btn_lab_ratio < HudTheme.MIN_TEXT_CONTRAST:
 		return "focused button label contrast %.2f < 4.5" % btn_lab_ratio
 	return "ok"
+
+
+func test_directional_rebind_to_accept_or_cancel_does_not_lock_out_settings() -> String:
+	var m := _menu()
+	var enter := InputEventKey.new()
+	enter.physical_keycode = KEY_ENTER
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	var space := InputEventKey.new()
+	space.physical_keycode = KEY_SPACE
+	space.keycode = KEY_SPACE
+	space.pressed = true
+	var esc := InputEventKey.new()
+	esc.physical_keycode = KEY_ESCAPE
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	var joy_a := InputEventJoypadButton.new()
+	joy_a.button_index = JOY_BUTTON_A
+	joy_a.pressed = true
+	var joy_b := InputEventJoypadButton.new()
+	joy_b.button_index = JOY_BUTTON_B
+	joy_b.pressed = true
+
+	# Deliberately collide m0_up/down/left/right with A, Enter, Space, B, Escape.
+	InputMap.action_add_event(M0Loop.ACT_UP, joy_a)
+	InputMap.action_add_event(M0Loop.ACT_DOWN, enter)
+	InputMap.action_add_event(M0Loop.ACT_LEFT, space)
+	InputMap.action_add_event(M0Loop.ACT_RIGHT, joy_b)
+	InputMap.action_add_event(M0Loop.ACT_UP, esc)
+
+	var bad: Array[String] = []
+	# Test on CRT toggle row so each activation unambiguously flips the value (no clamping).
+	var crt_idx: int = _row_of(m, SettingsMenu.Row.CRT)
+	m.cursor = crt_idx
+	var c0: bool = m.settings.crt_filter
+	m.handle_event(joy_a)
+	if m.cursor != crt_idx or m.settings.crt_filter == c0:
+		bad.append("joy_a cursor=%d crt=%s->%s" % [m.cursor, str(c0), str(m.settings.crt_filter)])
+	var c1: bool = m.settings.crt_filter
+	m.handle_event(enter)
+	if m.cursor != crt_idx or m.settings.crt_filter == c1:
+		bad.append("enter cursor=%d crt=%s->%s" % [m.cursor, str(c1), str(m.settings.crt_filter)])
+	var c2: bool = m.settings.crt_filter
+	m.handle_event(space)
+	if m.cursor != crt_idx or m.settings.crt_filter == c2:
+		bad.append("space cursor=%d crt=%s->%s" % [m.cursor, str(c2), str(m.settings.crt_filter)])
+	# Cancel buttons must close Settings, not step value or move cursor.
+	m.handle_event(joy_b)
+	if m.is_open:
+		bad.append("joy_b did not close settings")
+	m.open()
+	m.handle_event(esc)
+	if m.is_open:
+		bad.append("esc did not close settings")
+
+	InputRemap.apply(InputRemap.defaults())
+	return "ok" if bad.is_empty() else "Settings lockout regression: %s" % ", ".join(bad)

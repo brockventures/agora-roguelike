@@ -262,7 +262,7 @@ func handle_input(event: InputEvent) -> bool:
 	if resolution_modal != null and resolution_modal.visible and event is InputEventMouseButton and event.is_pressed():
 		if handle_resolution_mouse_event(event):
 			return true
-	if fleet_panel != null and fleet_panel.visible and event is InputEventMouseButton and event.is_pressed():
+	if fleet_panel != null and fleet_panel.visible and not _modal_has_focus() and _onb_hold == "" and event is InputEventMouseButton and event.is_pressed():
 		if handle_fleet_mouse_event(event):
 			return true
 	if event is InputEventMouseButton and event.is_pressed() and handle_route_card_mouse_event(event):
@@ -1253,7 +1253,10 @@ func _onb_sync_context(skip_fills: bool = false) -> void:
 	}
 	if not skip_fills:
 		ctx["fills"] = loop.total_fills
-	onboarding.set_run_number(controller.corp_number)
+	var run_num: int = controller.corp_number
+	if controller.profile != null:
+		run_num = maxi(run_num, controller.profile.runs_completed + 1)
+	onboarding.set_run_number(run_num)
 	onboarding.set_context(ctx)
 
 
@@ -3534,7 +3537,7 @@ func _refresh_fleet() -> void:
 
 
 func handle_fleet_mouse_event(event: InputEvent) -> bool:
-	if fleet_panel == null or fleet_view == null or not fleet_panel.visible or not (event is InputEventMouseButton):
+	if fleet_panel == null or fleet_view == null or not fleet_panel.visible or _modal_has_focus() or _onb_hold != "" or not (event is InputEventMouseButton):
 		return false
 	var mb := event as InputEventMouseButton
 	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -5318,7 +5321,8 @@ func _refresh_readouts(from_process: bool = false) -> void:
 	_refresh_header()
 	var overlay_none: bool = loop.overlay_state == M0Loop.OVERLAY_NONE
 	market_modal.visible = hud.is_trading_overlay_open() and overlay_none
-	fleet_panel.visible = loop.tab == M0Loop.Tab.FLEET and overlay_none and not market_modal.visible
+	var sleeping: bool = loop.sleep_pause_active and controller.sim_clock.paused
+	fleet_panel.visible = loop.tab == M0Loop.Tab.FLEET and overlay_none and not market_modal.visible and not sleeping
 	map_label.visible = not market_modal.visible and not fleet_panel.visible
 	_refresh_map_status()
 	_refresh_route_card()

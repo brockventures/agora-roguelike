@@ -241,18 +241,26 @@ func handle_event(event: InputEvent) -> bool:
 		return true
 	if not event.is_pressed():
 		return true
-	if event.is_action_pressed("ui_up", true) or event.is_action_pressed(M0Loop.ACT_UP, true):
+	if event.is_action_pressed("ui_up", true):
 		move(-1)
-	elif event.is_action_pressed("ui_down", true) or event.is_action_pressed(M0Loop.ACT_DOWN, true):
+	elif event.is_action_pressed("ui_down", true):
 		move(1)
-	elif event.is_action_pressed("ui_left", true) or event.is_action_pressed(M0Loop.ACT_LEFT, true):
+	elif event.is_action_pressed("ui_left", true):
 		_change(-1)
-	elif event.is_action_pressed("ui_right", true) or event.is_action_pressed(M0Loop.ACT_RIGHT, true):
+	elif event.is_action_pressed("ui_right", true):
 		_change(1)
 	elif _is_accept(event):
 		_activate()
 	elif _is_cancel(event):
 		close()
+	elif event.is_action_pressed(M0Loop.ACT_UP, true):
+		move(-1)
+	elif event.is_action_pressed(M0Loop.ACT_DOWN, true):
+		move(1)
+	elif event.is_action_pressed(M0Loop.ACT_LEFT, true):
+		_change(-1)
+	elif event.is_action_pressed(M0Loop.ACT_RIGHT, true):
+		_change(1)
 	return true
 
 

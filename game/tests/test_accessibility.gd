@@ -835,3 +835,22 @@ func test_ux_prompts_tags_crisis_summary_and_modal_mouse() -> String:
 	if not moved_to_perks:
 		return "clicking ResolutionPanel footer Submit did not advance to PHASE_PERKS"
 	return "ok"
+
+
+func test_salvage_overlay_shows_resolution_focus_bar() -> String:
+	var scene := _scene(1.0)
+	var lp: M0Loop = scene.loop
+	lp.pending_salvage = {"station": "mars", "round": 3, "key": "mars:3"}
+	lp.overlay_state = M0Loop.OVERLAY_SALVAGE
+	lp.salvage_cursor = 0
+	scene._refresh_readouts()
+	var vis0: bool = scene.resolution_modal.visible and scene.resolution_focus_bar.visible
+	lp.salvage_cursor = 1
+	scene._refresh_readouts()
+	var vis1: bool = scene.resolution_focus_bar.visible
+	scene.free()
+	if not vis0:
+		return "resolution_focus_bar must be visible on OVERLAY_SALVAGE cursor=0"
+	if not vis1:
+		return "resolution_focus_bar must stay visible on OVERLAY_SALVAGE cursor=1"
+	return "ok"

@@ -352,3 +352,29 @@ func test_best_route_edge_respects_cme_fog_and_staleness() -> String:
 	if not bool(bypass_edge.get("ok", false)) or bool(bypass_edge.get("cme_fog", true)) or str(bypass_edge.get("commodity", "")) != "ORE":
 		return "hardened comm must bypass CME fog: %s" % str(bypass_edge)
 	return "ok"
+
+
+func test_reset_for_new_run_clears_state_and_reseeds_headlines() -> String:
+	var rc := RunController.new(null, 55)
+	var hud := OrbitalHUD.new(rc)
+	hud.active_lane = "secret_lane"
+	hud.post_headline("STALE_LINE", "HAZARD", "WARNING")
+	hud.advance_ticker(4.0)
+	hud._last_mid["earth:ORE"] = 123.0
+	hud._ladder_cache_key = ["stale"]
+	hud._ladder_cache = {"stale": true}
+	hud.reset_for_new_run()
+	if hud.active_lane != "":
+		return "active_lane not cleared: %s" % hud.active_lane
+	if not hud._ticker_clock.is_empty():
+		return "_ticker_clock not cleared: %s" % str(hud._ticker_clock)
+	if not hud._last_mid.is_empty():
+		return "_last_mid not cleared: %s" % str(hud._last_mid)
+	if not hud._ladder_cache_key.is_empty() or not hud._ladder_cache.is_empty():
+		return "ladder cache not cleared"
+	if hud.galnet_headlines.size() != 3 or hud._headline_seq != 3:
+		return "expected 3 re-seeded default headlines with seq=3, got count=%d seq=%d" % [hud.galnet_headlines.size(), hud._headline_seq]
+	for item in hud.galnet_headlines:
+		if str(item.get("text", "")) == "STALE_LINE":
+			return "stale headline remained after reset_for_new_run()"
+	return "ok"
