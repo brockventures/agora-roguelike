@@ -378,3 +378,23 @@ func test_reset_for_new_run_clears_state_and_reseeds_headlines() -> String:
 		if str(item.get("text", "")) == "STALE_LINE":
 			return "stale headline remained after reset_for_new_run()"
 	return "ok"
+
+
+func test_hud_telemetry_standalone_contract() -> String:
+	var tel := HudTelemetry.new()
+	var lad1: Dictionary = tel.get_order_book_ladder(null, 1, "earth", "ORE", 5)
+	if not bool(lad1.get("synthetic", false)) or (lad1["bids"] as Array).size() != 5:
+		return "standalone HudTelemetry synthetic ladder mismatch: %s" % str(lad1)
+	if not bool(tel.to_dict()["ladder_cached"]):
+		return "expected ladder_cached=true after query"
+	var lad2: Dictionary = tel.get_order_book_ladder(null, 1, "earth", "ORE", 5)
+	if lad1 != lad2:
+		return "cached ladder mismatch"
+	tel.clear_ladder_cache()
+	if bool(tel.to_dict()["ladder_cached"]):
+		return "expected ladder_cached=false after clear_ladder_cache()"
+	if HudTelemetry.stage_to_name(DoomsdayClock.Stage.IMMINENT) != "IMMINENT":
+		return "stage_to_name mismatch for IMMINENT"
+	if HudTelemetry.normalize_commodity("BANANA") != "FRAG" or HudTelemetry.normalize_commodity("WATER") != "":
+		return "normalize_commodity mismatch"
+	return "ok"

@@ -2,13 +2,8 @@ class_name OrbitalHUD
 extends RefCounted
 ## 1280x800 Orbital Bloomberg Terminal HUD Controller for Agora Roguelike (#21).
 ##
-## Dense, responsive HUD architecture targeting native Steam Deck 1280x800 resolution:
-## - Header Bar: Doomsday Clock countdown gauge, run stage indicator, CR balance, and sim pace.
-## - Tactical Map Center: Sol astrodynamics projection, planetary orbits, and shipping corridors.
-## - Right Market Sidebar: Order book depth ladder, commodity quotes, and cargo inventory.
-## - Bottom Ticker: GalNet market intelligence, hazard warnings, and fleet transit ETA log.
-## - Floating Modal: Tracks trading overlay open state for the Market quote board.
-##
+## Coordination hub delegating headline stream/marquee to `GalnetTicker` and
+## snapshot telemetry/ladder caching to `HudTelemetry` (#273).
 ## Binds to RunController (#10) and SolTacticalMap (#21 PR 1).
 
 signal station_changed(station_id: String)
@@ -23,8 +18,6 @@ const VIEWPORT_WIDTH: float = 1280.0
 const VIEWPORT_HEIGHT: float = 800.0
 const VIEWPORT_SIZE: Vector2 = Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
 
-## The tactical map's model space (the sim-facing projection SolTacticalMap and its tests
-## pin). The on-screen HUD v3 layout lives in HudLayout; Main maps this space onto it.
 ## Panel layouts in 1280x800 model space.
 const HEADER_RECT: Rect2 = Rect2(0.0, 0.0, 1280.0, 64.0)
 const TACTICAL_MAP_RECT: Rect2 = Rect2(0.0, 64.0, 880.0, 672.0)
@@ -34,17 +27,15 @@ const TICKER_RECT: Rect2 = Rect2(0.0, 736.0, 1280.0, 64.0)
 ## sidebar's order-book ladder), inset 24 px left/right and 32 px top/bottom.
 const MODAL_OVERLAY_RECT: Rect2 = Rect2(24.0, 96.0, 832.0, 608.0)
 
-## GalNet ticker feed: bounded history, lines visible at once, marquee tuning.
-const HEADLINE_HISTORY_MAX: int = 20
-const TICKER_VISIBLE_LINES: int = 2
-const TICKER_VIEW_WIDTH: float = 1248.0
-const TICKER_SCROLL_SPEED: float = 60.0
-const TICKER_DWELL_SECONDS: float = 1.5
-const TICKER_SCROLL_GAP: float = 32.0
-## Rough glyph width used when no real font measure is supplied (headless).
-const TICKER_FALLBACK_CHAR_WIDTH: float = 9.0
-## A book's mid price must move by at least this fraction to be reported.
-const MARKET_MOVE_THRESHOLD: float = 0.02
+## GalNet ticker constants forwarded from GalnetTicker for API compatibility.
+const HEADLINE_HISTORY_MAX: int = GalnetTicker.HEADLINE_HISTORY_MAX
+const TICKER_VISIBLE_LINES: int = GalnetTicker.TICKER_VISIBLE_LINES
+const TICKER_VIEW_WIDTH: float = GalnetTicker.TICKER_VIEW_WIDTH
+const TICKER_SCROLL_SPEED: float = GalnetTicker.TICKER_SCROLL_SPEED
+const TICKER_DWELL_SECONDS: float = GalnetTicker.TICKER_DWELL_SECONDS
+const TICKER_SCROLL_GAP: float = GalnetTicker.TICKER_SCROLL_GAP
+const TICKER_FALLBACK_CHAR_WIDTH: float = GalnetTicker.TICKER_FALLBACK_CHAR_WIDTH
+const MARKET_MOVE_THRESHOLD: float = GalnetTicker.MARKET_MOVE_THRESHOLD
 
 ## Supported commodities for cycling, canonical from Transit.
 const COMMODITIES: Array[String] = Transit.COMMODITIES
@@ -53,9 +44,11 @@ var controller: RunController = null
 var tactical_map: SolTacticalMap = null
 var gamepad_focus: GamepadFocus = null
 var tactile_audio: TactileAudio = null
+var ticker: GalnetTicker = null
+var telemetry: HudTelemetry = null
 var _trading_overlay_open: bool = false
 ## Resting books for the stations that trade live (Earth, Mars). Null or a
-## station without a book falls back to the synthetic ladder below.
+## station without a book falls back to the synthetic ladder in HudTelemetry.
 var market: StationMarket = null:
 	set = set_market
 
@@ -64,29 +57,83 @@ var active_station: String = "earth"
 ## station list sets it (cycle_station): it adds one entry per smuggle lane leaving the dock.
 var active_lane: String = ""
 var active_commodity: String = "ORE"
-var galnet_headlines: Array = []
-var _crisis_deck: CrisisDeck = null
 var order_book_depth_levels: int = 5
 
-## Ticker marquee clocks keyed by headline seq (seconds since the line appeared).
-var _ticker_clock: Dictionary = {}
-var _headline_seq: int = 0
-var _last_mid: Dictionary = {}
+var galnet_headlines: Array:
+	get:
+		return ticker.headlines if ticker != null else []
+	set(v):
+		if ticker != null:
+			ticker.headlines = v
+
+var _ticker_clock: Dictionary:
+	get:
+		return ticker._ticker_clock if ticker != null else {}
+	set(v):
+		if ticker != null:
+			ticker._ticker_clock = v
+
+var _headline_seq: int:
+	get:
+		return ticker._headline_seq if ticker != null else 0
+	set(v):
+		if ticker != null:
+			ticker._headline_seq = v
+
+var _last_mid: Dictionary:
+	get:
+		return ticker._last_mid if ticker != null else {}
+	set(v):
+		if ticker != null:
+			ticker._last_mid = v
+
+var _crisis_deck: CrisisDeck:
+	get:
+		return ticker._crisis_deck if ticker != null else null
+	set(v):
+		if ticker != null:
+			ticker._crisis_deck = v
+
+var _hazards: Hazards:
+	get:
+		return ticker._hazards if ticker != null else null
+	set(v):
+		if ticker != null:
+			ticker._hazards = v
+
+var _piracy: Piracy:
+	get:
+		return ticker._piracy if ticker != null else null
+	set(v):
+		if ticker != null:
+			ticker._piracy = v
+
+var _ladder_cache_key: Array:
+	get:
+		return telemetry._ladder_cache_key if telemetry != null else []
+	set(v):
+		if telemetry != null:
+			telemetry._ladder_cache_key = v
+
+var _ladder_cache: Dictionary:
+	get:
+		return telemetry._ladder_cache if telemetry != null else {}
+	set(v):
+		if telemetry != null:
+			telemetry._ladder_cache = v
+
 var _last_seen_quotes: Dictionary = {}
 var cme_active_override: bool = false
 var hardened_comm_override: bool = false
 var _market_version: int = 0
-var _ladder_cache_key: Array = []
-var _ladder_cache: Dictionary = {}
 var _focus_executed_callable: Callable
-var _hazards: Hazards = null
-var _piracy: Piracy = null
 
 ## Controller signal callables for clean unbinding.
 var _round_callable: Callable
 var _bankruptcy_callable: Callable
 var _stage_callable: Callable
 var _collapsed_callable: Callable
+
 
 func _init(p_controller: RunController = null, p_station: String = "earth", p_commodity: String = "ORE") -> void:
 	if Transit.STATIONS.has(p_station.to_lower()):
@@ -102,20 +149,26 @@ func _init(p_controller: RunController = null, p_station: String = "earth", p_co
 	_focus_executed_callable = Callable(self, "_on_order_executed")
 	gamepad_focus.order_executed.connect(_focus_executed_callable)
 	tactile_audio = TactileAudio.new()
-
-	# Seed baseline GalNet headlines
-	_seed_default_headlines()
+	telemetry = HudTelemetry.new()
+	ticker = GalnetTicker.new(p_controller, tactile_audio)
+	ticker.headline_emitted.connect(_on_ticker_headline_emitted)
 
 	if p_controller != null:
 		bind_controller(p_controller)
+
+
+func _on_ticker_headline_emitted(item: Dictionary) -> void:
+	headline_emitted.emit(item)
+
 
 func bind_controller(rc: RunController) -> void:
 	unbind_controller()
 	controller = rc
 	if controller != null:
-		# Bind child models to the new controller
 		if tactical_map != null:
 			tactical_map.bind_controller(rc)
+		if ticker != null:
+			ticker.bind_controller(rc)
 		if tactile_audio != null and rc.doomsday != null:
 			tactile_audio.update_doomsday_stage(rc.doomsday.stage)
 
@@ -129,6 +182,7 @@ func bind_controller(rc: RunController) -> void:
 		controller.stage_changed.connect(_stage_callable)
 		controller.run_collapsed.connect(_collapsed_callable)
 
+
 func unbind_controller() -> void:
 	if controller != null:
 		if _round_callable.is_valid() and controller.round_advanced.is_connected(_round_callable):
@@ -139,169 +193,42 @@ func unbind_controller() -> void:
 			controller.stage_changed.disconnect(_stage_callable)
 		if _collapsed_callable.is_valid() and controller.run_collapsed.is_connected(_collapsed_callable):
 			controller.run_collapsed.disconnect(_collapsed_callable)
-
 		if tactical_map != null:
 			tactical_map.unbind_controller()
-
+	if ticker != null:
+		ticker.unbind_controller()
 	controller = null
 
-# --- Header Telemetry ---
+
+# --- Telemetry Forwarding (HudTelemetry) ---
 
 func get_header_telemetry() -> Dictionary:
-	var cr_val: int = Chapter11.FRESH_START_CR
-	var debt_val: int = DoomsdayClock.DEFAULT_DEBT
-	var principal_debt_val: int = DoomsdayClock.DEFAULT_DEBT
-	var int_rate: int = DoomsdayClock.DEFAULT_INTEREST_RATE_BPS_PER_MINUTE
-	var ticks_rem: int = DoomsdayClock.DEFAULT_TOTAL_TICKS
-	var stage_name: String = "NORMAL"
-	var is_paused: bool = false
-	var sim_speed: int = 1
-	var round_num: int = 0
-	var progress: float = 0.0
-	var pending_bankrupt: bool = false
-	var docked: String = ""
-	var voyage: Dictionary = {}
-	var active_contracts_cnt: int = FleetView.active_contracts_count_of(controller)
-	var nearest_deadline: int = FleetView.nearest_contract_deadline_of(controller)
+	return telemetry.get_header_telemetry(controller, VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
 
-	if controller != null:
-		docked = controller.docked_at
-		voyage = controller.transit_info()
-		cr_val = controller.cr
-		if controller.doomsday != null:
-			var d: DoomsdayClock = controller.doomsday
-			debt_val = d.get_total_debt()
-			principal_debt_val = d.principal_debt
-			int_rate = d.interest_rate_bps_per_minute
-			ticks_rem = d.ticks_remaining
-			stage_name = _stage_to_name(d.stage)
-		round_num = controller.get_current_round()
-		progress = controller.get_round_progress()
-		pending_bankrupt = controller.pending_bankruptcy
-		if controller.sim_clock != null:
-			is_paused = controller.sim_clock.paused
-			sim_speed = controller.sim_clock.speed
-
-	return {
-		"viewport_size": [VIEWPORT_WIDTH, VIEWPORT_HEIGHT],
-		"cr": cr_val,
-		"total_debt": debt_val,
-		"principal_debt": principal_debt_val,
-		"interest_bps": int_rate,
-		"ticks_remaining": ticks_rem,
-		"stage_name": stage_name,
-		"is_paused": is_paused,
-		"sim_speed": sim_speed,
-		"speed_label": speed_label(is_paused, sim_speed),
-		"current_round": round_num,
-		"round_progress": progress,
-		"pending_bankruptcy": pending_bankrupt,
-		"docked_at": docked,
-		"in_transit": not voyage.is_empty(),
-		"transit_origin": str(voyage.get("origin", "")),
-		"transit_destination": str(voyage.get("destination", "")),
-		"transit_eta_rounds": int(voyage.get("eta_rounds", 0)),
-		"transit_progress": float(voyage.get("progress", 0.0)),
-		"active_contracts_count": active_contracts_cnt,
-		"nearest_contract_deadline": nearest_deadline,
-	}
-
-# --- Sidebar & Order Book Ladder Telemetry ---
 
 func get_market_version() -> int:
 	return _market_version
 
 
 func get_ladder_fast_key() -> Array:
-	return [
-		market.get_instance_id() if market != null else 0,
-		_market_version,
-		active_station,
-		active_commodity,
-		order_book_depth_levels,
-	]
+	return telemetry.get_ladder_fast_key(market, _market_version, active_station, active_commodity, order_book_depth_levels)
 
 
 func get_sidebar_telemetry(include_contracts: bool = true) -> Dictionary:
-	var base_quote: Dictionary = get_market_quote()
-	var ladder: Dictionary = get_order_book_ladder()
-	var cargo_qty: int = get_cargo_qty(active_commodity)
-	var all_cargo: Dictionary = {}
-	if controller != null:
-		all_cargo = controller.cargo.duplicate()
+	return telemetry.get_sidebar_telemetry(controller, market, _market_version, active_station, active_commodity, order_book_depth_levels, include_contracts)
 
-	var out: Dictionary = {
-		"station": active_station,
-		"commodity": active_commodity,
-		"market_quote": base_quote,
-		"order_book_ladder": ladder,
-		"cargo_held": cargo_qty,
-		"all_cargo": all_cargo,
-	}
-	if include_contracts:
-		out["active_contracts_count"] = FleetView.active_contracts_count_of(controller)
-		out["nearest_contract_deadline"] = FleetView.nearest_contract_deadline_of(controller)
-		out["active_contracts"] = FleetView.active_contracts_of(controller)
-		out["station_offers"] = FleetView.station_offers_of(controller, active_station)
-	return out
 
 func get_market_quote() -> Dictionary:
-	var price: float = 50.0
-	if Transit.BASE_PRICES.has(active_station) and Transit.BASE_PRICES[active_station].has(active_commodity):
-		price = float(Transit.BASE_PRICES[active_station][active_commodity])
+	return telemetry.get_market_quote(active_station, active_commodity)
 
-	var is_perish: bool = Transit.is_perishable(active_commodity)
-	return {
-		"station": active_station,
-		"station_name": StationMarket.station_name(active_station),
-		"commodity": active_commodity,
-		"base_price_cr": price,
-		"is_perishable": is_perish
-	}
 
 func get_order_book_ladder() -> Dictionary:
-	var key: Array = get_ladder_fast_key()
-	if key == _ladder_cache_key and not _ladder_cache.is_empty():
-		return _ladder_cache
-	var out: Dictionary
-	if market != null and market.has_book(active_station, active_commodity):
-		out = market.ladder(active_station, active_commodity, order_book_depth_levels)
-	else:
-		var quote: Dictionary = get_market_quote()
-		var base_px: float = quote["base_price_cr"]
-		var spread: float = maxf(1.0, snappedf(base_px * 0.04, 0.5))
-		var best_bid: float = maxf(1.0, snappedf(base_px - (spread * 0.5), 0.5))
-		var best_ask: float = snappedf(base_px + (spread * 0.5), 0.5)
-		var step: float = maxf(0.5, snappedf(spread * 0.5, 0.5))
+	return telemetry.get_order_book_ladder(market, _market_version, active_station, active_commodity, order_book_depth_levels)
 
-		var bids: Array = []
-		var asks: Array = []
-		for i in order_book_depth_levels:
-			var b_px: float = maxf(1.0, best_bid - (float(i) * step))
-			var a_px: float = best_ask + (float(i) * step)
-			var b_vol: int = 15 + ((i + 1) * 8)
-			var a_vol: int = 12 + ((i + 1) * 7)
-			bids.append({"price": snappedf(b_px, 0.5), "quantity": b_vol})
-			asks.append({"price": snappedf(a_px, 0.5), "quantity": a_vol})
-
-		out = {
-			"synthetic": true,
-			"spread": snappedf(best_ask - best_bid, 0.5),
-			"best_bid": best_bid,
-			"best_ask": best_ask,
-			"mid_price": snappedf((best_bid + best_ask) * 0.5, 0.5),
-			"bids": bids,
-			"asks": asks
-		}
-	_ladder_cache_key = key
-	_ladder_cache = out
-	return out
 
 func get_cargo_qty(commodity: String) -> int:
-	var norm: String = _normalize_commodity(commodity)
-	if controller != null and controller.cargo.has(norm):
-		return int(controller.cargo[norm])
-	return 0
+	return telemetry.get_cargo_qty(controller, commodity)
+
 
 # --- Station & Commodity Cycling (Gamepad / Steam Deck Controls) ---
 
@@ -321,6 +248,7 @@ func set_station(p_station: String) -> bool:
 	station_changed.emit(active_station)
 	return true
 
+
 ## The LT/RT list: every station, plus (#139) one extra entry straight after a station for
 ## each smuggle lane that joins it to the dock. [[station, lane], ...], lane "" being ordinary.
 func station_entries() -> Array:
@@ -332,6 +260,7 @@ func station_entries() -> Array:
 			for lane in Corridors.smuggle_lanes_between(docked, st):
 				out.append([st, lane])
 	return out
+
 
 func cycle_station(direction: int = 1) -> String:
 	var entries: Array = station_entries()
@@ -346,7 +275,6 @@ func cycle_station(direction: int = 1) -> String:
 		new_idx += count
 	var entry: Array = entries[new_idx]
 	if entry[0] == active_station:
-		# Same station, other lane: the book does not change, the route does.
 		active_lane = str(entry[1])
 		if tactile_audio != null:
 			tactile_audio.play_sfx(TactileAudio.TAB_SWOOSH)
@@ -357,6 +285,7 @@ func cycle_station(direction: int = 1) -> String:
 	if active_lane != "":
 		lane_changed.emit(active_lane)
 	return active_station
+
 
 func set_commodity(p_commodity: String) -> bool:
 	var norm: String = _normalize_commodity(p_commodity)
@@ -370,6 +299,7 @@ func set_commodity(p_commodity: String) -> bool:
 	commodity_changed.emit(active_commodity)
 	return true
 
+
 func cycle_commodity(direction: int = 1) -> String:
 	var idx: int = Transit.COMMODITIES.find(active_commodity)
 	if idx == -1:
@@ -381,6 +311,7 @@ func cycle_commodity(direction: int = 1) -> String:
 	set_commodity(Transit.COMMODITIES[new_idx])
 	return active_commodity
 
+
 # --- Trading Overlay Modal Routing ---
 
 func toggle_trading_overlay() -> bool:
@@ -390,12 +321,14 @@ func toggle_trading_overlay() -> bool:
 	trading_overlay_toggled.emit(_trading_overlay_open)
 	return _trading_overlay_open
 
+
 func open_trading_overlay() -> bool:
 	_trading_overlay_open = true
 	if tactile_audio != null:
 		tactile_audio.play_sfx(TactileAudio.MODAL_OPEN)
 	trading_overlay_toggled.emit(true)
 	return true
+
 
 func close_trading_overlay() -> void:
 	if not _trading_overlay_open:
@@ -405,8 +338,10 @@ func close_trading_overlay() -> void:
 		tactile_audio.play_sfx(TactileAudio.MODAL_CLOSE)
 	trading_overlay_toggled.emit(false)
 
+
 func is_trading_overlay_open() -> bool:
 	return _trading_overlay_open
+
 
 # --- Simulation Speed & Pause Controls ---
 
@@ -416,6 +351,7 @@ func toggle_pause() -> bool:
 		controller.sim_clock.set_paused(new_state)
 		return new_state
 	return false
+
 
 func cycle_sim_speed() -> int:
 	if controller != null and controller.sim_clock != null:
@@ -431,244 +367,100 @@ func cycle_sim_speed() -> int:
 		return nxt
 	return 1
 
-## Header text for the pace indicator: "PAUSED" or "1x" / "2x" / "5x".
+
 static func speed_label(p_paused: bool, p_speed: int) -> String:
-	return Loc.t("HUD_PAUSED") if p_paused else Loc.t("HUD_SPEED_FMT") % p_speed
+	return HudTelemetry.speed_label(p_paused, p_speed)
 
-# --- GalNet Ticker Stream ---
 
-## Posts a ticker line. text is shown as given; a headline that should follow a
-## language swap passes post_headline_tr() instead, which keeps its key + args.
+# --- GalNet Ticker Forwarding (GalnetTicker) ---
+
 func post_headline(text: String, category: String = "MARKET", severity: String = "INFO", key: String = "", args: Array = []) -> Dictionary:
-	var r_num: int = controller.get_current_round() if controller != null else 0
-	var item: Dictionary = {
-		"text": text,
-		"category": category.to_upper(),
-		"severity": severity.to_upper(),
-		"round": r_num,
-		"seq": _next_seq()
-	}
-	if key != "":
-		item["key"] = key
-		item["args"] = args
-	galnet_headlines.push_front(item)
-	while galnet_headlines.size() > HEADLINE_HISTORY_MAX:
-		var dropped: Dictionary = galnet_headlines.pop_back()
-		_ticker_clock.erase(int(dropped.get("seq", -1)))
-	if tactile_audio != null:
-		var sev_up: String = severity.to_upper()
-		if sev_up == "CRITICAL":
-			tactile_audio.play_sfx(TactileAudio.ALARM_CRITICAL)
-		elif sev_up == "WARNING":
-			tactile_audio.play_sfx(TactileAudio.ALARM_WARNING)
-		else:
-			tactile_audio.play_sfx(TactileAudio.TICKER_BLIP)
-	headline_emitted.emit(item)
-	return item
+	return ticker.post_headline(text, category, severity, key, args)
 
-## Localized headline: translated now for "text", and re-translated from key + args
-## each time the ticker renders, so a language swap updates lines already posted.
-## Args may hold Loc.station_arg()/commodity_arg() placeholders.
+
 func post_headline_tr(key: String, args: Array = [], category: String = "MARKET", severity: String = "INFO") -> Dictionary:
-	return post_headline(Loc.format(key, args), category, severity, key, args)
+	return ticker.post_headline_tr(key, args, category, severity)
 
-## Ticker text for a stored item in the current locale.
+
 func headline_text(item: Dictionary) -> String:
-	if item.has("key"):
-		return Loc.format(str(item["key"]), item["args"])
-	return str(item["text"])
+	return ticker.headline_text(item)
 
-func _next_seq() -> int:
-	_headline_seq += 1
-	return _headline_seq
 
 func get_recent_headlines(limit: int = 5) -> Array:
-	var cnt: int = mini(limit, galnet_headlines.size())
-	return galnet_headlines.slice(0, cnt)
+	return ticker.get_recent_headlines(limit)
 
-func _seed_default_headlines() -> void:
-	galnet_headlines.clear()
-	_ticker_clock.clear()
-	galnet_headlines.append({
-		"text": tr("HL_SEED_REGULATION"),
-		"key": "HL_SEED_REGULATION",
-		"args": [],
-		"category": "REGULATION",
-		"severity": "WARNING",
-		"round": 0,
-		"seq": _next_seq()
-	})
-	galnet_headlines.append({
-		"text": tr("HL_SEED_MARKET"),
-		"key": "HL_SEED_MARKET",
-		"args": [],
-		"category": "MARKET",
-		"severity": "INFO",
-		"round": 0,
-		"seq": _next_seq()
-	})
-	galnet_headlines.append({
-		"text": tr("HL_SEED_TRANSIT"),
-		"key": "HL_SEED_TRANSIT",
-		"args": [],
-		"category": "TRANSIT",
-		"severity": "INFO",
-		"round": 0,
-		"seq": _next_seq()
-	})
+
+func bind_hazards(h: Hazards) -> void:
+	ticker.bind_hazards(h)
+
+
+func bind_crisis_deck(d: CrisisDeck) -> void:
+	ticker.bind_crisis_deck(d)
+
+
+func bind_piracy(p: Piracy) -> void:
+	ticker.bind_piracy(p)
+
+
+func post_transit_event(kind: String, origin: String, destination: String, commodity: String, qty: int, rounds: int = 0) -> Dictionary:
+	return ticker.post_transit_event(kind, origin, destination, commodity, qty, rounds)
+
+
+func advance_ticker(delta: float) -> void:
+	ticker.advance_ticker(delta)
+
+
+func ticker_text_width(text: String, measure: Callable = Callable()) -> float:
+	return ticker.ticker_text_width(text, measure)
+
+
+static func marquee_offset(clock: float, text_width: float, view_width: float) -> float:
+	return GalnetTicker.marquee_offset(clock, text_width, view_width)
+
+
+func get_ticker_lines(measure: Callable = Callable(), view_width: float = TICKER_VIEW_WIDTH, body_only: bool = false) -> Array:
+	return ticker.get_ticker_lines(measure, view_width, body_only)
+
+
+func _on_order_executed(o: Dictionary) -> void:
+	ticker._on_order_executed(o, active_station)
+
 
 ## Clears per-run HUD state (selected lane, GalNet headlines, marquee clocks,
 ## market move tracking and ladder cache) and re-seeds the default ticker lines.
 func reset_for_new_run() -> void:
 	active_lane = ""
-	galnet_headlines.clear()
-	_ticker_clock.clear()
-	_headline_seq = 0
-	_last_mid.clear()
-	_ladder_cache_key = []
-	_ladder_cache = {}
-	_seed_default_headlines()
+	telemetry.clear_ladder_cache()
+	ticker.reset()
 
-# --- Live feed: hazards, piracy, transit, market ---
+
+# --- Market Binding & CME Fog / Route Edge (#266) ---
 
 func set_market(m: StationMarket) -> void:
 	if market != null and market.book_changed.is_connected(_on_book_changed):
 		market.book_changed.disconnect(_on_book_changed)
 	market = m
 	_market_version += 1
-	_ladder_cache_key = []
-	_ladder_cache = {}
-	_last_mid.clear()
+	if telemetry != null:
+		telemetry.clear_ladder_cache()
+	if ticker != null:
+		ticker.bind_market(market)
 	_last_seen_quotes.clear()
 	if market != null:
 		for key in market.books.keys():
 			var parts: PackedStringArray = str(key).split(":")
-			_last_mid[str(key)] = _book_mid(parts[0], parts[1])
 			if not is_cme_blinded(parts[0]):
 				record_seen_quote_from_book(parts[0], parts[1])
 		market.book_changed.connect(_on_book_changed)
 
-## Feeds hazard rolls recorded on a Hazards engine into the ticker.
-func bind_hazards(h: Hazards) -> void:
-	if _hazards != null and _hazards.hazard_recorded.is_connected(_on_hazard_recorded):
-		_hazards.hazard_recorded.disconnect(_on_hazard_recorded)
-	_hazards = h
-	if _hazards != null:
-		_hazards.hazard_recorded.connect(_on_hazard_recorded)
-
-## Feeds crisis draws and expiries from the deck (#12) into the ticker.
-func bind_crisis_deck(d: CrisisDeck) -> void:
-	if _crisis_deck != null:
-		if _crisis_deck.crisis_drawn.is_connected(_on_crisis_drawn):
-			_crisis_deck.crisis_drawn.disconnect(_on_crisis_drawn)
-		if _crisis_deck.crisis_expired.is_connected(_on_crisis_expired):
-			_crisis_deck.crisis_expired.disconnect(_on_crisis_expired)
-	_crisis_deck = d
-	if _crisis_deck != null:
-		_crisis_deck.crisis_drawn.connect(_on_crisis_drawn)
-		_crisis_deck.crisis_expired.connect(_on_crisis_expired)
-
-func _on_crisis_drawn(c: Dictionary) -> void:
-	post_headline(Loc.crisis_text(c), "CRISIS", "CRITICAL" if str(c.get("tier", "")) == "endgame" else "WARNING")
-
-func _on_crisis_expired(c: Dictionary) -> void:
-	post_headline_tr("HL_CRISIS_LIFTED", [Loc.crisis_name(c)], "CRISIS", "INFO")
-
-## Feeds pirate demands and their settlement on a Piracy desk into the ticker.
-func bind_piracy(p: Piracy) -> void:
-	if _piracy != null:
-		if _piracy.raid_demanded.is_connected(_on_raid_demanded):
-			_piracy.raid_demanded.disconnect(_on_raid_demanded)
-		if _piracy.raid_resolved.is_connected(_on_raid_resolved):
-			_piracy.raid_resolved.disconnect(_on_raid_resolved)
-	_piracy = p
-	if _piracy != null:
-		_piracy.raid_demanded.connect(_on_raid_demanded)
-		_piracy.raid_resolved.connect(_on_raid_resolved)
-
-## Transit is a static rules library with no events of its own, so whatever
-## dispatches a ship reports it here. kind is "departed" or "arrived".
-func post_transit_event(kind: String, origin: String, destination: String, commodity: String, qty: int, rounds: int = 0) -> Dictionary:
-	var org: Dictionary = Loc.station_arg(origin)
-	var dst: Dictionary = Loc.station_arg(destination)
-	var com: Dictionary = Loc.commodity_arg(commodity)
-	if kind.to_lower() == "arrived":
-		return post_headline_tr("HL_ARRIVED", [qty, com, dst, org], "TRANSIT", "INFO")
-	if rounds > 0:
-		return post_headline_tr("HL_DEPARTURE_ETA_ONE" if rounds == 1 else "HL_DEPARTURE_ETA_MANY", [qty, com, org, dst, rounds], "TRANSIT", "INFO")
-	return post_headline_tr("HL_DEPARTURE", [qty, com, org, dst], "TRANSIT", "INFO")
-
-func _on_hazard_recorded(rec: Dictionary) -> void:
-	# The sim's own "note" is English replay data; the ticker rebuilds the line
-	# from the numbers so it follows the language.
-	var lost: int = int(rec.get("lost_qty", 0))
-	var delay: int = int(rec.get("delay", 0))
-	var tid: String = str(rec.get("transit_id", "?"))
-	var parts: PackedStringArray = []
-	if delay > 0:
-		parts.append(Loc.format("HL_HAZARD_DELAY_ONE" if delay == 1 else "HL_HAZARD_DELAY_MANY", [delay]))
-	if lost > 0:
-		parts.append(Loc.format("HL_HAZARD_LOSS", [lost]))
-	var text: String = "; ".join(parts)
-	if parts.is_empty():
-		text = Loc.format("HL_HAZARD_PLAIN", [tid, delay, lost])
-	var com: String = str(rec.get("commodity", ""))
-	var sev: String = "WARNING" if lost > 0 else "INFO"
-	if not com.is_empty():
-		text += Loc.format("HL_HAZARD_TAIL", [Loc.commodity(com), tid])
-	post_headline(text, "HAZARD", sev)
-
-func _on_raid_demanded(d: Dictionary) -> void:
-	post_headline_tr("HL_PIRACY_DEMAND", [int(d.get("ransom", 0)), str(d.get("agent_id", "?")), Loc.station_arg(str(d.get("origin", "?"))), Loc.station_arg(str(d.get("destination", "?"))), Loc.commodity_arg(str(d.get("commodity", "")))], "PIRACY", "CRITICAL")
-
-func _on_raid_resolved(row: Dictionary) -> void:
-	var status: String = str(row.get("status", ""))
-	var agent: String = str(row.get("agent_id", "?"))
-	var qty: int = int(row.get("qty_taken", 0))
-	var com: Dictionary = Loc.commodity_arg(str(row.get("commodity", "")))
-	var key: String
-	var args: Array
-	match status:
-		"paid":
-			key = "HL_PIRACY_PAID"
-			args = [agent, int(row.get("cr_taken", 0))]
-		"surrendered":
-			key = "HL_PIRACY_SURRENDERED"
-			args = [agent, qty, com]
-		"escaped":
-			key = "HL_PIRACY_ESCAPED"
-			args = [agent]
-		_:
-			key = "HL_PIRACY_LOST"
-			args = [agent, qty, com]
-	post_headline_tr(key, args, "PIRACY", "WARNING" if status in ["lost", "surrendered"] else "INFO")
-
-func _on_order_executed(o: Dictionary) -> void:
-	post_headline_tr("HL_FILL", [Loc.key_arg("ORDER_" + str(o.get("side", "")).to_upper()), int(o.get("qty", 0)), Loc.commodity_arg(str(o.get("commodity", "")), false), float(o.get("price", 0.0)), Loc.station_arg(str(o.get("station", active_station)))], "MARKET", "INFO")
-
-func _book_mid(station: String, commodity: String) -> float:
-	if market == null or not market.has_book(station, commodity):
-		return 0.0
-	return float(market.ladder(station, commodity, 1).get("mid_price", 0.0))
 
 func _on_book_changed(station: String, commodity: String) -> void:
 	_market_version += 1
-	_ladder_cache_key = []
-	_ladder_cache = {}
+	telemetry.clear_ladder_cache()
 	if not is_cme_blinded(station):
 		record_seen_quote_from_book(station, commodity)
-	var key: String = StationMarket.book_key(station, commodity)
-	var mid: float = _book_mid(station, commodity)
-	var prev: float = float(_last_mid.get(key, 0.0))
-	_last_mid[key] = mid
-	if prev <= 0.0 or mid <= 0.0:
-		return
-	var change: float = (mid - prev) / prev
-	if absf(change) < MARKET_MOVE_THRESHOLD:
-		return
-	post_headline_tr("HL_MOVE_UP" if change > 0.0 else "HL_MOVE_DOWN", [Loc.commodity_arg(commodity), absf(change) * 100.0, mid, Loc.station_arg(station)], "MARKET", "INFO")
+	ticker._on_book_changed(market, station, commodity)
 
-# --- CME Fog, Last-Seen Quotes & Net CR/round Route Edge (#266) ---
 
 func is_cme_active() -> bool:
 	if cme_active_override:
@@ -683,10 +475,10 @@ func is_cme_active() -> bool:
 					return true
 	return false
 
+
 func has_hardened_comm() -> bool:
-	if hardened_comm_override:
-		return true
-	return false
+	return hardened_comm_override
+
 
 func is_cme_blinded(target_station: String) -> bool:
 	var st: String = target_station.strip_edges().to_lower()
@@ -705,6 +497,7 @@ func is_cme_blinded(target_station: String) -> bool:
 	)
 	return bool(res.get("interfered", false))
 
+
 func record_seen_quote(station: String, commodity: String, bid: float, ask: float, round_num: int = -1) -> void:
 	var st: String = station.strip_edges().to_lower()
 	var com: String = _normalize_commodity(commodity)
@@ -717,6 +510,7 @@ func record_seen_quote(station: String, commodity: String, bid: float, ask: floa
 		"round": rd,
 	}
 
+
 func record_seen_quote_from_book(station: String, commodity: String) -> void:
 	if market == null or not market.has_book(station, commodity):
 		return
@@ -726,9 +520,11 @@ func record_seen_quote_from_book(station: String, commodity: String) -> void:
 	if b > 0.0 and a > 0.0:
 		record_seen_quote(station, commodity, b, a)
 
+
 func last_seen_quote(station: String, commodity: String) -> Dictionary:
 	var key: String = StationMarket.book_key(station.strip_edges().to_lower(), _normalize_commodity(commodity))
 	return (_last_seen_quotes[key] as Dictionary).duplicate() if _last_seen_quotes.has(key) else {}
+
 
 func _quote_for_edge(station: String, commodity: String, cur_round: int) -> Dictionary:
 	var st: String = station.strip_edges().to_lower()
@@ -752,6 +548,7 @@ func _quote_for_edge(station: String, commodity: String, cur_round: int) -> Dict
 		var base_px: float = float(Transit.BASE_PRICES[st][com])
 		return {"ok": true, "bid": base_px, "ask": base_px, "round": -1, "age_rounds": 0, "stale": true, "cme_fog": false}
 	return {"ok": false, "cme_fog": false, "reason": "NO_QUOTE"}
+
 
 ## Best last-seen net CR/round arbitrage edge from docked station to `dest`.
 ## Strictly respects CME relay fog: blinded remote stations never read live books.
@@ -808,62 +605,13 @@ func best_route_edge(dest: String, lane: String = "") -> Dictionary:
 		return {"ok": false, "reason": "CME_FOG" if blinded_dest else "NO_QUOTE", "cme_fog": blinded_dest}
 	return best
 
-# --- Ticker marquee (headless-safe: pure state, no nodes) ---
-
-## Advances every visible ticker line's marquee clock by a frame delta.
-func advance_ticker(delta: float) -> void:
-	for item in get_recent_headlines(TICKER_VISIBLE_LINES):
-		var seq: int = int(item["seq"])
-		_ticker_clock[seq] = float(_ticker_clock.get(seq, 0.0)) + maxf(0.0, delta)
-
-## Pixel width of a ticker line, using measure when valid.
-## Optional measure is Callable(text) -> pixel width; the default estimates from
-## character count so the model works without a font (headless).
-func ticker_text_width(text: String, measure: Callable = Callable()) -> float:
-	if measure.is_valid():
-		return float(measure.call(text))
-	return float(text.length()) * TICKER_FALLBACK_CHAR_WIDTH
-
-## Horizontal marquee offset in px for a clock reading: dwell, scroll to the
-## end of the line, dwell, then restart. Lines that fit never scroll.
-static func marquee_offset(clock: float, text_width: float, view_width: float) -> float:
-	var travel: float = text_width - view_width + TICKER_SCROLL_GAP
-	if travel <= 0.0 or text_width <= view_width:
-		return 0.0
-	var scroll_time: float = travel / TICKER_SCROLL_SPEED
-	var cycle: float = TICKER_DWELL_SECONDS * 2.0 + scroll_time
-	var t: float = fposmod(clock, cycle) - TICKER_DWELL_SECONDS
-	return clampf(t, 0.0, scroll_time) * TICKER_SCROLL_SPEED
-
-## Newest ticker lines with their current scroll offsets, newest first. Each line also
-## carries its localized `category` label and `body` text; the HUD v3 ticker draws the
-## category as a chip and scrolls the body alone, so with `body_only` the width (and so
-## the marquee) is measured on the body instead of the "CATEGORY: body" text.
-func get_ticker_lines(measure: Callable = Callable(), view_width: float = TICKER_VIEW_WIDTH, body_only: bool = false) -> Array:
-	var out: Array = []
-	for item in get_recent_headlines(TICKER_VISIBLE_LINES):
-		var cat: String = Loc.category(str(item["category"]))
-		var body: String = headline_text(item)
-		var text: String = Loc.format("TICKER_LINE", [cat, body])
-		var w: float = ticker_text_width(body if body_only else text, measure)
-		out.append({
-			"text": text,
-			"category": cat,
-			"category_id": str(item["category"]),
-			"seq": int(item["seq"]),
-			"body": body,
-			"severity": item["severity"],
-			"width": w,
-			"overflow": w > view_width,
-			"offset": marquee_offset(float(_ticker_clock.get(int(item["seq"]), 0.0)), w, view_width)
-		})
-	return out
 
 # --- Controller Signal Callbacks ---
 
 func _on_controller_round_advanced(r: int) -> void:
 	if r % 4 == 0:
 		post_headline_tr("HL_REFINANCE", [], "DEBT", "INFO")
+
 
 func _on_controller_bankruptcy_pending(assessment: Dictionary) -> void:
 	var shortfall: int = int(assessment.get("shortfall", 0))
@@ -872,37 +620,28 @@ func _on_controller_bankruptcy_pending(assessment: Dictionary) -> void:
 	post_headline_tr("HL_CH11_WARNING", [shortfall, total_debt], "INSOLVENCY", "CRITICAL")
 	emergency_alert.emit(alert_msg)
 
+
 func _on_controller_stage_changed(_old_stage: int, new_stage: int) -> void:
 	var st_name: String = _stage_to_name(new_stage)
 	post_headline_tr("HL_STAGE", [Loc.stage(st_name)], "SECURITY", "WARNING")
 	if tactile_audio != null:
 		tactile_audio.update_doomsday_stage(new_stage)
 
+
 func _on_controller_collapsed() -> void:
 	post_headline_tr("HL_COLLAPSE", [], "COLLAPSE", "CRITICAL")
 	emergency_alert.emit("COLLAPSE")
 
+
 # --- Helper Normalization ---
 
 func _stage_to_name(st: int) -> String:
-	match st:
-		DoomsdayClock.Stage.NORMAL:
-			return "NORMAL"
-		DoomsdayClock.Stage.UNSTABLE:
-			return "UNSTABLE"
-		DoomsdayClock.Stage.CRITICAL:
-			return "CRITICAL"
-		DoomsdayClock.Stage.IMMINENT:
-			return "IMMINENT"
-		DoomsdayClock.Stage.COLLAPSED:
-			return "COLLAPSED"
-	return "NORMAL"
+	return HudTelemetry.stage_to_name(st)
+
 
 func _normalize_commodity(c: String) -> String:
-	var norm: String = Transit.normalize_commodity(c)
-	if Transit.COMMODITIES.has(norm):
-		return norm
-	return ""
+	return HudTelemetry.normalize_commodity(c)
+
 
 # --- JSON Snapshot Serialization ---
 
@@ -914,7 +653,7 @@ func to_dict() -> Dictionary:
 			"tactical_map_rect": [TACTICAL_MAP_RECT.position.x, TACTICAL_MAP_RECT.position.y, TACTICAL_MAP_RECT.size.x, TACTICAL_MAP_RECT.size.y],
 			"sidebar_rect": [SIDEBAR_RECT.position.x, SIDEBAR_RECT.position.y, SIDEBAR_RECT.size.x, SIDEBAR_RECT.size.y],
 			"ticker_rect": [TICKER_RECT.position.x, TICKER_RECT.position.y, TICKER_RECT.size.x, TICKER_RECT.size.y],
-			"modal_overlay_rect": [MODAL_OVERLAY_RECT.position.x, MODAL_OVERLAY_RECT.position.y, MODAL_OVERLAY_RECT.size.x, MODAL_OVERLAY_RECT.size.y]
+			"modal_overlay_rect": [MODAL_OVERLAY_RECT.position.x, MODAL_OVERLAY_RECT.position.y, MODAL_OVERLAY_RECT.size.x, MODAL_OVERLAY_RECT.size.y],
 		},
 		"header": get_header_telemetry(),
 		"sidebar": get_sidebar_telemetry(),
@@ -924,5 +663,5 @@ func to_dict() -> Dictionary:
 		"headlines_count": galnet_headlines.size(),
 		"tactical_map": tactical_map.to_dict() if tactical_map != null else {},
 		"gamepad_focus": gamepad_focus.to_dict() if gamepad_focus != null else {},
-		"tactile_audio": tactile_audio.to_dict() if tactile_audio != null else {}
+		"tactile_audio": tactile_audio.to_dict() if tactile_audio != null else {},
 	}

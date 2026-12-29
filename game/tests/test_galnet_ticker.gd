@@ -222,3 +222,23 @@ func test_rival_raid_redacts_untraced_sponsor_and_announces_traced() -> String:
 	if hud.galnet_headlines.size() != 1 or not already_text.contains(sponsor_name) or not already_text.contains("500 CR"):
 		return "expected single named raid headline on already-traced raid, got %s" % str(hud.galnet_headlines)
 	return "ok"
+
+
+func test_galnet_ticker_standalone_contract() -> String:
+	var ticker := GalnetTicker.new()
+	if ticker.headlines.size() != 3:
+		return "expected 3 seeded headlines on standalone GalnetTicker, got %d" % ticker.headlines.size()
+	var emitted: Array = []
+	ticker.headline_emitted.connect(func(h): emitted.append(h))
+	ticker.post_headline("DIRECT TEST", "MARKET", "INFO")
+	if emitted.size() != 1 or ticker.headlines[0]["text"] != "DIRECT TEST":
+		return "standalone GalnetTicker failed to emit/store headline"
+	ticker.advance_ticker(GalnetTicker.TICKER_DWELL_SECONDS + 1.0)
+	var snap: Dictionary = ticker.to_dict()
+	if int(snap["headlines_count"]) != 4 or int(snap["clocks_count"]) != GalnetTicker.TICKER_VISIBLE_LINES:
+		return "standalone GalnetTicker.to_dict() mismatch: %s" % str(snap)
+	ticker.reset()
+	var reset_snap: Dictionary = ticker.to_dict()
+	if int(reset_snap["headlines_count"]) != 3 or int(reset_snap["headline_seq"]) != 3 or int(reset_snap["clocks_count"]) != 0:
+		return "standalone GalnetTicker.reset() mismatch: %s" % str(reset_snap)
+	return "ok"
