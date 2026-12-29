@@ -46,7 +46,7 @@ BOARD_TITLE,QUOTE BOARD
 BOARD_HINT,"R-STICK commodity   D-PAD ladder/qty   B back"
 CH11_TITLE,CHAPTER 11
 CH11_INSOLVENT,Insolvent: debt %s exceeds liquidation value %s.
-CRISIS_DURATION,DURATION  %d rounds (until round %d)
+CRISIS_DURATION,DURATION  %s (until round %d)
 CRISIS_SIDEBAR,CRISIS %s  %d rd left
 CRISIS_FX_ALL_BOOKS,ALL BOOKS
 CRISIS_FX_BOOK,"%s: depth x%.2f, spread x%.2f%s"
@@ -101,7 +101,7 @@ HL_DEPARTURE_ETA_MANY,"FLEET DEPARTURE: %d %s on %s -> %s, ETA %d rounds"
 HL_HAZARD_DELAY_ONE,storm on the route: arrival %d round late
 HL_HAZARD_DELAY_MANY,storm on the route: arrival %d rounds late
 HL_HAZARD_LOSS,hull breach: %d units lost
-HL_HAZARD_PLAIN,"transit %s delayed %d, lost %d"
+HL_HAZARD_PLAIN,"transit %s delayed %d rounds, lost %d units"
 HL_HAZARD_TAIL," (%s, transit %s)"
 HL_PIRACY_DEMAND,"ALERT: pirates demand %d CR ransom from %s, %s -> %s (%s)"
 HL_PIRACY_PAID,"%s paid %d CR ransom, cargo released"
@@ -260,15 +260,15 @@ CRISIS_TIER_EARLY,LOCALIZED
 CRISIS_TIER_MID,REGULATORY
 CRISIS_TIER_ENDGAME,SYSTEMIC
 CRISIS_LOCALIZED_SHORTAGE_NAME,Localized Shortage
-CRISIS_LOCALIZED_SHORTAGE_HEADLINE,"SHORTAGE: {commodity} supply at {station} has dried up, book thin for {rounds} rounds"
+CRISIS_LOCALIZED_SHORTAGE_HEADLINE,"SHORTAGE: {commodity} supply at {station} has dried up, book thin for {rounds_text}"
 CRISIS_SUPPLY_CHAIN_SHORTAGE_NAME,Supply Chain Shortage
-CRISIS_SUPPLY_CHAIN_SHORTAGE_HEADLINE,"SHORTAGE: {commodity} convoys to {station} are stalled, book near empty for {rounds} rounds"
+CRISIS_SUPPLY_CHAIN_SHORTAGE_HEADLINE,"SHORTAGE: {commodity} convoys to {station} are stalled, book near empty for {rounds_text}"
 CRISIS_ANTITRUST_AUDIT_NAME,Antitrust Audit
-CRISIS_ANTITRUST_AUDIT_HEADLINE,"REGULATION: Sol Commerce Commission opens an antitrust audit, trades capped and taxed for {rounds} rounds"
+CRISIS_ANTITRUST_AUDIT_HEADLINE,"REGULATION: Sol Commerce Commission opens an antitrust audit, trades capped and taxed for {rounds_text}"
 CRISIS_SYSTEMIC_MARGIN_COLLAPSE_NAME,Systemic Margin Collapse
-CRISIS_SYSTEMIC_MARGIN_COLLAPSE_HEADLINE,"COLLAPSE: margin calls cascade across the book, spreads blown out for {rounds} rounds"
+CRISIS_SYSTEMIC_MARGIN_COLLAPSE_HEADLINE,"COLLAPSE: margin calls cascade across the book, spreads blown out for {rounds_text}"
 CRISIS_EMERGENCY_ANTITRUST_SWEEP_NAME,Emergency Antitrust Sweep
-CRISIS_EMERGENCY_ANTITRUST_SWEEP_HEADLINE,"REGULATION: emergency antitrust sweep, trades capped and heavily taxed for {rounds} rounds"
+CRISIS_EMERGENCY_ANTITRUST_SWEEP_HEADLINE,"REGULATION: emergency antitrust sweep, trades capped and heavily taxed for {rounds_text}"
 PERK_CORRUPT_REGULATOR_NAME,Corrupt Regulator
 PERK_DEFERRED_AUDIT_NAME,Deferred Audit
 PERK_SEED_CAPITAL_NAME,Seed Capital
@@ -306,6 +306,7 @@ SET_SECTION_PREFS,Preferences
 SET_SECTION_CONTROLS,Controls
 SET_LISTEN_HINT,Press the new button or key. View or Esc cancels.
 SET_SCROLL,(%d / %d)
+SET_SCROLL_RANGE,(%d-%d / %d)
 SET_MSG_BOUND,%s is now %s
 SET_MSG_SWAPPED,%s was in use: swapped with %s
 SET_MSG_REFUSED,"%s is used by %s, which has nothing to swap: kept as it was"
@@ -373,7 +374,7 @@ HUD_TICKET_TOTAL_VALUE,%s CR
 HUD_TICKET_STOCK,STN STOCK
 HUD_TICKET_STOCK_VALUE,%d UNITS
 HUD_TICKET_HOLD,VESSEL HOLD
-HUD_TICKET_HOLD_VALUE,%d HELD · %d FREE
+HUD_TICKET_HOLD_VALUE,%d HELD · %d FREE UNITS
 HUD_HELD,HELD %d %s · CARGO %d/%d
 HUD_CARD_ART,ART 4:3
 HUD_CRISIS_EYEBROW,CRISIS · %s · %d RD
@@ -392,7 +393,7 @@ HUD_CRISIS_MODAL_EYEBROW,CRISIS · %s
 HUD_CR_VALUE,%s CR
 HUD_PERK_TIER,T%d
 BOARD_BASE,BASE %.1f
-BOARD_STICK,R-STICK ↑↓
+BOARD_STICK,‹ R-STICK ›
 BOARD_EYEBROW,%s · %s
 BOARD_COL_COMMODITY,COMMODITY
 FLEET_HULLS,HULLS %d
@@ -454,19 +455,19 @@ TAG_RIVAL_SOLD,%s SOLD %d
 CRISIS_TIER_BARON,BARON
 CRISIS_FX_FINE,Fine: %d CR added to your debt
 CRISIS_ARES_RETALIATION_NAME,Ares Markers
-CRISIS_ARES_RETALIATION_HEADLINE,"RETALIATION: Ares Heavy calls its markers on you, {station} book squeezed for {rounds} rounds"
+CRISIS_ARES_RETALIATION_HEADLINE,"RETALIATION: Ares Heavy calls its markers on you, {station} book squeezed for {rounds_text}"
 CRISIS_TITAN_RETALIATION_NAME,Titan Embargo
-CRISIS_TITAN_RETALIATION_HEADLINE,"RETALIATION: Titan Cryo-Hydro embargoes you, {station} book thin and dear for {rounds} rounds"
+CRISIS_TITAN_RETALIATION_HEADLINE,"RETALIATION: Titan Cryo-Hydro embargoes you, {station} book thin and dear for {rounds_text}"
 CRISIS_SOL_RETALIATION_NAME,Sol Audit
-CRISIS_SOL_RETALIATION_HEADLINE,"RETALIATION: Sol Central audits you, {station} book blown out for {rounds} rounds"
+CRISIS_SOL_RETALIATION_HEADLINE,"RETALIATION: Sol Central audits you, {station} book blown out for {rounds_text}"
 CRISIS_ARES_OPPORTUNISTIC_SQUEEZE_NAME,Ares Squeeze
-CRISIS_ARES_OPPORTUNISTIC_SQUEEZE_HEADLINE,SQUEEZE: Ares Heavy leans on the {station} book for {rounds} rounds
+CRISIS_ARES_OPPORTUNISTIC_SQUEEZE_HEADLINE,SQUEEZE: Ares Heavy leans on the {station} book for {rounds_text}
 CRISIS_TITAN_OPPORTUNISTIC_HOARD_NAME,Titan Hoard
-CRISIS_TITAN_OPPORTUNISTIC_HOARD_HEADLINE,HOARD: Titan Cryo-Hydro buys up the {station} book for {rounds} rounds
+CRISIS_TITAN_OPPORTUNISTIC_HOARD_HEADLINE,HOARD: Titan Cryo-Hydro buys up the {station} book for {rounds_text}
 CRISIS_SOL_OPPORTUNISTIC_LEVY_NAME,Sol Levy
-CRISIS_SOL_OPPORTUNISTIC_LEVY_HEADLINE,LEVY: Sol Central posts a surprise levy at {station} for {rounds} rounds
-HL_RIVAL_FRONTRUN,"%s front-runs your %s run: pre-positioned at %s, book depth -%d%% for %d rounds"
-HL_RIVAL_BOUNTY_TRACED,Traced: %s has hired privateers against you for %d rounds
+CRISIS_SOL_OPPORTUNISTIC_LEVY_HEADLINE,LEVY: Sol Central posts a surprise levy at {station} for {rounds_text}
+HL_RIVAL_FRONTRUN,"%s front-runs your %s run: pre-positioned at %s, book depth -%d%% for %s"
+HL_RIVAL_BOUNTY_TRACED,Traced: %s has hired privateers against you for %s
 HL_RIVAL_RAID_PAID,RAID: %s privateers board your ship and take a %d CR ransom
 HL_RIVAL_RAID_TAKEN,RAID: %s privateers board your ship and seize %d %s
 HL_HEAT_QUEUED,"%s remembers: heat %d, retaliation lands next round"
@@ -563,20 +564,20 @@ ONB_CHIP_NOTE,ORIENTATION NOTE
 ONB_CHIP_NOTE_HELD,ORIENTATION NOTE · HELD
 ONB_CONTINUE,A: CONTINUE
 ONB_HINT,VIEW: Opt out of orientation
-ONB_TABS_TITLE,Welcome aboard! Action item: press RB for MARKET.
-ONB_TABS_1,LB/RB change tab. Start pauses the clock.
+ONB_TABS_TITLE,Press RB to open MARKET.
+ONB_TABS_1,LB/RB change tab. %s pauses the clock.
 ONB_TABS_2,Alignment begins at the order book.
-ONB_ORDER_TITLE,Action item: execute one order.
+ONB_ORDER_TITLE,Place your first order.
 ONB_ORDER_1,R-STICK: commodity. D-PAD: walk the ladder.
 ONB_ORDER_2,D-PAD left/right: quantity. A: submit.
 ONB_ORDER_3,Crossing the spread flips BUY/SELL.
 ONB_DEBT_TITLE,Friendly reminder: your DEBT chip is climbing.
 ONB_DEBT_1,Your burn rate is now a growth opportunity.
 ONB_DEBT_2,Burn never compounds. DOOMSDAY is the deadline.
-ONB_LEAVE_TITLE,Action item: take this show on the road. A: depart.
+ONB_LEAVE_TITLE,Press A to depart.
 ONB_LEAVE_1,LT/RT: pick the destination. Review the route card.
 ONB_LEAVE_2,Light cargo attracts no raiders. Risk is a lifestyle.
-ONB_SELL_TITLE,Action item: realize value. SELL here.
+ONB_SELL_TITLE,Sell your cargo here.
 ONB_SELL_1,"D-PAD to a bid, then A. Prices differ by station."
 ONB_SELL_2,No trading in transit. Plan your touchpoints.
 ONB_RAID_TITLE,Incident review: a lane event occurred.
@@ -618,7 +619,7 @@ POLICY_TRAINING_MODULE,Mandatory Training Module
 POLICY_TRAINING_MODULE_DESC,Staff completes training before any filing. %d more rounds of grace.
 POLICY_PREPACK_REORG,Pre-Packaged Reorganization
 POLICY_PREPACK_REORG_DESC,The next corp launches funded. Fresh-start stake +%s CR.
-POLICY_EXIT_PACKAGE,Exit Package Optimization
+POLICY_EXIT_PACKAGE,Executive Exit Package
 POLICY_EXIT_PACKAGE_DESC,Departing executives negotiate better terms. Severance +%d%%.
 POLICY_SYNERGY_REVIEW,Merger Due Diligence
 POLICY_SYNERGY_REVIEW_DESC,Due diligence trims the control stake by %d shares.
@@ -687,8 +688,10 @@ COMM_TRUE_TICKER_KEY,SOVEREIGN LISTING
 COMM_TRUE_TICKER_VAL,$SOL · THE SUN PRIVATIZED
 COMM_TAG_RETAINED,ON RETAINER
 COMM_TAG_COST,%d SKELETON
+COMM_TAG_COST_MANY,%d SKELETONS
 COMM_TAG_CHAIR_LAST,CHAIR LAST
 COMM_TAG_LOCKED,NEED %d SKELETON
+COMM_TAG_LOCKED_MANY,NEED %d SKELETONS
 COMM_ACT_RETAIN,Retain
 COMM_NAME_ENFORCEMENT,Commissioner Okafor
 COMM_PORTFOLIO_ENFORCEMENT,Enforcement
@@ -708,7 +711,7 @@ COMM_DESC_CHAIR,"Can only be retained after the other four. Flips the final vote
 PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest rate by 50 bps.
 PERK_DEFERRED_AUDIT_DESC,"Adds 1,800 ticks of grace period before automatic Chapter 11 filing."
 PERK_SEED_CAPITAL_DESC,"Adds 2,000 CR starting stake to every new corporation."
-PERK_ASSET_PROTECTION_DESC,Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 points).
+PERK_ASSET_PROTECTION_DESC,Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 percentage points).
 PERK_FUEL_HEDGE_DESC,"Cuts departure fuel burn by 10%. Uses hold FUEL first, then buys from the station's FUEL asks."
 PERK_BLACK_MARKET_CORRIDORS_DESC,"Cuts raid odds by 20% on every lane and opens the Dark Run smuggling lane (no belt toll, higher raid risk)."
 PERK_CORPORATE_SHIELDING_DESC,Reduces doomsday clock debt burn rate by 15%.

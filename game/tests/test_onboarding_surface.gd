@@ -177,3 +177,18 @@ func test_debt_beat_is_non_blocking_and_checklist_targets_positive_ev_loop() -> 
 	if int(data.get("first_run_severance_floor", 0)) < 100:
 		return "expected first_run_severance_floor >= 100, got %s" % str(data.get("first_run_severance_floor", 0))
 	return "ok"
+
+
+func test_onb_tabs_1_interpolates_live_pause_binding_and_titles_clean() -> String:
+	var m := _main()
+	var expected_pause: String = OnboardingController.pause_binding_label()
+	var rendered: String = m._onb_text("ONB_TABS_1")
+	var rows: Dictionary = (load("res://tests/test_localization.gd") as GDScript).csv_rows()
+	m.free()
+	if expected_pause == "" or not rendered.contains(expected_pause) or rendered.contains("%"):
+		return "ONB_TABS_1 did not interpolate live m0_pause binding '%s': '%s'" % [expected_pause, rendered]
+	for k in ["ONB_TABS_TITLE", "ONB_ORDER_TITLE", "ONB_LEAVE_TITLE", "ONB_SELL_TITLE"]:
+		var v: String = str(rows.get(k, ""))
+		if v.contains("Action item:") or v.contains("Welcome aboard!") or v.contains("realize value") or v.contains("take this show"):
+			return "%s still contains boilerplate jargon: '%s'" % [k, v]
+	return "ok"

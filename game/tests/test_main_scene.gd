@@ -278,9 +278,9 @@ func test_ticket_persistent_inventory_and_locked_submit_prompt() -> String:
 	if not stock_v.text.contains("UNITS"):
 		scene.free()
 		return "expected TicketStockValue to show UNITS, got '%s'" % stock_v.text
-	if hold_v.text != "12 HELD · 38 FREE":
+	if hold_v.text != "12 HELD · 38 FREE UNITS":
 		scene.free()
-		return "expected TicketHoldValue '12 HELD · 38 FREE', got '%s'" % hold_v.text
+		return "expected TicketHoldValue '12 HELD · 38 FREE UNITS', got '%s'" % hold_v.text
 
 	# Switch to SELL with 0 held FOOD -> submit prompt should show LOCKED
 	main.hud.set_commodity("FOOD")

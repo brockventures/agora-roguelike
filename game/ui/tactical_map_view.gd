@@ -629,12 +629,14 @@ func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: floa
 ## node, the Sun, the route card and earlier labels. `placed` starts with the boxes already
 ## taken (the SOL tag, the card) and gains each label's box. Fixed spot order and station
 ## order, no randomness: the same round always draws the same labels.
-func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, ticker_panel: Panel, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}) -> Dictionary:
+func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, ticker_panel: Panel, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}, skip_labels: Dictionary = {}) -> Dictionary:
 	var ascent: float = font.get_ascent(fs)
 	var height: float = ascent + font.get_descent(fs)
 	var bounds: Rect2 = map_label_bounds(ticker_panel)
 	var out: Dictionary = {}
 	for st in discs:
+		if skip_labels.has(st):
+			continue
 		var chosen: Rect2 = Rect2()
 		var tries: Array = [str(texts.get(st, ""))]
 		if short_texts.has(st):
@@ -760,6 +762,21 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 			t = tr("MAP_RESCUE_TAG") % t  # the open phase's build site (#32), like the docked tag
 		texts[st] = t
 		widths[st] = font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var fleet_open: bool = fleet_panel != null and fleet_panel.visible
+	var board_open: bool = market_modal != null and market_modal.visible
+	var board_local: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position) if board_open else Rect2()
+	if fleet_open:
+		var hidden_rivals: Array = []
+		if controller != null and controller.world != null:
+			for v in tactical_map.get_rival_transits(round_num):
+				var rid: String = str(v["fleet"])
+				hidden_rivals.append({"fleet": rid, "hull": map_point(Vector2(v["pos"])), "tag": "", "spot": null, "start": map_point(Vector2(v["start_pos"])), "end": map_point(Vector2(v["end_pos"]))})
+		return {"discs": discs, "texts": {}, "wrapped": {}, "offsets": {}, "sol_pos": Vector2.ZERO, "sol_text": "", "ship_tag": Vector2.ZERO, "rivals": hidden_rivals, "boxes": {}, "card_spot": null}
+	var occluded: Dictionary = {}
+	if board_open:
+		for st in discs:
+			if board_local.has_point(Vector2(discs[st])):
+				occluded[st] = true
 	# The route card takes the first corner that leaves every label a place; the docked tag
 	# is long (pseudo-locale, 130%), so it may fall back to the bare name, since the rust
 	# node, its dashed ring and the rust ink already say docked.
@@ -777,44 +794,46 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 	var final_texts: Dictionary = texts
 	var wrapped: Dictionary = {}
 	var sol_pos: Vector2 = Vector2.ZERO
-	var sol_text: String = tr("MAP_SOL_TAG")
-	var bounds: Rect2 = map_label_bounds(ticker_panel)
 	var center: Vector2 = map_center()
+	var sol_text: String = "" if (board_open and board_local.has_point(center)) else tr("MAP_SOL_TAG")
+	var bounds: Rect2 = map_label_bounds(ticker_panel)
 	var sol_r: float = SolTacticalMap.SOL_NODE_RADIUS_PX
 	var all_placed: bool = false
-	var sol_w: float = font.get_string_size(sol_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var sol_w: float = font.get_string_size(sol_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x if sol_text != "" else 0.0
 	var card_spot: Variant = null
 	for spot in spots:
 		placed = []
 		boxes = {}
 		card_spot = null
-		if market_modal != null and market_modal.visible:
-			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position))
-		elif fleet_panel != null and fleet_panel.visible:
-			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(fleet_panel.position, fleet_panel.size), HudLayout.MAP_RECT.position))
+		if board_open:
+			placed.append(board_local)
 		if spot != null:
 			var card_rect: Rect2 = route_card_rect_at(spot)
 			card_spot = spot
 			placed.append(card_rect)
 			boxes["card"] = card_rect
-		# The SOL tag: ordered away from Earth (KENNEDY ELEVATOR) so they never collide.
-		var earth_pos: Vector2 = Vector2(discs.get("earth", center + Vector2(0.0, sol_r)))
-		var sol_spots: Array = SolTacticalMap.sol_label_spots(center, earth_pos, sol_r, sol_w)
-		sol_pos = center + Vector2(sol_spots[0])
-		for off in sol_spots:
-			var b := Rect2(center + Vector2(off) + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
-			if map_label_fits(b, "", discs, placed, bounds):
-				sol_pos = center + Vector2(off)
-				break
-		var sol_box: Rect2 = Rect2(sol_pos + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
-		placed.append(sol_box)
-		boxes["sol"] = sol_box
+		if sol_text != "":
+			# The SOL tag: ordered away from Earth (KENNEDY ELEVATOR) so they never collide.
+			var earth_pos: Vector2 = Vector2(discs.get("earth", center + Vector2(0.0, sol_r)))
+			var sol_spots: Array = SolTacticalMap.sol_label_spots(center, earth_pos, sol_r, sol_w)
+			sol_pos = center + Vector2(sol_spots[0])
+			for off in sol_spots:
+				var b := Rect2(center + Vector2(off) + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
+				if map_label_fits(b, "", discs, placed, bounds):
+					sol_pos = center + Vector2(off)
+					break
+			var sol_box: Rect2 = Rect2(sol_pos + Vector2(0.0, -ascent), Vector2(sol_w, height)).grow(1.0)
+			placed.append(sol_box)
+			boxes["sol"] = sol_box
 		var try_texts: Dictionary = texts.duplicate()
 		var try_widths: Dictionary = widths.duplicate()
 		var failed: Array = []
 		wrapped = {}
-		offsets = map_label_offsets(discs, try_widths, font, fs, placed, ticker_panel, try_texts, short_texts, failed, wrapped)
+		offsets = map_label_offsets(discs, try_widths, font, fs, placed, ticker_panel, try_texts, short_texts, failed, wrapped, occluded)
 		for st in discs:
+			if occluded.has(st) or not offsets.has(st):
+				try_texts.erase(st)
+				continue
 			var lines_h: float = 2.0 * height + MAP_LABEL_LINE_GAP if wrapped.has(st) else height
 			boxes[st] = Rect2(Vector2(discs[st]) + Vector2(offsets[st]) + Vector2(0.0, -ascent), Vector2(try_widths[st], lines_h)).grow(1.0)
 		final_texts = try_texts
@@ -829,12 +848,15 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 	var voyage: Dictionary = tactical_map.get_player_transit(round_num)
 	if not voyage.is_empty():
 		var ship: Vector2 = map_point(Vector2(voyage["pos"]))
-		var tag: String = tr("MAP_SHIP_TAG")
-		var spot = free_tag_pos(ship, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel)
-		placed.append(Rect2(ship - Vector2(10.0, 10.0), Vector2(20.0, 20.0)))  # the hull itself
-		ship_tag = Vector2(spot) if spot != null else ship + Vector2(-12.0, 28.0)
-		if spot != null:
-			boxes["you"] = placed[placed.size() - 2]
+		if not (board_open and board_local.has_point(ship)):
+			var tag: String = tr("MAP_SHIP_TAG")
+			var spot = free_tag_pos(ship, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel)
+			placed.append(Rect2(ship - Vector2(10.0, 10.0), Vector2(20.0, 20.0)))  # the hull itself
+			ship_tag = Vector2(spot) if spot != null else ship + Vector2(-12.0, 28.0)
+			if spot != null:
+				boxes["you"] = placed[placed.size() - 2]
+		else:
+			placed.append(Rect2(ship - Vector2(10.0, 10.0), Vector2(20.0, 20.0)))
 	var rivals: Array = []
 	if controller != null and controller.world != null:
 		var fleets: Array = tactical_map.get_rival_transits(round_num)
@@ -845,7 +867,9 @@ func map_layout(round_num: int, controller: RunController, tactical_map: SolTact
 			var hull: Vector2 = map_point(Vector2(v["pos"]))
 			var id: String = str(v["fleet"])
 			var tag: String = Loc.maker_tag(id, str(controller.world.rival_def(id).get("name", "")).split(" ")[0].to_upper())
-			var spot = free_tag_pos(hull, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel)
+			var spot: Variant = null
+			if not (board_open and board_local.has_point(hull)):
+				spot = free_tag_pos(hull, font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x, font, fs, discs, placed, ticker_panel)
 			rivals.append({"fleet": id, "hull": hull, "tag": tag, "spot": spot, "start": map_point(Vector2(v["start_pos"])), "end": map_point(Vector2(v["end_pos"]))})
 			if spot != null:
 				boxes["fleet_" + id] = placed[placed.size() - 1]
@@ -966,24 +990,31 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 				map_panel.draw_arc(pos, beacon_r_dock, 0.0, TAU, 32, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, beacon_a), 2.0, true)
 		if not MapIcons.draw_icon(map_panel, st, pos, MapIcons.depth_scale(map_depth(tactical_map, pos))):
 			HudTheme.draw_flat_disc(map_panel, pos, SolTacticalMap.STATION_NODE_RADIUS_PX, HudTheme.RUST if is_docked else HudTheme.TEAL, HudTheme.RUST_DARK if is_docked else HudTheme.TEAL_DARK)
-	draw_map_text(font, Vector2(layout["sol_pos"]), str(layout["sol_text"]), fs, HudTheme.INK)
-	for st in stations:
-		var wrap_info: Dictionary = layout["wrapped"].get(st, {})
-		if wrap_info.is_empty():
-			draw_map_text(font, Vector2(discs[st]) + Vector2(offsets[st]), str(texts[st]), fs, HudTheme.RUST_DARK if st == docked else HudTheme.INK)
-		else:
-			var lines: PackedStringArray = str(texts[st]).split("\n")
-			var origin: Vector2 = Vector2(discs[st]) + Vector2(offsets[st])
-			var full_w: float = 0.0
-			for ln in lines:
-				full_w = maxf(full_w, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
-			var line_h: float = font.get_ascent(fs) + font.get_descent(fs) + MAP_LABEL_LINE_GAP
-			for i in lines.size():
-				var lw: float = font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-				var dx: float = (full_w - lw) * 0.5 if bool(wrap_info["centered"]) else 0.0
-				draw_map_text(font, origin + Vector2(dx, line_h * i), lines[i], fs, HudTheme.RUST_DARK if st == docked else HudTheme.INK)
-	draw_rival_fleets(layout, text_scale)
-	draw_player_ship(round_num, controller, tactical_map, font, discs, layout, text_scale, motion_on, pulse, beacon_r_ship)
+	var fleet_open: bool = fleet_panel != null and fleet_panel.visible
+	var board_open: bool = market_modal != null and market_modal.visible
+	var board_local: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position) if board_open else Rect2()
+	if not fleet_open and str(layout.get("sol_text", "")) != "" and not (board_open and board_local.has_point(center)):
+		draw_map_text(font, Vector2(layout["sol_pos"]), str(layout["sol_text"]), fs, HudTheme.INK)
+	if not fleet_open:
+		for st in stations:
+			if not offsets.has(st) or (board_open and board_local.has_point(Vector2(discs[st]))):
+				continue
+			var wrap_info: Dictionary = layout["wrapped"].get(st, {})
+			if wrap_info.is_empty():
+				draw_map_text(font, Vector2(discs[st]) + Vector2(offsets[st]), str(texts[st]), fs, HudTheme.RUST_DARK if st == docked else HudTheme.INK)
+			else:
+				var lines: PackedStringArray = str(texts[st]).split("\n")
+				var origin: Vector2 = Vector2(discs[st]) + Vector2(offsets[st])
+				var full_w: float = 0.0
+				for ln in lines:
+					full_w = maxf(full_w, font.get_string_size(ln, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x)
+				var line_h: float = font.get_ascent(fs) + font.get_descent(fs) + MAP_LABEL_LINE_GAP
+				for i in lines.size():
+					var lw: float = font.get_string_size(lines[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+					var dx: float = (full_w - lw) * 0.5 if bool(wrap_info["centered"]) else 0.0
+					draw_map_text(font, origin + Vector2(dx, line_h * i), lines[i], fs, HudTheme.RUST_DARK if st == docked else HudTheme.INK)
+	draw_rival_fleets(layout, text_scale, fleet_open, board_local)
+	draw_player_ship(round_num, controller, tactical_map, font, discs, layout, text_scale, motion_on, pulse, beacon_r_ship, fleet_open, board_local)
 
 
 func draw_map_text(font: Font, at: Vector2, text: String, fs: int, color: Color) -> void:
@@ -1017,7 +1048,7 @@ func free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionar
 ## Rival fleets in flight (Epic 3 task 10): a thin dashed slate lane, a small bone hull
 ## with an ink contour, and the fleet's short tag where the layout found room for it. The
 ## player's own ship is drawn after, so it stays on top where lanes cross.
-func draw_rival_fleets(layout: Dictionary, text_scale: float) -> void:
+func draw_rival_fleets(layout: Dictionary, text_scale: float, hide_labels: bool = false, board_local: Rect2 = Rect2()) -> void:
 	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
 	var fs: int = _scaled_size(MAP_FONT_SIZE, text_scale)
 	var rivals: Array = layout["rivals"]
@@ -1029,7 +1060,7 @@ func draw_rival_fleets(layout: Dictionary, text_scale: float) -> void:
 		var arch: String = FleetView.FREIGHTER if str(v.get("fleet", "")).begins_with("baron") else FleetView.SCOUT
 		if not MapIcons.draw_vessel(map_panel, arch, hull_pos, heading, 18.0):
 			HudTheme.draw_flat_disc(map_panel, hull_pos, 6.0, HudTheme.BONE, HudTheme.INK)
-		if v["spot"] != null:
+		if not hide_labels and v["spot"] != null and not (board_local.size != Vector2.ZERO and board_local.has_point(hull_pos)):
 			var spot: Vector2 = v["spot"]
 			var tag: String = str(v["tag"])
 			map_panel.draw_string_outline(font, spot, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 6, HudTheme.PAPER)
@@ -1039,7 +1070,7 @@ func draw_rival_fleets(layout: Dictionary, text_scale: float) -> void:
 ## The player's ship on its lane, drawn over the stations (its dashed lane was drawn in
 ## the lane pass beneath nodes and labels): an illustrated vessel transit marker (or small
 ## ochre disc fallback), and a YOU tag.
-func draw_player_ship(round_num: int, controller: RunController, tactical_map: SolTacticalMap, font: Font, _discs: Dictionary, layout: Dictionary, text_scale: float, motion_on: bool, pulse: float, beacon_r_ship: float) -> void:
+func draw_player_ship(round_num: int, controller: RunController, tactical_map: SolTacticalMap, font: Font, _discs: Dictionary, layout: Dictionary, text_scale: float, motion_on: bool, pulse: float, beacon_r_ship: float, hide_labels: bool = false, board_local: Rect2 = Rect2()) -> void:
 	var voyage: Dictionary = tactical_map.get_player_transit(round_num)
 	if voyage.is_empty():
 		return
@@ -1056,4 +1087,5 @@ func draw_player_ship(round_num: int, controller: RunController, tactical_map: S
 			map_panel.draw_arc(ship, beacon_r_ship, 0.0, TAU, 24, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, ship_a), 2.0, true)
 	if not MapIcons.draw_vessel(map_panel, arch, ship, heading, 24.0):
 		HudTheme.draw_flat_disc(map_panel, ship, 9.0, HudTheme.OCHRE, HudTheme.OCHRE_DARK)
-	draw_map_text(font, Vector2(layout["ship_tag"]), tr("MAP_SHIP_TAG"), _scaled_size(MAP_FONT_SIZE, text_scale), HudTheme.RUST_DARK)
+	if not hide_labels and not (board_local.size != Vector2.ZERO and board_local.has_point(ship)) and Vector2(layout["ship_tag"]) != Vector2.ZERO:
+		draw_map_text(font, Vector2(layout["ship_tag"]), tr("MAP_SHIP_TAG"), _scaled_size(MAP_FONT_SIZE, text_scale), HudTheme.RUST_DARK)

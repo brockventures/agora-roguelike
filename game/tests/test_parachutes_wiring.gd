@@ -315,3 +315,26 @@ func test_deferred_audit_cancels_when_solvent_again() -> String:
 	if rc.pending_bankruptcy or rc.insolvent_ticks != 12:
 		return "grace must restart from zero"
 	return "ok"
+
+
+func test_summary_gates_severance_rounds_row_when_zero() -> String:
+	var rc0 := RunController.new(MetaProfile.new(), 1, DoomsdayClock.new(5, 0, 0, 0))
+	_collapse(rc0)
+	var lp0 := M0Loop.new(OrbitalHUD.new(rc0))
+	var mc := ModalController.new()
+	var sm0: Dictionary = mc.summary_model(lp0, rc0)
+	for row in sm0["rows"]:
+		if str(row.get("key", "")).begins_with("FINAL CORP ROUNDS"):
+			return "expected SUM_SEV_ROUNDS omitted when severance_rounds_pts == 0, got %s" % str(row)
+	var rc3 := RunController.new(MetaProfile.new(), 1, DoomsdayClock.new(5000, 0, 0, 0))
+	rc3.sim_clock.total_ticks = 3 * rc3.ticks_per_round
+	_collapse(rc3)
+	var lp3 := M0Loop.new(OrbitalHUD.new(rc3))
+	var sm3: Dictionary = mc.summary_model(lp3, rc3)
+	var saw_rounds: bool = false
+	for row in sm3["rows"]:
+		if str(row.get("key", "")).begins_with("FINAL CORP ROUNDS"):
+			saw_rounds = true
+	if not saw_rounds:
+		return "expected SUM_SEV_ROUNDS shown when severance_rounds_pts > 0"
+	return "ok"

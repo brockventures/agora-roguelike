@@ -71,7 +71,7 @@ func _fake_crisis(def: Dictionary, deck: CrisisDeck) -> Dictionary:
 		fx["margin_call_bps"] = int(fx.get("margin_call_bps", 150))
 	var station: String = "*" if kind == "collapse" else ("mars" if kind == "shortage" else "")
 	var commodity: String = "*" if kind == "collapse" else ("MACHINERY" if kind == "shortage" else "")
-	var text: String = str(def["headline"]).replace("{rounds}", "5").replace("{commodity}", commodity).replace("{station}", "Arcadia Foundries")
+	var text: String = str(def["headline"]).replace("{rounds_text}", Loc.rounds_text(5)).replace("{rounds}", "5").replace("{commodity}", commodity).replace("{station}", "Arcadia Foundries")
 	return {"uid": 900, "id": str(def["id"]), "kind": kind, "tier": str(def["tier"]), "name": str(def["name"]), "text": text,
 		"band": "high", "station": station, "commodity": commodity, "started_round": 4, "expires_round": 9, "rounds": 5, "effects": fx}
 

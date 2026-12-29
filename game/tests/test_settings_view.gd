@@ -460,3 +460,30 @@ func test_directional_rebind_to_accept_or_cancel_does_not_lock_out_settings() ->
 
 	InputRemap.apply(InputRemap.defaults())
 	return "ok" if bad.is_empty() else "Settings lockout regression: %s" % ", ".join(bad)
+
+
+func test_controls_scroll_counter_shows_range_outside_controls_and_index_inside() -> String:
+	var m := _menu()
+	var v := _view(m, Vector2(840.0, 460.0))
+	var ctrl_count: int = 0
+	for i in m.rows().size():
+		if str(m.row_parts(i)["section"]) == "controls":
+			ctrl_count += 1
+	m.cursor = 0
+	v.refresh()
+	var win_out: Vector2i = v.control_window()
+	var want_range: String = Loc.t("SET_SCROLL_RANGE") % [win_out.x + 1, win_out.x + win_out.y, ctrl_count]
+	var got_out: String = v._scroll.text
+	var first_action: int = _row_of(m, SettingsMenu.Row.ACTION)
+	m.cursor = first_action
+	v.refresh()
+	var want_idx: String = Loc.t("SET_SCROLL") % [1, ctrl_count]
+	var got_in: String = v._scroll.text
+	v.free()
+	if first_action != 8:
+		return "expected first Row.ACTION at index 8 (matching shots_reskin.gd), got %d" % first_action
+	if got_out != want_range:
+		return "outside Controls expected '%s', got '%s'" % [want_range, got_out]
+	if got_in != want_idx:
+		return "inside Controls expected '%s', got '%s'" % [want_idx, got_in]
+	return "ok"

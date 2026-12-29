@@ -116,7 +116,8 @@ static func crisis_text(c: Dictionary) -> String:
 	if tpl == key:
 		return str(c.get("text", ""))
 	var st: String = str(c.get("station", ""))
-	return tpl.replace("{rounds}", str(int(c.get("rounds", 0)))).replace("{commodity}", commodity(str(c.get("commodity", "")))).replace("{station}", station(st) if st != "*" else "*")
+	var rnd: int = int(c.get("rounds", 0))
+	return tpl.replace("{rounds_text}", rounds_text(rnd)).replace("{rounds}", str(rnd)).replace("{commodity}", commodity(str(c.get("commodity", "")))).replace("{station}", station(st) if st != "*" else "*")
 
 
 static func perk_name(row: Dictionary) -> String:
@@ -199,6 +200,10 @@ static func maker_arg(id: String, upper: bool = true) -> Dictionary:
 	return {"loc": "maker", "id": id, "upper": upper}
 
 
+static func rounds_arg(n: int) -> Dictionary:
+	return {"loc": "rounds", "n": n}
+
+
 ## A phase name as a deferred key argument (the ticker re-renders on a language swap).
 static func rescue_phase_arg(ph: Dictionary) -> Dictionary:
 	return key_arg("RESCUE_PHASE_%s_NAME" % slug(str(ph.get("id", ""))))
@@ -221,6 +226,8 @@ static func resolve_args(args: Array) -> Array:
 					s = commodity(str(a["id"]))
 				"maker":
 					s = maker(str(a["id"]), str(a["id"]).replace("_", " ").to_upper())
+				"rounds":
+					s = rounds_text(int(a["n"]))
 				_:
 					s = TranslationServer.translate(str(a["id"]))
 			out.append(s.to_upper() if bool(a.get("upper", false)) else s)

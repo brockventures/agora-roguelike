@@ -653,21 +653,23 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	stock_v.text = stock_text
 	hold_l.text = tr("HUD_TICKET_HOLD")
 	hold_v.text = hold_text
-	_kit.fit_text(stock_l, stock_l.text, half)
-	_kit.fit_text(stock_v, stock_v.text, half)
-	_kit.fit_text(hold_l, hold_l.text, rw)
-	_kit.fit_text(hold_v, hold_v.text, rw)
+	var stock_w: float = inner_w * 0.34
+	var hold_w: float = inner_w - stock_w - 8.0
+	_kit.fit_text(stock_l, stock_l.text, stock_w)
+	_kit.fit_text(stock_v, stock_v.text, stock_w)
+	_kit.fit_text(hold_l, hold_l.text, hold_w)
+	_kit.fit_text(hold_v, hold_v.text, hold_w)
 	var slh_l: float = HudKit.line_height(stock_l)
 	var slh_v: float = HudKit.line_height(stock_v)
-	var hlh_v: float = HudKit.line_height(hold_v)
+	var hlh_v: float = HudKit.wrapped_height(hold_v, hold_v.text, hold_w) if hold_v.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(hold_v)
 	stock_l.position = Vector2(x0, y)
-	stock_l.size = Vector2(half, slh_l)
+	stock_l.size = Vector2(stock_w, slh_l)
 	stock_v.position = Vector2(x0, y + slh_l)
-	stock_v.size = Vector2(half, slh_v)
-	hold_l.position = Vector2(x0 + inner_w - rw, y)
-	hold_l.size = Vector2(rw, slh_l)
-	hold_v.position = Vector2(x0 + inner_w - rw, y + slh_l)
-	hold_v.size = Vector2(rw, hlh_v)
+	stock_v.size = Vector2(stock_w, slh_v)
+	hold_l.position = Vector2(x0 + inner_w - hold_w, y)
+	hold_l.size = Vector2(hold_w, slh_l)
+	hold_v.position = Vector2(x0 + inner_w - hold_w, y + slh_l)
+	hold_v.size = Vector2(hold_w, hlh_v)
 	# Pad prompts along the foot, flowing left to right.
 	var prompts_nodes: Array = t["prompts"]
 	var px: float = x0

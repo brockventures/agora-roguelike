@@ -68,7 +68,7 @@
           "value": 1000
         }
       ],
-      "description": "Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 points)."
+      "description": "Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 percentage points)."
     },
     {
       "id": "fuel_hedge",

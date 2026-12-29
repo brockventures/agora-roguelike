@@ -139,11 +139,11 @@ static func post_rival_headline(hud: OrbitalHUD, controller: RunController, e: D
 			elif here:
 				hud.post_headline_tr("HL_RIVAL_DEPART", [fleet, int(e["qty"]), com, station, dest], "MARKET", "INFO")
 		"rival_frontrun":
-			hud.post_headline_tr("HL_RIVAL_FRONTRUN", [fleet, com, station, (10000 - int(e["depth_bps"])) / 100, int(e["rounds"])], "MARKET", "WARNING")
+			hud.post_headline_tr("HL_RIVAL_FRONTRUN", [fleet, com, station, (10000 - int(e["depth_bps"])) / 100, Loc.rounds_arg(int(e["rounds"]))], "MARKET", "WARNING")
 		"rival_bankrupt":
 			hud.post_headline_tr("HL_RIVAL_BANKRUPT", [fleet, int(e["shares"])], "INSOLVENCY", "CRITICAL")
 		"rival_bounty_traced":
-			hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, int(e["rounds"])], "CRISIS", "WARNING")
+			hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, Loc.rounds_arg(int(e["rounds"]))], "CRISIS", "WARNING")
 		"rival_raid":
 			if int(e.get("traced", 0)) == 0:
 				var anon_ransom: int = int(e.get("ransom", 0))
@@ -161,7 +161,7 @@ static func post_rival_headline(hud: OrbitalHUD, controller: RunController, e: D
 				else:
 					hud.post_headline_tr("HL_RAID_SPARED", [], "CRISIS", "WARNING")
 				if int(e.get("rounds", 0)) > 0:
-					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, int(e["rounds"])], "CRISIS", "WARNING")
+					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, Loc.rounds_arg(int(e["rounds"]))], "CRISIS", "WARNING")
 		"rival_trade":
 			if here:
 				_post_grouped(hud, "HL_RIVAL_SELL", [fleet, int(e["qty"]), com, station, Loc.group_digits(int(e["price"]))], "MARKET", "INFO")

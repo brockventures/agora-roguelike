@@ -291,8 +291,8 @@ func _layout_controls(card: Rect2, rowh: float) -> void:
 		ctrl_y += rh_j
 	_scroll.visible = actual_shown < _ctrl_count
 	if _scroll.visible:
-		var pos: int = (cc if in_ctrl else first) + 1
-		_kit.fit_text(_scroll, Loc.t("SET_SCROLL") % [pos, _ctrl_count], card.size.x - 2.0 * CARD_PAD)
+		var scroll_text: String = (Loc.t("SET_SCROLL") % [cc + 1, _ctrl_count]) if in_ctrl else (Loc.t("SET_SCROLL_RANGE") % [first + 1, first + actual_shown, _ctrl_count])
+		_kit.fit_text(_scroll, scroll_text, card.size.x - 2.0 * CARD_PAD)
 		_scroll.position = Vector2(card.position.x + CARD_PAD, ctrl_y)
 		_scroll.size = Vector2(card.size.x - 2.0 * CARD_PAD, SCROLL_H)
 

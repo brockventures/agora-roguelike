@@ -34,7 +34,10 @@ static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dic
 	for i in c_rows.size():
 		var r: Dictionary = c_rows[i]
 		var cid: String = str(r["id"]).to_upper()
-		var tag: String = Loc.t("COMM_TAG_RETAINED") if bool(r["retained"]) else (Loc.t("COMM_TAG_COST") % int(r["cost"]) if bool(r["can_retain"]) else (Loc.t("COMM_TAG_CHAIR_LAST") if str(r["reason"]) == "CHAIR_LAST" else Loc.t("COMM_TAG_LOCKED") % int(r["cost"])))
+		var cost: int = int(r["cost"])
+		var cost_key: String = "COMM_TAG_COST" if cost == 1 else "COMM_TAG_COST_MANY"
+		var locked_key: String = "COMM_TAG_LOCKED" if cost == 1 else "COMM_TAG_LOCKED_MANY"
+		var tag: String = Loc.t("COMM_TAG_RETAINED") if bool(r["retained"]) else (Loc.t(cost_key) % cost if bool(r["can_retain"]) else (Loc.t("COMM_TAG_CHAIR_LAST") if str(r["reason"]) == "CHAIR_LAST" else Loc.t(locked_key) % cost))
 		rows.append({
 			"kind": "perk",
 			"cursor": i == cursor_idx,

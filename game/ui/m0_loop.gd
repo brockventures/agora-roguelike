@@ -2336,7 +2336,7 @@ func resolve_piracy_choice(choice: String) -> Dictionary:
 			hud.post_headline_tr("HL_PIRACY_FIGHT_ESCAPED", [], "CRISIS", "INFO")
 			for ev in events:
 				if str(ev.get("kind", "")) == "rival_raid" and int(ev.get("traced", 0)) > 0 and int(ev.get("rounds", 0)) > 0:
-					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg(str(ev["fleet"])), int(ev["rounds"])], "CRISIS", "WARNING")
+					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg(str(ev["fleet"])), Loc.rounds_arg(int(ev["rounds"]))], "CRISIS", "WARNING")
 			if hud.tactile_audio != null:
 				hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY)
 	elif status == "lost":
@@ -2345,7 +2345,7 @@ func resolve_piracy_choice(choice: String) -> Dictionary:
 			hud.post_headline_tr("HL_PIRACY_FIGHT_LOST", [int(res.get("qty_taken", 0)), com_arg, int(res.get("delay", 0))], "CRISIS", "CRITICAL")
 			for ev in events:
 				if str(ev.get("kind", "")) == "rival_raid" and int(ev.get("traced", 0)) > 0 and int(ev.get("rounds", 0)) > 0:
-					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg(str(ev["fleet"])), int(ev["rounds"])], "CRISIS", "WARNING")
+					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg(str(ev["fleet"])), Loc.rounds_arg(int(ev["rounds"]))], "CRISIS", "WARNING")
 			if hud.tactile_audio != null:
 				hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
 	else:

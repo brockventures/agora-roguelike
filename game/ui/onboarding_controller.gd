@@ -147,11 +147,26 @@ func notes(onboarding: Onboarding, loop: M0Loop, controller: RunController, moda
 ## A beat string by key. The few that carry a number take it from values the HUD already shows.
 func beat_text(key: String, loop: M0Loop, controller: RunController) -> String:
 	match key:
+		"ONB_TABS_1":
+			return tr(key) % pause_binding_label()
 		"ONB_CH11_2":
 			return tr(key) % (controller.profile.severance_points if controller != null else 0)
 		"ONB_PERKS_1":
 			return tr(key) % cheapest_perk(loop)
 	return tr(key)
+
+
+## Live binding label for m0_pause via InputRemap (e.g. "Start/P").
+static func pause_binding_label() -> String:
+	var fallback: String = str(InputRemap.JOY_NAMES.get(JOY_BUTTON_START, ""))
+	if not InputMap.has_action(M0Loop.ACT_PAUSE):
+		return fallback
+	var parts: PackedStringArray = []
+	for ev in InputMap.action_get_events(M0Loop.ACT_PAUSE):
+		var d: String = InputRemap.describe(ev)
+		if d != "" and d != "?" and not parts.has(d):
+			parts.append(d)
+	return "/".join(parts) if not parts.is_empty() else fallback
 
 
 ## The lowest price on the perk screen (the rows the modal already lists), 0 with none.

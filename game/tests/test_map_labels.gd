@@ -317,3 +317,40 @@ func test_orbit_plane_polygon_cache_geometry_matches_layout() -> String:
 	if build_1 != 1 or build_2 != 1:
 		return "orbit plane cache rebuilt unexpectedly: %d -> %d" % [build_1, build_2]
 	return "ok"
+
+
+func test_map_labels_suppressed_behind_fleet_panel_and_board_panel() -> String:
+	var scene := _scene(84)
+	scene.loop.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+	var fleet_layout: Dictionary = scene.map_layout(0)
+	if not scene.fleet_panel.visible:
+		scene.free()
+		return "fleet_panel should be visible on Tab.FLEET"
+	if not (fleet_layout["boxes"] as Dictionary).is_empty() or str(fleet_layout.get("sol_text", "")) != "" or not (fleet_layout["offsets"] as Dictionary).is_empty():
+		scene.free()
+		return "expected map labels suppressed when fleet_panel is visible, got boxes=%s sol_text='%s'" % [str(fleet_layout["boxes"]), str(fleet_layout.get("sol_text", ""))]
+	for rv in fleet_layout["rivals"]:
+		if rv["spot"] != null:
+			scene.free()
+			return "expected rival label suppressed behind fleet_panel"
+	# Open BoardPanel on Tab.MARKET and check rounds where a station disc center falls inside it.
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+	var board_local: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(scene.market_modal.position, scene.market_modal.size), HudLayout.MAP_RECT.position)
+	var saw_occluded: int = 0
+	for r in ROUNDS:
+		var mkt_layout: Dictionary = scene.map_layout(r)
+		var discs: Dictionary = mkt_layout["discs"]
+		var boxes: Dictionary = mkt_layout["boxes"]
+		var offsets: Dictionary = mkt_layout["offsets"]
+		for st in discs:
+			if board_local.has_point(Vector2(discs[st])):
+				saw_occluded += 1
+				if boxes.has(st) or offsets.has(st):
+					scene.free()
+					return "round %d: occluded station %s still has label box/offset behind BoardPanel" % [r, st]
+	scene.free()
+	if saw_occluded == 0:
+		return "no station disc ever fell inside BoardPanel across %d rounds" % ROUNDS
+	return "ok"

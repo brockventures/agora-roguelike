@@ -409,6 +409,9 @@ func test_no_missing_archivo_triangle_glyphs() -> String:
 			if txt.contains(g):
 				hits.append("%s contains %s" % [path, g])
 	Loc.set_locale(Loc.LOCALE_EN)
+	var rx_names: Array = InputRemap.AXIS_NAMES.get(JOY_AXIS_RIGHT_X, [])
+	if rx_names.size() != 2 or not str(rx_names[0]).begins_with("R-Stick") or not str(rx_names[1]).begins_with("R-Stick"):
+		hits.append("expected horizontal JOY_AXIS_RIGHT_X axis names, got %s" % str(rx_names))
 	var expected := {
 		"HUD_LADDER_HINT": "‹ R-STICK ›",
 		"HUD_LADDER_MARKER": "›",
@@ -416,7 +419,7 @@ func test_no_missing_archivo_triangle_glyphs() -> String:
 		"HUD_LADDER_MORE_BIDS": "↓ %d",
 		"HUD_TICKET_STATION": "‹ %s ›",
 		"HUD_TICKET_QTY_VALUE": "‹ %d ›",
-		"BOARD_STICK": "R-STICK ↑↓",
+		"BOARD_STICK": "‹ R-STICK ›",
 		"FLEET_NAV": "D-PAD ↑↓",
 	}
 	for k in expected:
@@ -496,3 +499,65 @@ func test_salvage_and_would_bankrupt_copy_present() -> String:
 		if Loc.t(k) != v:
 			return "compiled translation for %s is '%s', expected '%s'" % [k, Loc.t(k), v]
 	return "ok"
+
+
+func test_rounds_and_skeleton_pluralization_and_copy_cleanup() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var checks: Array = []
+	if Loc.t("CRISIS_DURATION") % [Loc.rounds_text(1), 5] != "DURATION  1 round (until round 5)":
+		checks.append("CRISIS_DURATION singular: '%s'" % (Loc.t("CRISIS_DURATION") % [Loc.rounds_text(1), 5]))
+	if Loc.t("CRISIS_DURATION") % [Loc.rounds_text(3), 7] != "DURATION  3 rounds (until round 7)":
+		checks.append("CRISIS_DURATION plural: '%s'" % (Loc.t("CRISIS_DURATION") % [Loc.rounds_text(3), 7]))
+	var c1: String = Loc.crisis_text({"id": "localized_shortage", "commodity": "ORE", "station": "mars", "rounds": 1})
+	var c3: String = Loc.crisis_text({"id": "localized_shortage", "commodity": "ORE", "station": "mars", "rounds": 3})
+	if not c1.ends_with("for 1 round") or c1.contains("1 rounds"):
+		checks.append("crisis_text singular: '%s'" % c1)
+	if not c3.ends_with("for 3 rounds"):
+		checks.append("crisis_text plural: '%s'" % c3)
+	var fr1: String = Loc.format("HL_RIVAL_FRONTRUN", [Loc.maker_arg("blackwater_lines"), Loc.commodity_arg("ORE"), Loc.station_arg("mars"), 40, Loc.rounds_arg(1)])
+	var fr2: String = Loc.format("HL_RIVAL_FRONTRUN", [Loc.maker_arg("blackwater_lines"), Loc.commodity_arg("ORE"), Loc.station_arg("mars"), 40, Loc.rounds_arg(2)])
+	if not fr1.ends_with("for 1 round") or not fr2.ends_with("for 2 rounds"):
+		checks.append("HL_RIVAL_FRONTRUN singular/plural: '%s' | '%s'" % [fr1, fr2])
+	var bt1: String = Loc.format("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg("blackwater_lines"), Loc.rounds_arg(1)])
+	var bt4: String = Loc.format("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg("blackwater_lines"), Loc.rounds_arg(4)])
+	if not bt1.ends_with("for 1 round") or not bt4.ends_with("for 4 rounds"):
+		checks.append("HL_RIVAL_BOUNTY_TRACED singular/plural: '%s' | '%s'" % [bt1, bt4])
+	if Loc.t("COMM_TAG_COST") % 1 != "1 SKELETON" or Loc.t("COMM_TAG_COST_MANY") % 2 != "2 SKELETONS":
+		checks.append("COMM_TAG_COST singular/plural mismatch")
+	if Loc.t("COMM_TAG_LOCKED") % 1 != "NEED 1 SKELETON" or Loc.t("COMM_TAG_LOCKED_MANY") % 3 != "NEED 3 SKELETONS":
+		checks.append("COMM_TAG_LOCKED singular/plural mismatch")
+	# Verify CommissionModal picks singular for cost==1 (available and locked) and plural keys format cleanly.
+	var p := MetaProfile.new()
+	p.skeletons = 1
+	var rc := RunController.new(p, 1)
+	var lp := M0Loop.new(OrbitalHUD.new(rc))
+	var hm1: Dictionary = CommissionModal.hearing_model(lp, rc)
+	var saw_one: bool = false
+	for row in hm1["rows"]:
+		if str(row.get("kind", "")) == "perk" and str(row.get("tag", "")) == "1 SKELETON":
+			saw_one = true
+	p.skeletons = 0
+	var hm0: Dictionary = CommissionModal.hearing_model(lp, rc)
+	var saw_need_one: bool = false
+	for row in hm0["rows"]:
+		if str(row.get("kind", "")) == "perk" and str(row.get("tag", "")) == "NEED 1 SKELETON":
+			saw_need_one = true
+	if not saw_one:
+		checks.append("hearing_model missing singular '1 SKELETON' tag")
+	if not saw_need_one:
+		checks.append("hearing_model missing singular 'NEED 1 SKELETON' tag")
+	if Loc.t("COMM_TAG_COST_MANY") % 0 != "0 SKELETONS" or Loc.t("COMM_TAG_LOCKED_MANY") % 2 != "NEED 2 SKELETONS":
+		checks.append("COMM_TAG_*_MANY formatting mismatch")
+	# De-AI / unit consistency checks.
+	if Loc.t("POLICY_EXIT_PACKAGE") != "Executive Exit Package":
+		checks.append("POLICY_EXIT_PACKAGE='%s'" % Loc.t("POLICY_EXIT_PACKAGE"))
+	if not Loc.t("PERK_ASSET_PROTECTION_DESC").contains("(+10 percentage points)"):
+		checks.append("PERK_ASSET_PROTECTION_DESC='%s'" % Loc.t("PERK_ASSET_PROTECTION_DESC"))
+	var haz: String = Loc.format("HL_HAZARD_PLAIN", ["t1", 0, 0])
+	if not haz.contains("rounds") or not haz.contains("units"):
+		checks.append("HL_HAZARD_PLAIN missing units: '%s'" % haz)
+	if not (Loc.t("HUD_TICKET_STOCK_VALUE") % 5).contains("UNITS") or not (Loc.t("HUD_TICKET_HOLD_VALUE") % [2, 8]).contains("UNITS"):
+		checks.append("HUD_TICKET unit mismatch: '%s' | '%s'" % [Loc.t("HUD_TICKET_STOCK_VALUE"), Loc.t("HUD_TICKET_HOLD_VALUE")])
+	if Loc.t("SET_SCROLL_RANGE") % [1, 7, 19] != "(1-7 / 19)":
+		checks.append("SET_SCROLL_RANGE='%s'" % Loc.t("SET_SCROLL_RANGE"))
+	return "ok" if checks.is_empty() else "; ".join(PackedStringArray(checks))

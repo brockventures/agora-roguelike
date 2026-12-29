@@ -220,7 +220,7 @@ func crisis_model(loop: M0Loop, controller: RunController) -> Dictionary:
 	if c.is_empty():
 		return {"eyebrow": "", "title": "", "band": "alert", "wide": true, "rows": [], "actions": []}
 	var tier_label: String = Loc.tier_label(str(c["tier"]), str(loop.crisis_deck.data.get("tiers", {}).get(str(c["tier"]), {}).get("label", c["tier"])))
-	var rows: Array = [{"kind": "text", "text": Loc.crisis_text(c)}, {"kind": "muted", "text": tr("CRISIS_DURATION") % [int(c["rounds"]), int(c["expires_round"])]}]
+	var rows: Array = [{"kind": "text", "text": Loc.crisis_text(c)}, {"kind": "muted", "text": tr("CRISIS_DURATION") % [Loc.rounds_text(int(c["rounds"])), int(c["expires_round"])]}]
 	for line in CrisisDeck.describe(c):
 		rows.append({"kind": "text", "text": tr("HUD_BULLET") % str(line)})
 	var queued_more: int = maxi(0, controller.crisis_deck.awaiting_ack.size() - 1) if (controller != null and controller.crisis_deck != null) else 0
@@ -495,7 +495,8 @@ func summary_model(loop: M0Loop, controller: RunController) -> Dictionary:
 	if int(r["severance_filings"]) > 0:
 		rows.append({"kind": "kv", "key": tr("SUM_SEV_FILINGS") % [int(r["severance_filings"]), Parachutes.SEVERANCE_PER_FILING], "value": tr("SUM_SEV_VALUE") % int(r["severance_filings_pts"])})
 	rows.append({"kind": "kv", "key": tr("SUM_SEV_PEAK") % ("%.1f" % (float(Parachutes.SEVERANCE_NET_WORTH_BPS) / 100.0)), "value": tr("SUM_SEV_VALUE") % int(r["severance_peak_pts"])})
-	rows.append({"kind": "kv", "key": tr("SUM_SEV_ROUNDS") % [int(r.get("severance_rounds", 0)), Parachutes.SEVERANCE_PER_ROUND], "value": tr("SUM_SEV_VALUE") % int(r["severance_rounds_pts"])})
+	if int(r.get("severance_rounds_pts", 0)) > 0:
+		rows.append({"kind": "kv", "key": tr("SUM_SEV_ROUNDS") % [int(r.get("severance_rounds", 0)), Parachutes.SEVERANCE_PER_ROUND], "value": tr("SUM_SEV_VALUE") % int(r["severance_rounds_pts"])})
 	# A win holds every baron, so its three named rows would be the same three each time: one
 	# aggregate row keeps the rescue's own rows on screen at 130% text.
 	var is_win: bool = str(r["reason"]) == "rescued"

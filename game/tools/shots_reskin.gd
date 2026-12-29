@@ -130,8 +130,7 @@ func _run() -> void:
 	main.settings_menu.open()
 	main._refresh_readouts()
 	await _shot("13-settings")
-	for i in 3:
-		main.settings_menu.move(1)
+	main.settings_menu.cursor = 8
 	main._refresh_readouts()
 	await _shot("14-settings-focus-binding")
 	main.settings_menu.cursor = 1

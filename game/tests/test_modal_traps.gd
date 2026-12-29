@@ -340,9 +340,11 @@ func test_summary_shows_the_severance_breakdown_that_adds_up() -> String:
 		return "per-baron rows need the two broken barons: %s" % str(r)
 	scene._refresh_readouts()
 	var shown: String = scene.panel_text(scene.resolution_modal)
-	var needles: Array[String] = ["PEAK NET WORTH", "ROUNDS SURVIVED", "ROUNDS x", "BROKEN", "SEVERANCE BANKED"]
+	var needles: Array[String] = ["PEAK NET WORTH", "ROUNDS SURVIVED", "BROKEN", "SEVERANCE BANKED"]
 	if int(r["severance_filings"]) > 0:
 		needles.append("FILINGS")
+	if int(r["severance_rounds_pts"]) > 0:
+		needles.append("ROUNDS x")
 	for needle in needles:
 		if not shown.contains(needle):
 			scene.free()

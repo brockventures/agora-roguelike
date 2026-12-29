@@ -226,7 +226,7 @@ func _instantiate(def: Dictionary, round_num: int, net_worth: int, band: String,
 		"audit":
 			var scaled: int = int(fx.get("fee_base_bps", 0)) + (maxi(0, net_worth) / 10000) * int(fx.get("fee_bps_per_10k_net_worth", 0))
 			effects = {"trade_cap_qty": int(fx.get("trade_cap_qty", 0)), "fee_bps": clampi(scaled, 0, int(fx.get("fee_max_bps", 10000)))}
-	var text: String = str(def.get("headline", def.get("name", ""))).replace("{rounds}", str(rounds)).replace("{commodity}", commodity).replace("{station}", StationMarket.station_name(station))
+	var text: String = str(def.get("headline", def.get("name", ""))).replace("{rounds_text}", Loc.rounds_text(rounds)).replace("{rounds}", str(rounds)).replace("{commodity}", commodity).replace("{station}", StationMarket.station_name(station))
 	return {
 		"uid": _uid,
 		"id": str(def.get("id", "")),
@@ -274,7 +274,7 @@ func inject(def: Dictionary, round_num: int, station: String, baron: String, ori
 	}
 	for k in extra:
 		effects[str(k)] = int(extra[k])
-	var text: String = str(def.get("headline", def.get("name", ""))).replace("{rounds}", str(rounds)).replace("{commodity}", "*").replace("{station}", StationMarket.station_name(station))
+	var text: String = str(def.get("headline", def.get("name", ""))).replace("{rounds_text}", Loc.rounds_text(rounds)).replace("{rounds}", str(rounds)).replace("{commodity}", "*").replace("{station}", StationMarket.station_name(station))
 	var inst: Dictionary = {
 		"uid": _uid, "id": str(def.get("id", "")), "kind": str(def.get("kind", "")), "tier": str(def.get("tier", "")),
 		"name": str(def.get("name", "")), "text": text, "band": "low", "station": station, "commodity": "*",
