@@ -118,7 +118,7 @@ func build_screen() -> void:
 	if save_store != null:
 		save_store.cloud = SteamService.shared()
 		settings = AccessibilitySettings.load_from(save_store)
-		settings.apply_all(not _locale_pinned_by_env())
+		settings.apply_all(not Loc.is_locale_pinned_by_env())
 	if not settings.changed.is_connected(_on_settings_changed):
 		settings.changed.connect(_on_settings_changed)
 	settings_menu = SettingsMenu.new(settings)
@@ -657,15 +657,16 @@ func _play_sfx(sound_id: String) -> void:
 
 ## Syncs the player's alert volume and mute settings to the AudioServer Alerts bus.
 func sync_audio_buses() -> void:
-	var idx: int = AudioServer.get_bus_index(TactileAudio.BUS_ALERTS)
-	if idx >= 0:
-		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.0001, settings.alert_volume)))
-		AudioServer.set_bus_mute(idx, settings.alert_mute)
+	TactileAudio.sync_audio_buses(
+		{TactileAudio.BUS_ALERTS: settings.alert_volume},
+		{TactileAudio.BUS_ALERTS: settings.alert_mute},
+		[TactileAudio.BUS_ALERTS] as Array[String]
+	)
 
 
 func _on_settings_changed() -> void:
 	_settings_change_gen += 1
-	settings.apply_all(not _locale_pinned_by_env())
+	settings.apply_all(not Loc.is_locale_pinned_by_env())
 	var scale_changed: bool = _sync_settings_display()
 	if scale_changed:
 		_layout_settings_panel()
@@ -717,8 +718,3 @@ func _launch(mode: String) -> void:
 
 func _change_to_scene(path: String) -> void:
 	get_tree().change_scene_to_file(path)
-
-
-## Same test Main applies to the environment locale pins.
-func _locale_pinned_by_env() -> bool:
-	return OS.get_environment(Loc.PSEUDO_ENV) in ["1", "true", "yes"] or OS.get_environment(Loc.LOCALE_ENV) != ""

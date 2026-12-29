@@ -457,4 +457,9 @@ func test_title_polish_viewport_styles_subtitle_flicker_and_sfx() -> String:
 		return "TitleScreen settings SFX wrong: open=%s close=%s" % [modal_open_sfx, modal_close_sfx]
 	if nav_sfx != TactileAudio.NAV_TICK or launch_sfx != TactileAudio.KEY_CLICK_DOWN:
 		return "TitleScreen nav/launch SFX wrong: nav=%s launch=%s" % [nav_sfx, launch_sfx]
+	var src: String = FileAccess.get_file_as_string("res://scenes/title.gd")
+	if not src.contains("Loc.is_locale_pinned_by_env()") or not src.contains("TactileAudio.sync_audio_buses("):
+		return "title.gd must reuse Loc.is_locale_pinned_by_env() and TactileAudio.sync_audio_buses()"
+	if src.contains("func _locale_pinned_by_env(") or src.contains("AudioServer.set_bus_volume_db("):
+		return "title.gd must not duplicate env-locale check or AudioServer bus loop"
 	return "ok"

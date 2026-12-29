@@ -298,6 +298,11 @@ static func locale_label() -> String:
 	return t("LANG_" + slug(_current))
 
 
+## True when AGORA_PSEUDO or AGORA_LOCALE pins the locale from the environment.
+static func is_locale_pinned_by_env() -> bool:
+	return OS.get_environment(PSEUDO_ENV) in ["1", "true", "yes"] or OS.get_environment(LOCALE_ENV) != ""
+
+
 ## Applies AGORA_PSEUDO=1 / AGORA_LOCALE=<code>; otherwise leaves the locale alone.
 static func apply_env() -> void:
 	if OS.get_environment(PSEUDO_ENV) in ["1", "true", "yes"]:

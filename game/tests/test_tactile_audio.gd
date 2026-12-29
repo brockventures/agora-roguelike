@@ -632,3 +632,33 @@ func test_settings_menu_and_round_pulse_sfx_wiring() -> String:
 
 	main.free()
 	return "ok"
+
+
+func test_tactile_audio_synth_and_sync_buses() -> String:
+	var direct_wav: AudioStreamWAV = TactileAudioSynth.generate_waveform(TactileAudio.MARKET_BELL, TactileAudio.STATION_AMBIENT_PROFILES)
+	var audio := TactileAudio.new()
+	var delegated_wav: AudioStreamWAV = audio.get_or_generate_waveform(TactileAudio.MARKET_BELL)
+	if direct_wav.data != delegated_wav.data:
+		return "TactileAudio.get_or_generate_waveform must match TactileAudioSynth.generate_waveform"
+	if TactileAudioSynth.strip_station_prefix("Station_Mars") != "mars":
+		return "strip_station_prefix failed for Station_Mars"
+	if TactileAudioSynth.normalize_station_id("unknown", "luna", TactileAudio.STATION_AMBIENT_PROFILES) != "luna":
+		return "normalize_station_id should fall back to luna"
+	var silent_pcm: PackedByteArray = TactileAudioSynth.generate_station_ambient_pcm(TactileAudio.STATION_AMBIENT_PROFILES["earth"], 0.1, 0.0)
+	if _pcm_rms(silent_pcm) != 0.0:
+		return "zero bus_gain ambient PCM must be silent"
+	# Verify static sync_audio_buses updates Alerts bus and skips unknown buses safely.
+	var alerts_idx: int = AudioServer.get_bus_index(TactileAudio.BUS_ALERTS)
+	TactileAudio.sync_audio_buses(
+		{TactileAudio.BUS_ALERTS: 0.5, "NO_SUCH_BUS": 0.1},
+		{TactileAudio.BUS_ALERTS: true, "NO_SUCH_BUS": true},
+		[TactileAudio.BUS_ALERTS, "NO_SUCH_BUS"] as Array[String]
+	)
+	var ok: bool = true
+	if alerts_idx >= 0:
+		ok = AudioServer.is_bus_mute(alerts_idx) and absf(AudioServer.get_bus_volume_db(alerts_idx) - linear_to_db(0.5)) < 0.05
+		AudioServer.set_bus_mute(alerts_idx, false)
+		AudioServer.set_bus_volume_db(alerts_idx, 0.0)
+	if not ok:
+		return "TactileAudio.sync_audio_buses did not update Alerts bus"
+	return "ok"

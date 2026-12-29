@@ -432,6 +432,11 @@ func test_fleet_panel_four_contract_rows_and_offer_clicks() -> String:
 		if not (c_rows[i] as Label).visible:
 			scene.free()
 			return "expected contract row %d visible for 1 active + 3 offers" % i
+	# With 1 active (< MAX_ACTIVE), offers are eligible and rendered in RUST_DARK.
+	var elig_col: Color = (c_rows[1] as Label).get_theme_color("font_color")
+	if elig_col != HudTheme.RUST_DARK:
+		scene.free()
+		return "eligible offer row 1 should be RUST_DARK, got %s" % str(elig_col)
 	# Click row 2 (offer #1 = off_1) -> moves off_1 into active (now 2 active + 2 offers visible).
 	var row2: Label = c_rows[2]
 	var click := InputEventMouseButton.new()
@@ -454,9 +459,12 @@ func test_fleet_panel_four_contract_rows_and_offer_clicks() -> String:
 			return "expected contract row %d visible for 2 active + 2 offers" % i
 	var row2_text: String = (c_rows[2] as Label).text
 	var row3_text: String = (c_rows[3] as Label).text
+	var inelig_col: Color = (c_rows[2] as Label).get_theme_color("font_color")
 	scene.free()
 	if not row2_text.contains("OFFER") or not row3_text.contains("OFFER"):
 		return "rows 2 and 3 should show remaining station offers: '%s' | '%s'" % [row2_text, row3_text]
+	if inelig_col != HudTheme.SLATE:
+		return "ineligible offer row 2 (at MAX_ACTIVE) should dim to SLATE, got %s" % str(inelig_col)
 	return "ok"
 
 

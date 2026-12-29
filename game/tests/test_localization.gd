@@ -7,7 +7,7 @@ const CSV_PATH := "res://localization/agora_strings.csv"
 const SCAN_DIRS := ["res://ui", "res://scenes", "res://core"]
 ## Literal keys the scan recognises (the prefixes the code base uses for tr keys).
 ## Sound ids (ORDER_FILL, TICKER_BLIP) share prefixes with text keys; they are not UI text.
-const NOT_TEXT_FILES := ["tactile_audio.gd"]
+const NOT_TEXT_FILES := ["tactile_audio.gd", "tactile_audio_synth.gd"]
 const KEY_PREFIXES := "HUD|HL|REJ|SIDE|BOARD|CH11|CRISIS|SUM|PERKS?|SLEEP|SET|TICKER|FLEET|ORDER|LANG|MAKER|POLICY|UPG|CONTRACT|SALVAGE|PIRACY"
 
 
@@ -222,11 +222,26 @@ func test_pseudo_locale_expands_and_brackets_and_keeps_placeholders() -> String:
 
 
 func test_agora_pseudo_env_enables_the_pseudo_locale() -> String:
+	var prev_pseudo: String = OS.get_environment(Loc.PSEUDO_ENV)
+	var prev_loc: String = OS.get_environment(Loc.LOCALE_ENV)
+	OS.unset_environment(Loc.PSEUDO_ENV)
+	OS.unset_environment(Loc.LOCALE_ENV)
+	var unpinned: bool = not Loc.is_locale_pinned_by_env()
 	OS.set_environment(Loc.PSEUDO_ENV, "1")
+	var pinned_pseudo: bool = Loc.is_locale_pinned_by_env()
 	Loc.apply_env()
 	var on: bool = Loc.current() == Loc.LOCALE_PSEUDO and TranslationServer.pseudolocalization_enabled
 	OS.unset_environment(Loc.PSEUDO_ENV)
+	OS.set_environment(Loc.LOCALE_ENV, "en")
+	var pinned_locale: bool = Loc.is_locale_pinned_by_env()
+	OS.unset_environment(Loc.LOCALE_ENV)
+	if prev_pseudo != "":
+		OS.set_environment(Loc.PSEUDO_ENV, prev_pseudo)
+	if prev_loc != "":
+		OS.set_environment(Loc.LOCALE_ENV, prev_loc)
 	Loc.set_locale(Loc.LOCALE_EN)
+	if not unpinned or not pinned_pseudo or not pinned_locale:
+		return "Loc.is_locale_pinned_by_env mismatch: unpinned=%s pseudo=%s locale=%s" % [str(unpinned), str(pinned_pseudo), str(pinned_locale)]
 	return "ok" if on and not TranslationServer.pseudolocalization_enabled else "AGORA_PSEUDO=1 did not switch to pseudo"
 
 

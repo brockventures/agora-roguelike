@@ -153,8 +153,12 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	var ctr_sig: Array = []
 	for a in active_ctrs:
 		ctr_sig.append(["a", a.get("id", ""), a.get("qty_remaining", 0), a.get("commodity", ""), a.get("destination", ""), a.get("rounds_remaining", 0)])
+	var offer_elig: Dictionary = {}
 	for o in station_offers:
-		ctr_sig.append(["o", o.get("id", ""), o.get("qty", 0), o.get("commodity", ""), o.get("destination", ""), o.get("rounds_remaining", 0)])
+		var oid: String = str(o.get("id", ""))
+		var can_accept: bool = bool(FleetView.can_accept_contract(rc, oid).get("ok", false))
+		offer_elig[oid] = can_accept
+		ctr_sig.append(["o", oid, o.get("qty", 0), o.get("commodity", ""), o.get("destination", ""), o.get("rounds_remaining", 0), can_accept])
 	var cd: Dictionary = loop.credit_desk_state()
 	var fence_lots: Array[Dictionary] = loop.fenced_lots_available()
 	var ob_info: Dictionary = loop.storm_delay_info()
@@ -181,7 +185,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	# --- Right column: Drydock Upgrades & Contracts (#215, #217) ---
 	var ux0: float = rx + rw + FLEET_GAP
 	var uw: float = x0 + w - ux0
-	var uy: float = _layout_drydock_and_contracts(rc, catalog, upg_cursor, active_ctrs, station_offers, ux0, top, uw, tight)
+	var uy: float = _layout_drydock_and_contracts(rc, catalog, upg_cursor, active_ctrs, station_offers, ux0, top, uw, tight, offer_elig)
 
 	var bottom: float = maxf(maxf(ly, ry), uy) + (1.0 if tight else 3.0)
 	var dv: HudKit.Plate = nodes["divider"]
@@ -640,6 +644,7 @@ func _layout_drydock_and_contracts(
 	top: float,
 	uw: float,
 	tight: bool,
+	offer_elig: Dictionary = {},
 ) -> float:
 	var uy: float = top
 	var ut: Label = nodes["u_title"]
@@ -711,7 +716,9 @@ func _layout_drydock_and_contracts(
 	for o in station_offers:
 		if c_lines.size() >= CONTRACT_ROWS:
 			break
-		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.RUST_DARK})
+		var oid: String = str(o.get("id", ""))
+		var can_accept: bool = bool(offer_elig.get(oid, FleetView.can_accept_contract(rc, oid).get("ok", false)))
+		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.RUST_DARK if can_accept else HudTheme.SLATE})
 	uy += (1.0 if tight else 6.0)
 	var ct: Label = nodes["c_title"]
 	_kit.fit_text(ct, tr("FLEET_CONTRACTS"), uw)
