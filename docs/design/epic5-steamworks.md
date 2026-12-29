@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary & Deliverables Matrix
 
-Epic 5 establishes the commercial Steamworks infrastructure, automated multi-platform release engineering, Steam Deck Verified targeting, and store presence for *AGORA*:
+Epic 5 establishes the commercial Steamworks infrastructure, automated multi-platform release engineering, Steam Deck Verified targeting, and store presence for *Short the Sun*:
 
 | Deliverable Area | Target Specification | Shipped Implementation | Status |
 |---|---|---|---|
@@ -42,10 +42,10 @@ The automated export pipeline generates verified platform binaries from Git semv
 
 1. **Gate Verification:** Runs the headless Godot test suite and export preset guard test (`test_export_presets.py`). Any failure immediately halts the release.
 2. **Version Stamping:** Injects version strings into `application/config/version` via `tools/stamp_version.py`.
-3. **Three Presets (`game/export_presets.cfg`):**
-   - **Linux x86_64:** Standalone ELF binary + external `.pck`.
-   - **Windows Desktop:** Windows executable (resources unmodified, wine/rcedit-free).
-   - **Steam Deck:** Embedded PCK inside Linux binary with custom feature flag `steamdeck` (`OS.has_feature("steamdeck")`).
+3. **Six Presets (`game/export_presets.cfg`):**
+   - **Linux x86_64** / **Linux x86_64 Demo:** Standalone ELF binary + external `.pck` (`demo` feature tag on demo).
+   - **Windows Desktop** / **Windows Desktop Demo:** Windows executable (resources unmodified, wine/rcedit-free; `demo` feature tag on demo).
+   - **Steam Deck** / **Steam Deck Demo:** Embedded PCK inside Linux binary with custom feature tag `steamdeck` (`steamdeck,demo` on demo; `OS.has_feature("steamdeck")` / `OS.has_feature("demo")`).
 4. **Artifact Packaging:** Packages `game_actions_<appid>.vdf` beside the executable, compresses releases to zip archives, generates SHA-256 checksums, and attaches them to GitHub Releases.
 
 ---
@@ -56,7 +56,7 @@ All store metadata conforms strictly to Valve's onboarding requirements:
 
 ### Copywriting & Positioning
 
-- **Game Title:** AGORA
+- **Game Title:** Short the Sun
 - **Tagline (Short Description, <= 300 chars):**  
   *An orbital Bloomberg terminal roguelike. Build trade cartels across Sol, execute hostile takeovers of rival barons, and light the planetary Stabilisers before the Doomsday Clock strikes zero.*
 - **Key Features:**
@@ -89,7 +89,7 @@ All store metadata conforms strictly to Valve's onboarding requirements:
 To complete Steam Direct onboarding under Placeholder Studios (AGORA's own App ID (not yet registered; #30, Steamworks onboarding)):
 
 1. **Steamworks Partner Portal Setup:**
-   - Log in to partner portal and navigate to **AGORA's own App ID (not yet registered; #30, Steamworks onboarding)** (Agora Station).
+   - Log in to partner portal and navigate to **AGORA's own App ID (not yet registered; #30, Steamworks onboarding)** (*Short the Sun*).
    - Enter store metadata and copy from `game/data/store_assets.json`.
    - Upload graphic capsules matching the exact resolutions in `store_assets.json`.
 2. **Achievements & Stats Staging:**

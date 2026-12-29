@@ -6,7 +6,8 @@ dark background in from the corners to transparent, also keys enclosed backgroun
 the corner fill cannot reach, e.g. between gantry beams) when they are big enough that they are
 not a thin ink line or small shadow, blurs the edge
 a touch, applies a soft circular window so stray stars vanish without hard-clipping the subject,
-then downsamples to 128px and 256px (high DPI) into game/assets/map_icons/.
+then downsamples to 256px (high DPI) for station/body icons and 128px/256px for vessel transit
+icons into game/assets/map_icons/.
 
     python3 tools/art/make_map_icons.py [SRC_DIR]     # default: art_out/batch-6.3
 Needs Pillow. Deterministic: same inputs give the same PNGs.
@@ -20,7 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "game" / "assets" / "map_icons"
 ICONS = {"earth": "station-earth", "luna": "station-luna", "mars": "station-mars",
          "ceres": "station-ceres", "sol": "body-sol"}
-SIZES = (128, 256)
+BODY_SIZES = (256,)
+VESSEL_SIZES = (128, 256)
 WORK = 512        # work resolution before the final downsample
 KEY_THRESH = 34   # flood-fill colour tolerance against the corner background
 POCKET_MIN_AREA = 400  # enclosed background-coloured regions at least this many px (of 512x512) are keyed
@@ -181,7 +183,7 @@ def main() -> None:
             if not src.exists():
                 continue
             big = build(src)
-            for s in SIZES:
+            for s in BODY_SIZES:
                 big.resize((s, s), Image.LANCZOS).save(OUT / f"{name}_{s}.png", optimize=True)
                 print("wrote", OUT / f"{name}_{s}.png")
 
@@ -198,7 +200,7 @@ def main() -> None:
             fitted = build_vessel(src, work_size=1024)
             fitted.save(VESSEL_SAMPLES / f"{stem}.png", optimize=True)
             print("wrote vessel sample", VESSEL_SAMPLES / f"{stem}.png")
-            for s in SIZES:
+            for s in VESSEL_SIZES:
                 fitted.resize((s, s), Image.LANCZOS).save(OUT / f"vessel_{name}_{s}.png", optimize=True)
                 print("wrote", OUT / f"vessel_{name}_{s}.png")
 

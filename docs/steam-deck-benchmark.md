@@ -1,4 +1,4 @@
-# Steam Deck Physical Hardware Benchmark (#38, Steam Deck hardware benchmark)
+# Short the Sun — Steam Deck Physical Hardware Benchmark (#38, Steam Deck hardware benchmark)
 
 **Issue Reference:** [Issue #38](https://github.com/brockventures/agora-roguelike/issues/38) (Steam Deck hardware benchmark)
 **Target Hardware:** Valve Steam Deck (LCD and OLED)
@@ -38,12 +38,13 @@ window/size/viewport_width=1280
 window/size/viewport_height=800
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
+window/vsync/vsync_mode=1
 
 [application]
-run/max_fps=60
+run/max_fps=0
 ```
 
-The `OrbitalHUD` panels are sized to tile the 1280x800 viewport (header 64 px, map 880x672, sidebar 400x672, ticker 64 px). That tiling is checked by the unit tests, not by looking at the screen on a Deck.
+The `HudLayout` command-deck rects (`game/ui/hud_layout.gd`) tile the 1280x800 viewport: header 1280x64, map 1280x456 (with a 1272x56 GalNet ticker strip along the bottom inside the map's ink contour), and deck 1280x280 holding three columns (order ladder 440x264, order ticket 400x264, crisis card 408x264) with 8 px padding and gutters. That tiling is checked by the unit tests, not by looking at the screen on a Deck.
 
 ---
 

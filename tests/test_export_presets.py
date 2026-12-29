@@ -3,7 +3,6 @@
 import configparser
 import json
 import re
-import shutil
 import subprocess
 import tempfile
 import unittest
@@ -147,10 +146,11 @@ class SteamInputShipping(unittest.TestCase):
         if make_manifest:
             (tmp / 'game' / 'steam' / f'game_actions_{app_id}.vdf').write_text('m')
         (tmp / 'game' / 'steam' / 'controller_steamdeck_default.vdf').write_text('l')
-        for d in ('linux', 'windows', 'steamdeck'):
+        dirs = ('linux', 'windows', 'steamdeck', 'linux-demo', 'windows-demo', 'steamdeck-demo')
+        for d in dirs:
             (tmp / 'build' / d).mkdir(parents=True)
         out = {}
-        for d in ('linux', 'windows', 'steamdeck'):
+        for d in dirs:
             script = self.step()['run'].replace('${{ matrix.dir }}', d)
             out[d] = subprocess.run(['bash', '-e', '-c', script], cwd=tmp,
                                     capture_output=True, text=True)
