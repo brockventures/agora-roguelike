@@ -403,8 +403,8 @@ func contract_model(loop: M0Loop, controller: RunController) -> Dictionary:
 	return {"eyebrow": tr("CONTRACT_EYEBROW"), "title": Loc.maker_name(id, loop.market.world), "band": "ochre", "wide": true,
 		"rows": [
 			{"kind": "text", "text": tr("CONTRACT_BODY") % [qty, com, Loc.station(str(w.def(id).get("anchor", ""))), int(o["due_round"])]},
-			{"kind": "text", "text": tr("CONTRACT_PAY") % [int(o["unit_px"]), value]},
-			{"kind": "text", "text": tr("CONTRACT_PENALTY") % (value * int(p.get("contract_penalty_bps", 0)) / 10000)},
+			{"kind": "text", "text": tr("CONTRACT_PAY") % [Loc.group_digits(int(o["unit_px"])), Loc.group_digits(value)]},
+			{"kind": "text", "text": tr("CONTRACT_PENALTY") % Loc.group_digits(value * int(p.get("contract_penalty_bps", 0)) / 10000)},
 			{"kind": "text", "text": tr("CONTRACT_SQUEEZE") % [int(p.get("squeeze_window_rounds", 0)), qty, com, int(p.get("squeeze_price_bps_max", 0)) / 100]},
 			{"kind": "muted", "text": tr("HUD_CLOCK_HALTED")}],
 		"actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_ACCEPT")], [InputRemap.prompt_label(M0Loop.ACT_CANCEL), tr("HUD_ACT_DECLINE")]]}

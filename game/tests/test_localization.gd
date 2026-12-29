@@ -392,7 +392,7 @@ func test_hearing_and_dilemma_copy_present() -> String:
 		"HUD_TICKET_TOTAL_VALUE": "%s CR",
 		"HL_STAGE": "SOL EMERGENCY: Stage escalated to %s",
 		"ONB_PERKS_1": "Severance buys permanent perks. The cheapest costs %d.",
-		"HL_SOVEREIGN_DEBT_CHOKED": "DECREE WITHDRAWN: Sol Treasury defaults under corporate debt leverage.",
+		"HL_SOVEREIGN_DEBT_CHOKED": "DECREE WITHDRAWN: Sol Treasury buckles under your corporate debt.",
 	}
 	for k in want_exact:
 		if str(rows.get(k, "")) != str(want_exact[k]):
@@ -490,6 +490,21 @@ func test_salvage_and_would_bankrupt_copy_present() -> String:
 		"SET_ACT_ACCEPT_CONTRACT": "Accept contract",
 		"HL_CONTRACT_REFUSED": "Contract refused: %s",
 		"FLEET_DRYDOCK": "DRYDOCK · D-PAD ←→ · A FIT",
+		"HUD_UPG_REFUSED": "Drydock upgrade refused: %s",
+		"ONB_CHK_1": "Buy MACHINERY at Arcadia Foundries",
+		"ONB_CHK_2": "Depart for Agora Station or Kennedy Elevator",
+		"CONTRACT_SQUEEZE": "In the last %d rounds, holding under %d %s lets the baron hike ask prices up to +%d%%.",
+		"CONTRACT_PAY": "Pays %s CR a unit, %s CR in all, on delivery.",
+		"CONTRACT_PENALTY": "Miss it and %s CR joins your debt.",
+		"CRISIS_FX_PRICE_COMPACT": ", price %+.0f%%",
+		"SUM_SEV_FILINGS": "FILINGS ×%d @ %d",
+		"SUM_SEV_ROUNDS": "FINAL CORP ROUNDS ×%d @ %d",
+		"SUM_RESC_COUNT_VALUE": "× %d",
+		"CRISIS_FX_BOOK": "%s: depth ×%.2f, spread ×%.2f%s",
+		"SIDE_BID_HINT": "%s / %s: BID VALUE (PRESS AGAIN)",
+		"SIDE_SHARES_HINT": "%s / %s BUYS THE LOT",
+		"SIDE_CREDIT_HINT": "%s / %s EXTENDS THE LINE",
+		"SIDE_RESCUE_DELIVER": "%s / %s: %s  -%s CR",
 	}
 	Loc.set_locale(Loc.LOCALE_EN)
 	for k in want_exact:

@@ -93,7 +93,9 @@ static func rescue_lines(controller: RunController, station: String) -> Array:
 	if docked:
 		var pv: Dictionary = rp.preview(controller, site)
 		if bool(pv["ok"]):
-			out.append({"kind": "line", "text": Loc.format_grouped("SIDE_RESCUE_DELIVER", [rescue_units_text(pv["units"]), Loc.group_digits(int(pv["fee"]))]), "tone": "rescue"})
+			var joy_p: String = InputRemap.prompt_label(M0Loop.ACT_PROJECT, InputRemap.InputMode.GAMEPAD).to_upper()
+			var key_p: String = InputRemap.prompt_label(M0Loop.ACT_PROJECT, InputRemap.InputMode.KEYBOARD_MOUSE).to_upper()
+			out.append({"kind": "line", "text": Loc.format_grouped("SIDE_RESCUE_DELIVER", [joy_p, key_p, rescue_units_text(pv["units"]), Loc.group_digits(int(pv["fee"]))]), "tone": "rescue"})
 		elif str(pv["reason"]) == RescueProject.R_NO_CARGO:
 			out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_BRING"), "tone": "rescue"})
 		else:
@@ -194,7 +196,9 @@ static func takeover_lines(controller: RunController, station: String) -> Array:
 		if str(row["bidder"]) != Takeover.PLAYER and int(row["shares"]) > 0:
 			out.append(Loc.t("SIDE_STAKE") % [Loc.maker_tag(str(row["bidder"]), str(row["bidder"]).to_upper()), int(row["shares"]), int(row["stake_bps"]) / 100])
 	if not o.is_empty() and controller.docked_at == station.to_lower() and info["your_bid"].is_empty() and mine == 0:
-		out.append(Loc.t("SIDE_BID_HINT"))
+		var joy_s: String = InputRemap.prompt_label(M0Loop.ACT_SHARES, InputRemap.InputMode.GAMEPAD).to_upper()
+		var key_s: String = InputRemap.prompt_label(M0Loop.ACT_SHARES, InputRemap.InputMode.KEYBOARD_MOUSE).to_upper()
+		out.append(Loc.t("SIDE_BID_HINT") % [joy_s, key_s])
 	return out
 
 
@@ -349,7 +353,9 @@ static func lever_notes(controller: RunController, station: String) -> Array:
 		var rate_bps: int = Levers.credit_rate_bps(w, controller)
 		out.append({"kind": "chip", "text": Loc.t("TAG_CREDIT_OFFER"), "tone": "credit"})
 		out.append({"kind": "line", "text": Loc.format_grouped("SIDE_CREDIT_OFFER", [Loc.group_digits(int(cfg["credit"]["line_cr"])), rate_bps / 100, int(cfg["credit"]["term_rounds"])]), "tone": "credit"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_CREDIT_HINT"), "tone": "credit"})
+		var joy_c: String = InputRemap.prompt_label(M0Loop.ACT_CREDIT, InputRemap.InputMode.GAMEPAD).to_upper()
+		var key_c: String = InputRemap.prompt_label(M0Loop.ACT_CREDIT, InputRemap.InputMode.KEYBOARD_MOUSE).to_upper()
+		out.append({"kind": "line", "text": Loc.t("SIDE_CREDIT_HINT") % [key_c, joy_c], "tone": "credit"})
 	# tender (Hostile Buyout Line)
 	var to: Dictionary = Takeover.tender_offer(w, id, controller)
 	if not to.is_empty() and w.distress_at(station).is_empty():
@@ -357,7 +363,9 @@ static func lever_notes(controller: RunController, station: String) -> Array:
 		out.append({"kind": "line", "text": Loc.format_grouped("SIDE_TENDER", [int(to["qty"]), Loc.group_digits(int(to["px"]))]), "tone": "tender"})
 		out.append({"kind": "line", "text": Loc.t("SIDE_SHARES_HELD") % [Takeover.shares_of(w, id, Takeover.PLAYER), Takeover.threshold_for(w, Takeover.PLAYER, controller)], "tone": "tender"})
 		if docked:
-			out.append({"kind": "line", "text": Loc.t("SIDE_SHARES_HINT"), "tone": "tender"})
+			var joy_t: String = InputRemap.prompt_label(M0Loop.ACT_SHARES, InputRemap.InputMode.GAMEPAD).to_upper()
+			var key_t: String = InputRemap.prompt_label(M0Loop.ACT_SHARES, InputRemap.InputMode.KEYBOARD_MOUSE).to_upper()
+			out.append({"kind": "line", "text": Loc.t("SIDE_SHARES_HINT") % [key_t, joy_t], "tone": "tender"})
 	# heat (task 11): what this baron remembers, and the retaliation it has queued
 	var rq: Dictionary = Heat.queued(w, id)
 	if not rq.is_empty():

@@ -49,9 +49,9 @@ CH11_INSOLVENT,Insolvent: debt %s exceeds liquidation value %s.
 CRISIS_DURATION,DURATION  %s (until round %d)
 CRISIS_SIDEBAR,CRISIS %s  %d rd left
 CRISIS_FX_ALL_BOOKS,ALL BOOKS
-CRISIS_FX_BOOK,"%s: depth x%.2f, spread x%.2f%s"
+CRISIS_FX_BOOK,"%s: depth ×%.2f, spread ×%.2f%s"
 CRISIS_FX_PRICE,", price %+.0f%%"
-CRISIS_FX_PRICE_COMPACT, price %+.0f%%
+CRISIS_FX_PRICE_COMPACT,", price %+.0f%%"
 CRISIS_FX_MARGIN,Margin calls: %.2f%% of cargo value per round
 CRISIS_FX_CAP,Orders capped at %d units
 CRISIS_FX_FEE,Trade fee %.2f%%
@@ -200,14 +200,14 @@ SIDE_YOUR_VALUE_BID,"YOUR VALUE %d CR. BID %d SHARES UP TO %d CR"
 SIDE_LAST_CLEAR,LAST CLEAR %d CR (%d SHARES)
 SIDE_STAKE,%s HOLDS %d SHARES (%d%%)
 SIDE_RECAPTURE,"BUY BACK AT %d CR A SHARE"
-SIDE_BID_HINT,L3 / F: BID VALUE (PRESS AGAIN)
+SIDE_BID_HINT,%s / %s: BID VALUE (PRESS AGAIN)
 SIDE_FLEET_CASH,FLEET CASH/DEBT: %s
 SIDE_FLEET_STRAIN,"%s INSOLVENT: %d CR VS %d DEBT, %d RDS LEFT"
 SIDE_DISTRESS_NONE,DISTRESS: NO SHARES LEFT
 SIDE_DISTRESS_SOLD,DISTRESS: LOT SOLD
 SIDE_INSOLVENT,INSOLVENT RD %d OF %d
 SIDE_SHARES_HELD,YOU HOLD %d OF %d SHARES
-SIDE_SHARES_HINT,F / L3 BUYS THE LOT
+SIDE_SHARES_HINT,%s / %s BUYS THE LOT
 HL_CORNER,"%s is cornered on %s: %d units of cover from stock, %d CR bought at the squeeze"
 HL_CORNER_UNPAID,"%s cannot pay for its cover: %d CR added to its debt"
 HL_CORNER_END,"%s: the %s corner ends"
@@ -231,7 +231,7 @@ TAG_CREDIT,CREDIT LINE
 TAG_CREDIT_OFFER,CREDIT LINE OFFER
 SIDE_CREDIT_OPEN,"OWES YOU %d CR, DUE RD %d"
 SIDE_CREDIT_OFFER,"%d CR @ %d%%, DUE IN %d RDS"
-SIDE_CREDIT_HINT,G / R3 EXTENDS THE LINE
+SIDE_CREDIT_HINT,%s / %s EXTENDS THE LINE
 TAG_TENDER,TENDER OFFER
 SIDE_TENDER,"TENDER: %d SHARES @ %d CR"
 HL_ARES_OFFER,"%s posts a defense contract: %d %s to %s within %d rounds, %d CR"
@@ -242,9 +242,9 @@ HL_ARES_SQUEEZE,"%s squeezes %s %s: price up %d%%, books thin"
 HL_ARES_MISSED,"%s: defense contract defaulted, %d CR penalty added to your debt"
 HL_ARES_RETALIATION,%s: the default penalty leaves you insolvent
 CONTRACT_BODY,"Deliver %d %s to %s by round %d."
-CONTRACT_PAY,"Pays %d CR a unit, %d CR in all, on delivery."
-CONTRACT_PENALTY,Miss it and %d CR joins your debt.
-CONTRACT_SQUEEZE,"In its last %d rounds, holding under %d %s lets the baron squeeze that book, up to +%d%%."
+CONTRACT_PAY,"Pays %s CR a unit, %s CR in all, on delivery."
+CONTRACT_PENALTY,Miss it and %s CR joins your debt.
+CONTRACT_SQUEEZE,"In the last %d rounds, holding under %d %s lets the baron hike ask prices up to +%d%%."
 SIDE_CONTRACT,"CONTRACT %d %s by rd %d"
 MAP_CONTRACT,"Contract: %d %s to %s, due round %d."
 STATION_EARTH,Kennedy Elevator
@@ -487,9 +487,9 @@ TOAST_FILLED,FILLED
 TOAST_REJECTED,REJECTED
 TOAST_NOTICE,NOTICE
 SUM_ART,RUN-END ART 4:3
-SUM_SEV_FILINGS,FILINGS x%d @ %d
+SUM_SEV_FILINGS,FILINGS ×%d @ %d
 SUM_SEV_PEAK,PEAK NET WORTH @ %s%%
-SUM_SEV_ROUNDS,FINAL CORP ROUNDS x%d @ %d
+SUM_SEV_ROUNDS,FINAL CORP ROUNDS ×%d @ %d
 SUM_SEV_BARON,BROKEN: %s @ %d
 SUM_SEV_BARONS,BARONS BROKEN x%d @ %d
 SUM_SEV_VALUE,+%d
@@ -535,7 +535,7 @@ TAG_RESCUE_PHASE,PHASE %d OF %d  %s  %s
 SIDE_RESCUE_NEED,%s %d / %d
 SIDE_RESCUE_FEE,FEE %d CR LEFT
 SIDE_RESCUE_CLOCK,CLOCK %d%%
-SIDE_RESCUE_DELIVER,PADDLE 1 / H: %s  -%d CR
+SIDE_RESCUE_DELIVER,%s / %s: %s  -%s CR
 SIDE_RESCUE_BRING,BRING WHAT THE PHASE NEEDS
 SIDE_RESCUE_BLOCKED,CANNOT DELIVER: %s (FEE %d CR)
 TAG_RESCUE_NO_ASK,SITE: NO ASK
@@ -558,7 +558,7 @@ SUM_RESC_PHASES_VALUE,%d / %d
 SUM_RESC_UNITS,UNITS HAULED
 SUM_RESC_CR,PROJECT CR PAID
 SUM_RESC_COUNT,SOL RESCUED
-SUM_RESC_COUNT_VALUE,x %d
+SUM_RESC_COUNT_VALUE,× %d
 SUM_STAB_PHASE,STABILIZER
 SUM_STAB_PHASE_VALUE,PHASE %d OF %d
 ONB_HELD,HELD
@@ -570,20 +570,20 @@ ONB_CONTINUE,A: Resume
 ONB_HINT,VIEW: Opt out of orientation
 ONB_TABS_TITLE,Press RB to open MARKET.
 ONB_TABS_1,LB/RB change tab. %s pauses the clock.
-ONB_TABS_2,Alignment begins at the order book.
+ONB_TABS_2,Start on the order book.
 ONB_ORDER_TITLE,Place your first order.
 ONB_ORDER_1,R-STICK: commodity. D-PAD: walk the ladder.
 ONB_ORDER_2,D-PAD left/right: quantity. A: submit.
 ONB_ORDER_3,Crossing the spread flips BUY/SELL.
 ONB_DEBT_TITLE,Friendly reminder: your DEBT chip is climbing.
-ONB_DEBT_1,Your burn rate is now a growth opportunity.
+ONB_DEBT_1,Interest and burn add to DEBT each round.
 ONB_DEBT_2,Burn never compounds. DOOMSDAY is the deadline.
 ONB_LEAVE_TITLE,Press A to depart.
 ONB_LEAVE_1,LT/RT: pick the destination. Review the route card.
-ONB_LEAVE_2,Light cargo attracts no raiders. Risk is a lifestyle.
+ONB_LEAVE_2,Light holds draw fewer raiders.
 ONB_SELL_TITLE,Sell your cargo here.
 ONB_SELL_1,"D-PAD to a bid, then A. Prices differ by station."
-ONB_SELL_2,No trading in transit. Plan your touchpoints.
+ONB_SELL_2,No trading in transit. Dock first to sell.
 ONB_RAID_TITLE,Incident review: a lane event occurred.
 ONB_RAID_1,"That headline was a raid or a storm: ransom, cargo or delay."
 ONB_RAID_2,Risk is on the route card before every departure.
@@ -664,7 +664,7 @@ HUD_ACT_EXECUTE,EXECUTE
 HUD_ACT_LOCKED,LOCKED
 HUD_ACT_DISMISS,DISMISS
 HL_SOVEREIGN_BRIBED,"DECREE REVOKED: Sol Cabinet bought off. Nationalization proceedings terminated."
-HL_SOVEREIGN_DEBT_CHOKED,"DECREE WITHDRAWN: Sol Treasury defaults under corporate debt leverage."
+HL_SOVEREIGN_DEBT_CHOKED,"DECREE WITHDRAWN: Sol Treasury buckles under your corporate debt."
 HL_SOVEREIGN_PRIVATIZED,"STATE PRIVATIZED: Sol System Government acquired as a wholly owned corporate subsidiary!"
 TITLE_WORDMARK,SHORT THE SUN
 TITLE_SUBTITLE,SOL EXCHANGE
@@ -676,8 +676,8 @@ TITLE_FOOTER,Short the Sun · Sol Registry. All filings are final.
 ONB_CHK_CHIP,FLIGHT CHECKLIST %d/%d
 ONB_CHK_DONE,[x] %d. %s
 ONB_CHK_TODO,[ ] %d. %s
-ONB_CHK_1,Purchase propellant at Earth
-ONB_CHK_2,Plot orbital burn to Luna
+ONB_CHK_1,Buy MACHINERY at Arcadia Foundries
+ONB_CHK_2,Depart for Agora Station or Kennedy Elevator
 ONB_CHK_3,Execute profitable trade fill
 HL_RIVAL_PRESS_TIP,"Press tip: %s is clearing manifests at %s to sail next round"
 TITLE_CAPTURE,"REGULATORY CAPTURE: %d%% (%d/%d CONSULTANTS ON RETAINER)"
@@ -714,7 +714,7 @@ COMM_NAME_CHAIR,Chairwoman Merrick
 COMM_PORTFOLIO_CHAIR,The Chair
 COMM_DESC_CHAIR,"Can only be retained after the other four. Flips the final vote to defeat dissolution and pass the Sun Privatization Act ($SOL)."
 PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest rate by 0.50%.
-PERK_DEFERRED_AUDIT_DESC,"Adds 1,800 ticks of grace period before automatic Chapter 11 filing."
+PERK_DEFERRED_AUDIT_DESC,Adds 2 rounds of grace period before automatic Chapter 11 filing.
 PERK_SEED_CAPITAL_DESC,"Adds 2,000 CR starting stake to every new corporation."
 PERK_ASSET_PROTECTION_DESC,Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 percentage points).
 PERK_FUEL_HEDGE_DESC,"Cuts departure fuel burn by 10%. Uses hold FUEL first, then buys from the station's FUEL asks."
@@ -794,6 +794,7 @@ SALVAGE_TAG_REWARD,+CR / CARGO
 SALVAGE_ACT_IGNORE,IGNORE BEACON
 SALVAGE_BRANCH_SAFE,SAFE PASS
 SALVAGE_TAG_SAFE,0 CR
+HUD_UPG_REFUSED,Drydock upgrade refused: %s
 PIRACY_EYEBROW,PIRATE AMBUSH
 PIRACY_TITLE_FALLBACK,CORSAIR DEMAND
 PIRACY_BODY,"Raiders intercept %s to %s carrying %d %s (worth %s CR)."

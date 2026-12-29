@@ -280,7 +280,7 @@ func test_the_rescued_modal_and_summary_rows() -> String:
 	for want in ["RESCUED IN ROUND", "ROUNDS OF CLOCK LEFT", "SOL RESCUED", "SOL RESCUED BONUS"]:
 		if not skeys.has(want):
 			return "summary lacks %s: %s" % [want, str(skeys)]
-	if vals["SOL RESCUED"] != "x 1":
+	if vals["SOL RESCUED"] != "× 1":
 		return "summary values: %s" % str(vals)
 	return "ok"
 

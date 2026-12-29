@@ -34,7 +34,7 @@
           "value": 1800
         }
       ],
-      "description": "Adds 1,800 ticks of grace period before automatic Chapter 11 filing."
+      "description": "Adds 2 rounds of grace period before automatic Chapter 11 filing."
     },
     {
       "id": "seed_capital",

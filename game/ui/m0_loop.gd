@@ -2170,17 +2170,24 @@ func buy_selected_upgrade() -> bool:
 		return false
 	if controller.is_in_transit() or controller.docked_at == "" or controller.is_run_over() or controller.pending_bankruptcy:
 		last_upgrade_reason = "IN_TRANSIT" if controller.is_in_transit() else "RUN_OVER"
+		if hud != null:
+			hud.post_headline_tr("HUD_UPG_REFUSED", [last_upgrade_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
 		_bump()
 		return false
 	var upg_id: String = selected_upgrade_id()
 	if upg_id == "":
 		last_upgrade_reason = "UNKNOWN_UPGRADE"
+		if hud != null:
+			hud.post_headline_tr("HUD_UPG_REFUSED", [last_upgrade_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
 		_bump()
 		return false
 	var res: Dictionary = controller.buy_upgrade(upg_id)
 	var ok: bool = bool(res.get("ok", false))
 	last_upgrade_reason = "" if ok else str(res.get("reason", ""))
 	if not ok:
+		if hud != null:
+			var reason_txt: String = last_upgrade_reason.to_lower().replace("_", " ") if last_upgrade_reason != "" else "unavailable"
+			hud.post_headline_tr("HUD_UPG_REFUSED", [reason_txt], "MARKET", "WARNING")
 		_bump()
 	return ok
 
