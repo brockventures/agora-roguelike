@@ -1276,3 +1276,122 @@ func test_start_next_run_resets_extra_reasons_and_hud() -> String:
 			return "start_next_run leaked old headline into Run 2"
 	return "ok"
 
+
+func test_credit_desk_controller_matches_m0_loop() -> String:
+	if CreditDeskController.DEBT_STEP_CR != M0Loop.DEBT_STEP_CR:
+		return "DEBT_STEP_CR mismatch"
+	for r in ["IN_TRANSIT", "RUN_OVER", "AT_LIMIT", "NO_DEBT", "NO_CR", "WOULD_BANKRUPT", "UNKNOWN"]:
+		if CreditDeskController.debt_reason_key(r) != M0Loop.debt_reason_key(r):
+			return "debt_reason_key mismatch for %s" % r
+	if bool(CreditDeskController.credit_desk_state(null)["can_borrow"]) or bool(CreditDeskController.borrow_credit(null, null)["ok"]) or bool(CreditDeskController.service_debt(null, null)["ok"]):
+		return "null controller must be refused by CreditDeskController"
+	var ctx_a := _loop(61)
+	var ctx_b := _loop(61)
+	var rc_a: RunController = ctx_a["rc"]
+	var hud_a: OrbitalHUD = ctx_a["hud"]
+	var lp_a: M0Loop = ctx_a["loop"]
+	var rc_b: RunController = ctx_b["rc"]
+	var hud_b: OrbitalHUD = ctx_b["hud"]
+	lp_a.set_tab(M0Loop.Tab.FLEET)
+	if CreditDeskController.credit_desk_state(rc_b) != lp_a.credit_desk_state():
+		return "initial credit_desk_state mismatch"
+	var heard_a: Array = []
+	var heard_b: Array = []
+	hud_a.tactile_audio.sound_played.connect(func(id, _bus, _db, _pitch): heard_a.append(id))
+	hud_b.tactile_audio.sound_played.connect(func(id, _bus, _db, _pitch): heard_b.append(id))
+	hud_a.tactile_audio.advance_time(1.0)
+	hud_b.tactile_audio.advance_time(1.0)
+	var s0_a: bool = lp_a.service_debt()
+	var s0_b: Dictionary = CreditDeskController.service_debt(rc_b, hud_b)
+	if s0_a != bool(s0_b["ok"]) or lp_a.last_debt_reason != str(s0_b["reason"]) or heard_a != heard_b:
+		return "NO_DEBT refusal mismatch: loop=%s/%s direct=%s" % [str(s0_a), lp_a.last_debt_reason, str(s0_b)]
+	heard_a.clear()
+	heard_b.clear()
+	hud_a.tactile_audio.advance_time(1.0)
+	hud_b.tactile_audio.advance_time(1.0)
+	var b1_a: bool = lp_a.borrow_credit()
+	var b1_b: Dictionary = CreditDeskController.borrow_credit(rc_b, hud_b)
+	if b1_a != bool(b1_b["ok"]) or rc_a.cr != rc_b.cr or rc_a.doomsday.principal_debt != rc_b.doomsday.principal_debt or heard_a != heard_b:
+		return "borrow_credit mismatch: loop=%d/%d direct=%d/%d" % [rc_a.cr, rc_a.doomsday.principal_debt, rc_b.cr, rc_b.doomsday.principal_debt]
+	if CreditDeskController.credit_desk_state(rc_b) != lp_a.credit_desk_state():
+		return "post-borrow credit_desk_state mismatch"
+	var p1_a: bool = lp_a.service_debt()
+	var p1_b: Dictionary = CreditDeskController.service_debt(rc_b, hud_b)
+	if p1_a != bool(p1_b["ok"]) or rc_a.cr != rc_b.cr or rc_a.doomsday.principal_debt != rc_b.doomsday.principal_debt:
+		return "service_debt mismatch"
+	if hud_a.galnet_headlines.size() != hud_b.galnet_headlines.size():
+		return "headline count mismatch: %d vs %d" % [hud_a.galnet_headlines.size(), hud_b.galnet_headlines.size()]
+	rc_a.docked_at = ""
+	rc_a.transit = {"origin": "earth", "destination": "mars", "depart_tick": 0, "arrive_tick": 900, "rounds": 1, "toll": 0}
+	rc_b.docked_at = ""
+	rc_b.transit = {"origin": "earth", "destination": "mars", "depart_tick": 0, "arrive_tick": 900, "rounds": 1, "toll": 0}
+	if CreditDeskController.credit_desk_state(rc_b) != lp_a.credit_desk_state():
+		return "in-transit credit_desk_state mismatch"
+	if lp_a.borrow_credit() != bool(CreditDeskController.borrow_credit(rc_b, hud_b)["ok"]) or lp_a.last_debt_reason != "IN_TRANSIT":
+		return "in-transit borrow_credit mismatch"
+	return "ok"
+
+
+func test_collapse_flow_matches_m0_loop() -> String:
+	if CollapseFlow.PHASE_NONE != M0Loop.PHASE_NONE or CollapseFlow.PHASE_SUMMARY != M0Loop.PHASE_SUMMARY or CollapseFlow.PHASE_HEARING != M0Loop.PHASE_HEARING or CollapseFlow.PHASE_PERKS != M0Loop.PHASE_PERKS:
+		return "PHASE_* constant mismatch"
+	if not CollapseFlow.run_summary(null).is_empty() or not CollapseFlow.perk_rows(null).is_empty() or not CollapseFlow.commission_rows(null).is_empty():
+		return "null controller must return empty containers from CollapseFlow"
+	var ctx_a := _loop(73)
+	var ctx_b := _loop(73)
+	var rc_a: RunController = ctx_a["rc"]
+	var hud_a: OrbitalHUD = ctx_a["hud"]
+	var lp_a: M0Loop = ctx_a["loop"]
+	var rc_b: RunController = ctx_b["rc"]
+	var hud_b: OrbitalHUD = ctx_b["hud"]
+	for rc in [rc_a, rc_b]:
+		rc.world = Barons.for_new_run()
+		rc.attach_policies()
+		rc.attach_contracts(true)
+		rc.attach_sovereign()
+		rc.profile.severance_points = 500
+	lp_a._attach_world()
+	lp_a._broken_ids = ["ares_heavy"]
+	rc_a.barons_broken_award = 1
+	rc_b.barons_broken_award = 1
+	if CollapseFlow.broken_baron_ids(rc_b, ["ares_heavy"], 1) != lp_a._broken_baron_ids(1):
+		return "broken_baron_ids cached mismatch"
+	if CollapseFlow.broken_baron_ids(rc_b, ["ares_heavy"], 2) != lp_a._broken_baron_ids(2):
+		return "broken_baron_ids mismatch count should return []"
+	if not CollapseFlow.broken_baron_ids(rc_b, [], 0).is_empty():
+		return "broken_baron_ids count 0 should return []"
+	if CollapseFlow.run_summary(rc_b, ["ares_heavy"]) != lp_a.run_summary():
+		return "run_summary mismatch"
+	if CollapseFlow.perk_rows(rc_b) != lp_a.perk_rows():
+		return "perk_rows mismatch"
+	if CollapseFlow.commission_rows(rc_b) != lp_a.commission_rows():
+		return "commission_rows mismatch"
+	lp_a.open_hearing()
+	var h_direct: Dictionary = CollapseFlow.open_hearing(rc_b)
+	if lp_a.collapse_phase != str(h_direct["phase"]) or lp_a.hearing_cursor != int(h_direct["hearing_cursor"]):
+		return "open_hearing mismatch: loop=%s/%d direct=%s" % [lp_a.collapse_phase, lp_a.hearing_cursor, str(h_direct)]
+	lp_a._open_perk_select()
+	var p_direct: Dictionary = CollapseFlow.open_perk_select(rc_b, lp_a.parachutes)
+	if lp_a.collapse_phase != str(p_direct["phase"]) or lp_a.perk_cursor != int(p_direct["perk_cursor"]):
+		return "open_perk_select mismatch"
+	var step_sum: Dictionary = CollapseFlow.handle_collapsed_action(rc_b, null, {"phase": CollapseFlow.PHASE_SUMMARY, "perk_cursor": 0, "hearing_cursor": 0, "hearing_done": false}, CollapseFlow.ACT_SUBMIT)
+	if not bool(step_sum["handled"]) or str(step_sum["phase"]) != CollapseFlow.PHASE_PERKS:
+		return "summary->perks transition failed: %s" % str(step_sum)
+	var rows_b: Array = CollapseFlow.perk_rows(rc_b, step_sum["parachutes"] as Parachutes)
+	var step_start: Dictionary = CollapseFlow.handle_collapsed_action(rc_b, step_sum["parachutes"] as Parachutes, {"phase": CollapseFlow.PHASE_PERKS, "perk_cursor": rows_b.size(), "hearing_cursor": 0, "hearing_done": false}, CollapseFlow.ACT_SUBMIT)
+	if not bool(step_start["handled"]) or not bool(step_start["start_next_run"]):
+		return "perks start row did not signal start_next_run: %s" % str(step_start)
+	var next_direct: RunController = CollapseFlow.prepare_next_run(rc_b, hud_b)
+	if next_direct == null or next_direct.world == null or next_direct.policies == null or not next_direct.sovereign_enabled or next_direct.contracts == null or not next_direct.contracts.auto_post_offers:
+		return "prepare_next_run did not carry over enabled systems"
+	if hud_b.gamepad_focus.current_zone != GamepadFocus.Zone.TACTICAL_MAP or hud_b.gamepad_focus.order_qty != GamepadFocus.DEFAULT_ORDER_QTY:
+		return "prepare_next_run did not reset gamepad_focus"
+	# M0Loop.start_next_run still delegates cleanly and resets loop state.
+	lp_a.last_debt_reason = "NO_DEBT"
+	var next_loop: RunController = lp_a.start_next_run()
+	if next_loop == null or lp_a.last_debt_reason != "" or lp_a.collapse_phase != M0Loop.PHASE_NONE or lp_a.tab != M0Loop.Tab.MAP:
+		return "M0Loop.start_next_run delegation failed"
+	if lp_a.has_method("rescue_need_rows"):
+		return "dead rescue_need_rows wrapper should be removed from M0Loop"
+	return "ok"
+

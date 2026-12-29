@@ -824,10 +824,6 @@ func rescue_first_site() -> String:
 	return site
 
 
-func rescue_need_rows() -> Array:
-	return DeskNotesView.rescue_need_rows(controller)
-
-
 func rescue_lines(station: String) -> Array:
 	return DeskNotesView.rescue_lines(controller, station)
 
@@ -1609,175 +1605,26 @@ var last_debt_reason: String = ""
 
 
 static func debt_reason_key(reason: String) -> String:
-	match reason:
-		"IN_TRANSIT":
-			return "FLEET_DEBT_IN_TRANSIT"
-		"RUN_OVER":
-			return "FLEET_DEBT_RUN_OVER"
-		"AT_LIMIT":
-			return "FLEET_DEBT_AT_LIMIT"
-		"NO_DEBT":
-			return "FLEET_DEBT_NO_DEBT"
-		"NO_CR":
-			return "FLEET_DEBT_NO_CR"
-		"WOULD_BANKRUPT":
-			return "FLEET_DEBT_WOULD_BANKRUPT"
-		_:
-			return "FLEET_DEBT_INVALID"
+	return CreditDeskController.debt_reason_key(reason)
 
 
-## Read-only Credit Desk state for the Fleet tab UI.
+## Read-only Credit Desk state for the Fleet tab UI (delegated to CreditDeskController).
 func credit_desk_state() -> Dictionary:
-	if controller == null or controller.doomsday == null:
-		return {
-			"docked": false,
-			"total_debt": 0,
-			"principal_debt": 0,
-			"accrued_burn": 0,
-			"accrued_interest": 0,
-			"max_principal": 0,
-			"headroom": 0,
-			"borrow_step": DEBT_STEP_CR,
-			"borrow_amount": 0,
-			"service_amount": 0,
-			"can_borrow": false,
-			"can_service": false,
-		}
-	var dd: DoomsdayClock = controller.doomsday
-	var docked: bool = not controller.is_in_transit() and controller.docked_at != ""
-	var active_run: bool = not controller.is_run_over() and not controller.pending_bankruptcy
-	var total_debt: int = dd.get_total_debt()
-	var already_insolvent: bool = bool(controller.assess()["insolvent"])
-	var max_principal: int = controller.borrow_limit_cr()
-	var headroom: int = controller.borrow_headroom_cr()
-	var borrow_amt: int = mini(DEBT_STEP_CR, headroom) if (docked and active_run and not already_insolvent) else 0
-	var can_borrow: bool = borrow_amt > 0
-	if can_borrow:
-		var snap_b: Dictionary = controller.snapshot()
-		snap_b["cr"] = controller.cr + borrow_amt
-		snap_b["doomsday"] = {
-			"principal_debt": DoomsdayClock._sat_add(dd.principal_debt, borrow_amt),
-			"accrued_interest": dd.accrued_interest,
-			"accrued_burn": dd.accrued_burn,
-		}
-		if bool(Chapter11.assess(snap_b, controller.haircut_bps())["insolvent"]):
-			can_borrow = false
-			borrow_amt = 0
-	var service_amt: int = mini(DEBT_STEP_CR, mini(maxi(0, controller.cr), total_debt)) if (docked and active_run) else 0
-	var can_service: bool = service_amt > 0
-	if can_service and not already_insolvent:
-		var rem: int = service_amt
-		var p_int: int = mini(rem, dd.accrued_interest)
-		rem -= p_int
-		var p_burn: int = mini(rem, dd.accrued_burn)
-		rem -= p_burn
-		var p_prin: int = mini(rem, dd.principal_debt)
-		var snap_s: Dictionary = controller.snapshot()
-		snap_s["cr"] = controller.cr - service_amt
-		snap_s["doomsday"] = {
-			"principal_debt": dd.principal_debt - p_prin,
-			"accrued_interest": dd.accrued_interest - p_int,
-			"accrued_burn": dd.accrued_burn - p_burn,
-		}
-		if bool(Chapter11.assess(snap_s, controller.haircut_bps())["insolvent"]):
-			can_service = false
-			service_amt = 0
-	return {
-		"docked": docked,
-		"total_debt": total_debt,
-		"principal_debt": dd.principal_debt,
-		"accrued_burn": dd.accrued_burn,
-		"accrued_interest": dd.accrued_interest,
-		"max_principal": max_principal,
-		"headroom": headroom,
-		"borrow_step": DEBT_STEP_CR,
-		"borrow_amount": borrow_amt,
-		"service_amount": service_amt,
-		"can_borrow": can_borrow,
-		"can_service": can_service,
-	}
+	return CreditDeskController.credit_desk_state(controller, DEBT_STEP_CR)
 
 
 ## Draws liquid CR against the corporation's doomsday debt credit line while docked (#252).
 func borrow_credit(amount: int = DEBT_STEP_CR) -> bool:
-	if controller == null or controller.doomsday == null or controller.is_run_over() or controller.pending_bankruptcy:
-		last_debt_reason = "RUN_OVER"
-		_bump()
-		return false
-	if controller.is_in_transit() or controller.docked_at == "":
-		last_debt_reason = "IN_TRANSIT"
-		if hud != null:
-			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
-		_bump()
-		return false
-	if amount <= 0:
-		last_debt_reason = "INVALID_AMOUNT"
-		_bump()
-		return false
-	var borrow_res: Dictionary = controller.borrow_cr(amount)
-	var added: int = int(borrow_res.get("amount", 0))
-	if not bool(borrow_res.get("ok", false)) or added <= 0:
-		var reason: String = str(borrow_res.get("reason", ""))
-		if reason == "" or reason == "LTV_LIMIT":
-			reason = "AT_LIMIT"
-		last_debt_reason = reason
-		if hud != null:
-			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
-		_bump()
-		return false
-	last_debt_reason = ""
-	if hud != null:
-		hud.post_headline_tr("HL_BORROW_CR", [Loc.group_digits(added)], "DEBT", "INFO")
-		if hud.tactile_audio != null:
-			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
-	return true
+	var res: Dictionary = CreditDeskController.borrow_credit(controller, hud, amount)
+	last_debt_reason = str(res["reason"])
+	return bool(res["ok"])
 
 
 ## Pays down corporate doomsday debt from liquid CR while docked (#252).
 func service_debt(amount: int = DEBT_STEP_CR) -> bool:
-	if controller == null or controller.doomsday == null or controller.is_run_over() or controller.pending_bankruptcy:
-		last_debt_reason = "RUN_OVER"
-		_bump()
-		return false
-	if controller.is_in_transit() or controller.docked_at == "":
-		last_debt_reason = "IN_TRANSIT"
-		if hud != null:
-			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
-		_bump()
-		return false
-	if amount <= 0:
-		last_debt_reason = "INVALID_AMOUNT"
-		_bump()
-		return false
-	if controller.doomsday.get_total_debt() <= 0:
-		last_debt_reason = "NO_DEBT"
-		if hud != null:
-			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
-		_bump()
-		return false
-	if controller.cr <= 0:
-		last_debt_reason = "NO_CR"
-		if hud != null:
-			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
-		_bump()
-		return false
-	var pay_res: Dictionary = controller.service_debt(amount)
-	var paid: int = int(pay_res.get("amount", 0))
-	if not bool(pay_res.get("ok", false)) or paid <= 0:
-		var reason: String = str(pay_res.get("reason", ""))
-		if reason == "" or reason == "INSUFFICIENT_CR":
-			reason = "NO_CR"
-		last_debt_reason = reason
-		if hud != null:
-			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
-		_bump()
-		return false
-	last_debt_reason = ""
-	if hud != null:
-		hud.post_headline_tr("HL_DEBT_SERVICED", [Loc.group_digits(paid)], "DEBT", "INFO")
-		if hud.tactile_audio != null:
-			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
-	return true
+	var res: Dictionary = CreditDeskController.service_debt(controller, hud, amount)
+	last_debt_reason = str(res["reason"])
+	return bool(res["ok"])
 
 
 ## The drydock upgrade id selected on the Fleet tab, clamped into Upgrades.ids().
@@ -2570,125 +2417,41 @@ func _bump() -> void:
 		hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
 
 
-# --- Collapse: run summary, Golden Parachutes, restart ---
+# --- Collapse: run summary, Golden Parachutes, restart (delegated to CollapseFlow) ---
 
 ## Run-end numbers for the summary screen, from what RunController already tracks.
 func run_summary() -> Dictionary:
-	if controller == null:
-		return {}
-	# The severance breakdown, re-derived from the same terms Parachutes.award_severance
-	# summed: peak share, rounds, and per-baron points are exact, the rest is filings.
-	var award: int = controller.severance_award
-	var broken: int = controller.barons_broken_award
-	var rounds: int = controller.rounds_survived_award
-	var peak_pts: int = maxi(0, controller.peak_net_worth) * Parachutes.SEVERANCE_NET_WORTH_BPS / Parachutes.BPS
-	var baron_pts: int = broken * Parachutes.SEVERANCE_PER_BARON
-	var round_pts: int = rounds * Parachutes.SEVERANCE_PER_ROUND
-	var rescue_pts: int = controller.rescue_severance_award
-	var consolation_pts: int = controller.consolation_severance_award
-	var sovereign_pts: int = controller.sovereign_severance_award if controller != null else 0
-	var filing_pts: int = maxi(0, award - peak_pts - baron_pts - round_pts - rescue_pts - consolation_pts - sovereign_pts)
-	var filings_count: int = (filing_pts / Parachutes.SEVERANCE_PER_FILING) if Parachutes.SEVERANCE_PER_FILING > 0 else 0
-	return {
-		"reason": controller.end_reason,
-		"net_worth": controller.net_worth(),
-		"peak_net_worth": controller.peak_net_worth,
-		"rounds_survived": controller.get_current_round(),
-		"corp_number": controller.corp_number,
-		"severance_awarded": controller.severance_award,
-		"severance_balance": controller.profile.severance_points,
-		"barons_broken": controller.barons_broken_award,
-		"barons_severance": baron_pts,
-		"severance_rounds": rounds,
-		"severance_rounds_pts": round_pts,
-		"severance_filings": filings_count,
-		"severance_filings_pts": filing_pts,
-		"severance_peak_pts": peak_pts,
-		"severance_rescue_pts": rescue_pts,
-		"severance_consolation_pts": consolation_pts,
-		"severance_sovereign_pts": controller.sovereign_severance_award if controller != null else 0,
-		"rescue_phases_done": controller.rescue.phases_done() if controller.rescue != null else 0,
-		"rescue_phases_total": controller.rescue.phase_count() if controller.rescue != null else 0,
-		"rescue": rescue_stats(),
-		"broken_ids": _broken_baron_ids(broken),
-		"runs_completed": controller.profile.runs_completed,
-	}
+	return CollapseFlow.run_summary(controller, _broken_ids)
 
 
 ## The barons held when the corp ended (captured by _on_collapsed), else those held now
 ## when that count matches the award; [] when the names are unknown (the summary then
 ## shows one aggregate row).
 func _broken_baron_ids(count: int) -> Array:
-	if count <= 0:
-		return []
-	if _broken_ids.size() == count:
-		return _broken_ids.duplicate()
-	if controller != null and controller.world != null:
-		var held: Array = controller.world.held_by(Takeover.PLAYER)
-		if held.size() == count:
-			return held
-	return []
+	return CollapseFlow.broken_baron_ids(controller, _broken_ids, count)
 
 
 ## Golden Parachutes rows (enabled perks by tier then id) with live buy state
 ## from Parachutes.can_buy (requires, requires_any, cost).
 func perk_rows() -> Array:
-	var rows: Array = []
 	if controller == null:
-		return rows
-	if parachutes == null:
-		parachutes = Parachutes.load()
-	for id in parachutes.perks:
-		var perk: Dictionary = parachutes.perks[id]
-		if not bool(perk["enabled"]):
-			continue
-		var check: Dictionary = parachutes.can_buy(controller.profile, str(id))
-		rows.append({
-			"id": str(id),
-			"name": str(perk["name"]),
-			"description": str(perk.get("description", "")),
-			"branch": str(perk["branch"]),
-			"tier": int(perk["tier"]),
-			"cost": int(perk["cost"]),
-			"requires": (perk.get("requires", []) as Array).duplicate(),
-			"requires_any": (perk.get("requires_any", []) as Array).duplicate(),
-			"owned": controller.profile.has_unlock(str(id)),
-			"can_buy": bool(check["ok"]),
-			"reasons": (check.get("reasons", []) as Array).duplicate(),
-		})
-	rows.sort_custom(func(a, b): return [a["tier"], a["id"]] < [b["tier"], b["id"]])
-	return rows
+		return []
+	parachutes = CollapseFlow.ensure_parachutes(parachutes)
+	return CollapseFlow.perk_rows(controller, parachutes)
 
 
 ## Commission hearing rows (#149): the 5 commissioners in file order with live retain eligibility.
 func commission_rows() -> Array:
-	var out: Array = []
-	if controller == null or controller.profile == null:
-		return out
-	var p: MetaProfile = controller.profile
-	for id in Commission.ids():
-		var check: Dictionary = Commission.can_retain(p, id)
-		out.append({
-			"id": id,
-			"cost": Commission.cost(id),
-			"retained": p.consultants.has(id),
-			"can_retain": bool(check["ok"]),
-			"reason": str(check["reason"]),
-		})
-	return out
+	return CollapseFlow.commission_rows(controller)
 
 
 ## Opens the Ministry of Commerce hearing phase inside OVERLAY_COLLAPSED (#149).
 func open_hearing() -> void:
-	var rows: Array = commission_rows()
-	hearing_cursor = rows.size()
-	for i in rows.size():
-		if bool(rows[i]["can_retain"]):
-			hearing_cursor = i
-			break
+	var h_open: Dictionary = CollapseFlow.open_hearing(controller)
+	hearing_cursor = int(h_open["hearing_cursor"])
 	if overlay_state != OVERLAY_COLLAPSED:
 		_set_overlay(OVERLAY_COLLAPSED)
-	_set_phase(PHASE_HEARING)
+	_set_phase(str(h_open["phase"]))
 
 
 func _set_phase(phase: String) -> void:
@@ -2701,107 +2464,45 @@ func _set_phase(phase: String) -> void:
 ## select up/down move the cursor and A on a perk buys it. Something is always
 ## accepted (A), so the screen can never soft-lock.
 func _collapsed_action(action: String) -> bool:
-	if controller == null:
-		return false
-	var is_win: bool = controller.is_rescued() or controller.is_sovereign_buyout()
-	if collapse_phase == PHASE_NONE:
-		_set_phase(PHASE_SUMMARY)
-	if collapse_phase == PHASE_SUMMARY:
-		if action != ACT_SUBMIT:
-			return false
-		if is_win:
-			open_hearing()
-		else:
-			_open_perk_select()
-		return true
-	if collapse_phase == PHASE_HEARING:
-		var c_rows: Array = commission_rows()
-		match action:
-			ACT_UP:
-				hearing_cursor = maxi(0, hearing_cursor - 1)
-				return true
-			ACT_DOWN:
-				hearing_cursor = mini(c_rows.size(), hearing_cursor + 1)
-				return true
-			ACT_SUBMIT:
-				if hearing_cursor >= c_rows.size() or Commission.dissolution_fails(controller.profile):
-					_hearing_done = true
-					if is_win:
-						_open_perk_select()
-					else:
-						start_next_run()
-					return true
-				var res_c: Dictionary = Commission.retain(controller.profile, str(c_rows[hearing_cursor]["id"]))
-				if bool(res_c["ok"]):
-					controller._apply_commission()
-				else:
-					_bump()
-				return bool(res_c["ok"])
-			ACT_CANCEL:
-				_set_phase(PHASE_SUMMARY if is_win else PHASE_PERKS)
-				return true
-		return false
-	var rows: Array = perk_rows()
-	match action:
-		ACT_UP:
-			perk_cursor = maxi(0, perk_cursor - 1)
-			return true
-		ACT_DOWN:
-			perk_cursor = mini(rows.size(), perk_cursor + 1)
-			return true
-		ACT_SUBMIT:
-			if perk_cursor >= rows.size():
-				start_next_run()
-				return true
-			var res: Dictionary = parachutes.buy(controller.profile, str(rows[perk_cursor]["id"]))
-			if not bool(res["ok"]):
-				_bump()
-			return bool(res["ok"])
-		ACT_CANCEL:
-			_set_phase(PHASE_HEARING if is_win else PHASE_SUMMARY)
-			return true
-	return false
+	var res: Dictionary = CollapseFlow.handle_collapsed_action(controller, parachutes, {
+		"phase": collapse_phase,
+		"perk_cursor": perk_cursor,
+		"hearing_cursor": hearing_cursor,
+		"hearing_done": _hearing_done,
+	}, action)
+	parachutes = res["parachutes"] as Parachutes
+	perk_cursor = int(res["perk_cursor"])
+	hearing_cursor = int(res["hearing_cursor"])
+	_hearing_done = bool(res["hearing_done"])
+	if bool(res["open_overlay_collapsed"]) and overlay_state != OVERLAY_COLLAPSED:
+		_set_overlay(OVERLAY_COLLAPSED)
+	if not bool(res["start_next_run"]):
+		_set_phase(str(res["phase"]))
+	if bool(res["bump"]):
+		_bump()
+	if bool(res["start_next_run"]):
+		start_next_run()
+	return bool(res["handled"])
 
 
 func _open_perk_select() -> void:
-	var rows: Array = perk_rows()
-	perk_cursor = rows.size()
-	for i in rows.size():
-		if bool(rows[i]["can_buy"]):
-			perk_cursor = i
-			break
-	_set_phase(PHASE_PERKS)
+	parachutes = CollapseFlow.ensure_parachutes(parachutes)
+	var p_open: Dictionary = CollapseFlow.open_perk_select(controller, parachutes)
+	perk_cursor = int(p_open["perk_cursor"])
+	_set_phase(str(p_open["phase"]))
 
 
 ## Starts a fresh run from the collapsed one: same profile (so the perks bought
 ## above become RunController modifiers), new seed, fresh books, docked at the
 ## M0 station. Returns the new controller.
 func start_next_run() -> RunController:
-	if controller == null or hud == null:
+	var rc: RunController = CollapseFlow.prepare_next_run(controller, hud)
+	if rc == null:
 		return null
-	var rc: RunController = controller.next_run()
 	focus_trap = {}  # a new run starts on its own defaults, not the old corp's focus
 	_broken_ids = []
-	if controller.world != null:
-		rc.world = Barons.for_new_run()  # a new Sol: fresh barons
-	if controller.policies != null:
-		rc.attach_policies()  # a new corp, a new run: no policies held, none pending (#160)
-	if controller.sovereign_enabled:
-		rc.attach_sovereign()  # #33: Secret Final Boss stays active on Run 2+
-	if controller.contracts != null:
-		rc.attach_contracts(controller.contracts.auto_post_offers)  # #216/#259: keep delivery contracts active on Run 2+
-	hud.bind_controller(rc)
 	market = StationMarket.new()
 	tab = Tab.MAP
-	hud.close_trading_overlay()
-	hud.reset_for_new_run()
-	hud.gamepad_focus.set_zone(GamepadFocus.Zone.TACTICAL_MAP)
-	hud.gamepad_focus.active_side = GamepadFocus.OrderSide.BUY
-	hud.gamepad_focus.ladder_index = 0
-	hud.gamepad_focus.order_qty = GamepadFocus.DEFAULT_ORDER_QTY
-	hud.gamepad_focus.last_executed_order = {}
-	hud.gamepad_focus.last_rejection_reason = ""
-	hud.gamepad_focus.last_rejection_payload = {}
 	last_depart_reason = ""
 	last_depart_check = {}
 	last_debt_reason = ""
