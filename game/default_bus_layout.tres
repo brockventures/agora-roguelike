@@ -1,6 +1,14 @@
-[gd_resource type="AudioBusLayout" format=3]
+[gd_resource type="AudioBusLayout" load_steps=2 format=3]
+
+[sub_resource type="AudioEffectLimiter" id="AudioEffectLimiter_master"]
+resource_name = "Limiter"
+ceiling_db = -0.3
+threshold_db = -1.5
+soft_clip_db = 2.0
 
 [resource]
+bus/0/effect/0/effect = SubResource("AudioEffectLimiter_master")
+bus/0/effect/0/enabled = true
 bus/1/name = &"UI_SFX"
 bus/1/solo = false
 bus/1/mute = false

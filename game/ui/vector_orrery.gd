@@ -318,8 +318,14 @@ func get_radar_sweep_beam() -> Dictionary:
 	}
 
 ## Compiles dictionary of CRT shader uniforms ready for ShaderMaterial.
-func get_crt_shader_uniforms() -> Dictionary:
-	var pal := get_palette()
+func get_crt_shader_uniforms(preset_name: String = "", reduced_motion: bool = false) -> Dictionary:
+	var pal := get_palette(preset_name)
+	var tint_val: Variant = pal["phosphor_tint"]
+	var tint_color: Color = Color.WHITE
+	if tint_val is Color:
+		tint_color = tint_val
+	elif tint_val is Array and tint_val.size() >= 4:
+		tint_color = Color(float(tint_val[0]), float(tint_val[1]), float(tint_val[2]), float(tint_val[3]))
 	var uniforms: Dictionary = {
 		"enabled": crt_enabled,
 		"scanline_count": 400.0,
@@ -330,13 +336,16 @@ func get_crt_shader_uniforms() -> Dictionary:
 		"aberration_amount": 0.003,
 		"phosphor_glow": 0.18,
 		"flicker_speed": 15.0,
-		"flicker_intensity": 0.012,
-		"phosphor_tint": pal["phosphor_tint"]
+		"flicker_intensity": 0.0 if reduced_motion else 0.012,
+		"phosphor_tint": tint_color
 	}
 
 	# Apply overrides
 	for k in crt_param_overrides.keys():
 		uniforms[k] = crt_param_overrides[k]
+
+	if reduced_motion:
+		uniforms["flicker_intensity"] = 0.0
 
 	return uniforms
 

@@ -145,14 +145,19 @@ static func draw_flat_disc(ci: CanvasItem, center: Vector2, radius: float, fill:
 
 ## The panel StyleBox of a theme variation, so code-built panels share the .tres styles.
 static func panel_style(variation: String) -> StyleBox:
-	return load_theme().get_stylebox("panel", variation)
+	var t := load_theme()
+	if t == null:
+		return null
+	return t.get_stylebox("panel", variation)
 
 
 ## Gives a code-built Panel one of the theme's variations. The style is also set as
 ## the node's own override so it resolves before the node is in the tree.
 static func style_panel(p: Panel, variation: String) -> void:
 	p.theme_type_variation = StringName(variation)
-	p.add_theme_stylebox_override("panel", panel_style(variation))
+	var sb := panel_style(variation)
+	if sb != null:
+		p.add_theme_stylebox_override("panel", sb)
 
 
 ## WCAG relative luminance and contrast ratio, shared by the tests and any caller that

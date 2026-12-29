@@ -5,7 +5,7 @@ config_version=5
 config/name="Short the Sun"
 config/features=PackedStringArray("4.7")
 run/main_scene="res://scenes/title.tscn"
-run/max_fps=60
+run/max_fps=0
 
 [autoload]
 
@@ -16,6 +16,7 @@ window/size/viewport_width=1280
 window/size/viewport_height=800
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
+window/vsync/vsync_mode=1
 
 [input]
 
@@ -158,3 +159,8 @@ pseudolocalization/double_vowels=true
 pseudolocalization/expansion_ratio=0.3
 pseudolocalization/prefix="["
 pseudolocalization/suffix="]"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+2d/snap/snap_2d_transforms_to_pixel=true

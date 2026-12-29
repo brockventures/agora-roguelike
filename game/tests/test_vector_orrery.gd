@@ -198,8 +198,27 @@ func test_crt_shader_uniforms() -> String:
 
 	if u["scanline_count"] != 400.0:
 		return "Default scanline_count should be 400.0 (800p height target)"
-	if u["phosphor_tint"] != [1.0, 0.82, 0.4, 1.0]:
+	if not (u["phosphor_tint"] is Color):
+		return "phosphor_tint uniform should be Color, got %s" % str(typeof(u["phosphor_tint"]))
+	if not (u["phosphor_tint"] as Color).is_equal_approx(Color(1.0, 0.82, 0.4, 1.0)):
 		return "Amber phosphor tint mismatch: %s" % str(u["phosphor_tint"])
+
+	# 1-arg palette override compatibility
+	var u_cyan := orrery.get_crt_shader_uniforms("CYAN_MIL_SPEC")
+	if not (u_cyan["phosphor_tint"] is Color) or not (u_cyan["phosphor_tint"] as Color).is_equal_approx(Color(0.65, 0.92, 1.0, 1.0)):
+		return "1-arg CYAN_MIL_SPEC phosphor tint mismatch: %s" % str(u_cyan["phosphor_tint"])
+
+	# 2-arg reduced_motion disables flicker even with override set
+	if u["flicker_intensity"] <= 0.0:
+		return "Default flicker_intensity should be > 0 when reduced_motion is false"
+	var u_rm := orrery.get_crt_shader_uniforms("AMBER_P1", true)
+	if u_rm["flicker_intensity"] != 0.0:
+		return "flicker_intensity should be 0.0 when reduced_motion is true, got %s" % str(u_rm["flicker_intensity"])
+	orrery.set_crt_param("flicker_intensity", 0.05)
+	var u_rm_override := orrery.get_crt_shader_uniforms("", true)
+	if u_rm_override["flicker_intensity"] != 0.0:
+		return "reduced_motion must force flicker_intensity=0.0 even with param override"
+	orrery.reset_crt_params()
 
 	# Test overrides
 	orrery.set_crt_param("scanline_intensity", 0.45)
@@ -233,6 +252,10 @@ func test_shader_file_integrity() -> String:
 		return "Shader missing curvature uniform"
 	if not code.contains("uniform float aberration_amount"):
 		return "Shader missing aberration_amount uniform"
+	if not code.contains("vec4 center = texture(TEXTURE, curved_uv);") or not code.contains("center.g") or not code.contains("center.a"):
+		return "Shader should sample curved_uv once into center and read center.g/center.a"
+	if code.count("texture(TEXTURE, curved_uv)") != 1:
+		return "Shader should have exactly 1 bare center texture(TEXTURE, curved_uv) lookup"
 
 	# Test Godot resource loader parses the shader successfully
 	var res = ResourceLoader.load(shader_path)

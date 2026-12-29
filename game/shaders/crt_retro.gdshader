@@ -32,11 +32,10 @@ void fragment() {
 			COLOR = vec4(0.0, 0.0, 0.0, 1.0);
 		} else {
 			// Chromatic aberration (RGB split)
+			vec4 center = texture(TEXTURE, curved_uv);
 			float r = texture(TEXTURE, curved_uv + vec2(aberration_amount, 0.0)).r;
-			float g = texture(TEXTURE, curved_uv).g;
 			float b = texture(TEXTURE, curved_uv - vec2(aberration_amount, 0.0)).b;
-			float a = texture(TEXTURE, curved_uv).a;
-			vec4 col = vec4(r, g, b, a);
+			vec4 col = vec4(r, center.g, b, center.a);
 
 			// Phosphor boost
 			col.rgb += col.rgb * phosphor_glow;

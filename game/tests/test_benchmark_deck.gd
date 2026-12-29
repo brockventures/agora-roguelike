@@ -72,13 +72,82 @@ func test_viewport_geometry_and_16_10_scaling() -> String:
 
 func test_60_fps_target_and_frame_budget() -> String:
 	var max_fps = ProjectSettings.get_setting("application/run/max_fps")
-	if max_fps != 60:
-		return "Expected application/run/max_fps=60, got %s" % str(max_fps)
+	if max_fps != 0:
+		return "Expected application/run/max_fps=0 (VSync-paced), got %s" % str(max_fps)
 
-	var frame_time_budget: float = 1000.0 / float(max_fps)
+	var vsync_mode = ProjectSettings.get_setting("display/window/vsync/vsync_mode")
+	if vsync_mode != 1:
+		return "Expected display/window/vsync/vsync_mode=1, got %s" % str(vsync_mode)
+
+	var frame_time_budget: float = 1000.0 / 60.0
 	if absf(frame_time_budget - FRAME_BUDGET_MS) > 0.01:
 		return "Frame time budget calculation mismatch: %f" % frame_time_budget
 
+	return "ok"
+
+
+func test_gl_compatibility_renderer_and_pixel_snap() -> String:
+	var method = ProjectSettings.get_setting("rendering/renderer/rendering_method")
+	if method != "gl_compatibility":
+		return "Expected rendering_method='gl_compatibility', got %s" % str(method)
+	var snap = ProjectSettings.get_setting("rendering/2d/snap/snap_2d_transforms_to_pixel")
+	if snap != true:
+		return "Expected snap_2d_transforms_to_pixel=true, got %s" % str(snap)
+	return "ok"
+
+
+func test_main_subviewport_update_when_visible() -> String:
+	var text := FileAccess.get_file_as_string("res://scenes/main.tscn")
+	if text.is_empty():
+		return "Failed to read res://scenes/main.tscn"
+	var sv_idx := text.find('[node name="SubViewport" type="SubViewport"')
+	if sv_idx == -1:
+		return "Missing SubViewport node in res://scenes/main.tscn"
+	var next_node_idx := text.find("[node ", sv_idx + 1)
+	var sv_block := text.substr(sv_idx) if next_node_idx == -1 else text.substr(sv_idx, next_node_idx - sv_idx)
+	if not sv_block.contains("render_target_update_mode = 2"):
+		return "Expected SubViewport render_target_update_mode = 2 (UPDATE_WHEN_VISIBLE) in main.tscn"
+	if sv_block.contains("render_target_update_mode = 4"):
+		return "SubViewport still uses render_target_update_mode = 4 (UPDATE_ALWAYS) in main.tscn"
+	return "ok"
+
+
+func test_master_bus_limiter_configured() -> String:
+	var layout := load("res://default_bus_layout.tres") as AudioBusLayout
+	if layout == null:
+		return "Failed to load res://default_bus_layout.tres"
+	var text := FileAccess.get_file_as_string("res://default_bus_layout.tres")
+	if not text.contains("AudioEffectLimiter"):
+		return "default_bus_layout.tres missing AudioEffectLimiter"
+	if AudioServer.get_bus_effect_count(0) < 1:
+		return "Master bus has no effects attached"
+	var fx := AudioServer.get_bus_effect(0, 0) as AudioEffectLimiter
+	if fx == null:
+		return "Master bus effect 0 is not AudioEffectLimiter"
+	if not AudioServer.is_bus_effect_enabled(0, 0):
+		return "Master bus limiter is disabled"
+	if absf(fx.ceiling_db - (-0.3)) > 0.01:
+		return "Expected limiter ceiling_db=-0.3, got %f" % fx.ceiling_db
+	if absf(fx.threshold_db - (-1.5)) > 0.01:
+		return "Expected limiter threshold_db=-1.5, got %f" % fx.threshold_db
+	if absf(fx.soft_clip_db - 2.0) > 0.01:
+		return "Expected limiter soft_clip_db=2.0, got %f" % fx.soft_clip_db
+	return "ok"
+
+
+func test_hud_theme_null_guards_present() -> String:
+	var src := FileAccess.get_file_as_string("res://ui/hud_theme.gd")
+	if not src.contains("if t == null:") or not src.contains("return null"):
+		return "HudTheme.panel_style missing null guard when load_theme() returns null"
+	if not src.contains("var sb := panel_style(variation)") or not src.contains("if sb != null:"):
+		return "HudTheme.style_panel missing null guard when panel_style() returns null"
+	if FileAccess.file_exists("res://.godot/imported/Archivo-VF.ttf-0076b271ef3f13a5a6d62bdcdc2ecff3.fontdata"):
+		var p := Panel.new()
+		HudTheme.style_panel(p, "HeaderPanel")
+		var ok_style := p.has_theme_stylebox_override("panel")
+		p.free()
+		if not ok_style:
+			return "HudTheme.style_panel did not apply HeaderPanel stylebox"
 	return "ok"
 
 

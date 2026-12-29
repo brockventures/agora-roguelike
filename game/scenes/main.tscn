@@ -42,7 +42,7 @@ stretch = true
 [node name="SubViewport" type="SubViewport" parent="ViewportContainer"]
 handle_input_locally = false
 size = Vector2i(1280, 800)
-render_target_update_mode = 4
+render_target_update_mode = 2
 
 [node name="Background" type="ColorRect" parent="ViewportContainer/SubViewport"]
 anchors_preset = 15
