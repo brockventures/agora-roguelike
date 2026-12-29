@@ -444,11 +444,29 @@ static func prompts(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 		out.append([btn_a, Loc.t("HUD_PROMPT_NEXT")])
 	elif not in_transit:
 		if on_map:
-			if controller != null and hud != null and hud.active_station != controller.docked_at:
+			if loop != null:
+				var map_act: Dictionary = loop.focused_map_action()
+				if not map_act.is_empty():
+					var lbl_key: String = str(map_act.get("label_key", "HUD_PROMPT_DEPART"))
+					var enabled: bool = bool(map_act.get("enabled", true))
+					out.append([btn_a, Loc.t(lbl_key) if enabled else Loc.t("HUD_ACT_LOCKED")])
+			elif controller != null and hud != null and hud.active_station != controller.docked_at:
 				out.append([btn_a, Loc.t("HUD_PROMPT_DEPART")])
 		elif on_fleet:
-			var can_fit: bool = bool(FleetView.can_buy_upgrade(controller, loop.selected_upgrade_id()).get("ok", false))
-			out.append([btn_a, Loc.t("HUD_PROMPT_FIT") if can_fit else Loc.t("HUD_ACT_LOCKED")])
+			var fl_sec: int = loop.fleet_section if loop != null else M0Loop.FleetSection.DRYDOCK
+			if fl_sec == M0Loop.FleetSection.DRYDOCK:
+				var can_fit: bool = bool(FleetView.can_buy_upgrade(controller, loop.selected_upgrade_id()).get("ok", false))
+				out.append([btn_a, Loc.t("HUD_PROMPT_FIT") if can_fit else Loc.t("HUD_ACT_LOCKED")])
+			elif fl_sec == M0Loop.FleetSection.CONTRACTS:
+				var offer: Dictionary = loop.selected_contract_offer()
+				var can_acc: bool = not offer.is_empty() and bool(FleetView.can_accept_contract(controller, str(offer.get("id", ""))).get("ok", false))
+				out.append([btn_a, Loc.t("HUD_PROMPT_ACCEPT") if can_acc else Loc.t("HUD_ACT_LOCKED")])
+			elif fl_sec == M0Loop.FleetSection.CREDIT_DESK:
+				var cd: Dictionary = loop.credit_desk_state()
+				if clampi(loop.credit_cursor, 0, 1) == 0:
+					out.append([btn_a, Loc.t("HUD_PROMPT_BORROW") if bool(cd.get("can_borrow", false)) else Loc.t("HUD_ACT_LOCKED")])
+				else:
+					out.append([btn_a, Loc.t("HUD_PROMPT_PAY_DEBT") if bool(cd.get("can_service", false)) else Loc.t("HUD_ACT_LOCKED")])
 		else:
 			var can_sub: bool = bool(can_submit_override) if can_submit_override != null else (hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order())
 			var auction_open: bool = false
@@ -481,6 +499,11 @@ func ticket_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, o
 	var queued_auction_count: int = 0
 	if controller != null and controller.world != null and controller.docked_at != "":
 		queued_auction_count = controller.world.auction_orders(controller.docked_at, controller.get_current_round(), controller.run_seed).size()
+	var map_act: Dictionary = loop.focused_map_action() if (loop != null and loop.tab == M0Loop.Tab.MAP) else {}
+	var fl_sec: int = loop.fleet_section if (loop != null and loop.tab == M0Loop.Tab.FLEET) else -1
+	var fl_ctr: int = loop.contract_cursor if fl_sec == M0Loop.FleetSection.CONTRACTS else -1
+	var fl_crd: int = loop.credit_cursor if fl_sec == M0Loop.FleetSection.CREDIT_DESK else -1
+	var fl_cd: Dictionary = loop.credit_desk_state() if fl_sec == M0Loop.FleetSection.CREDIT_DESK else {}
 	return [
 		controller.get_instance_id() if controller != null else 0,
 		hud.get_market_version(),
@@ -506,6 +529,15 @@ func ticket_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, o
 		audit_rem,
 		int(loop.tab) if loop != null else -1,
 		loop.selected_upgrade_id() if (loop != null and loop.tab == M0Loop.Tab.FLEET) else "",
+		loop.map_action_cursor if (loop != null and loop.tab == M0Loop.Tab.MAP) else -1,
+		str(map_act.get("id", "")),
+		str(map_act.get("label_key", "")),
+		bool(map_act.get("enabled", true)),
+		fl_sec,
+		fl_ctr,
+		fl_crd,
+		bool(fl_cd.get("can_borrow", false)),
+		bool(fl_cd.get("can_service", false)),
 		onb_hold,
 		Loc.current(),
 		_kit.text_scale,
@@ -742,7 +774,7 @@ func build_card(p_card_panel: Panel, kit: HudKit, scrollers: Array) -> void:
 	hide.visible = false
 	notes_view["hide"] = hide
 	notes_view["entries"] = []
-	card["notes"] = {"view": notes_view, "chips": [], "lines": []}
+	card["notes"] = {"view": notes_view, "chips": [], "lines": [], "action_bgs": [], "action_labels": [], "action_hits": []}
 
 
 ## One desk-notes entry for the selected book: baron tags as chips, the rest as lines.
@@ -818,18 +850,23 @@ func card_notes(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb_no
 	return out
 
 
-## Fills a notes view (pooled chips and wrapping lines) and sizes its content.
+## Fills a notes view (pooled chips, contextual map actions, and wrapping lines) and sizes its content.
 func notes_fill(n: Dictionary, entries: Array, width: float, text_scale: float) -> void:
 	var content: Control = n["view"]["content"]
 	var chips: Array = n["chips"]
 	var lines: Array = n["lines"]
+	var action_bgs: Array = n.get("action_bgs", [])
+	var action_labels: Array = n.get("action_labels", [])
+	var action_hits: Array = []
 	var ci: int = 0
 	var li: int = 0
+	var ai: int = 0
 	var y: float = 0.0
 	var spans: Array = []
 	for e in entries:
 		var top: float = y
-		if str(e["kind"]) == "chip":
+		var kind: String = str(e["kind"])
+		if kind == "chip":
 			if ci >= chips.size():
 				chips.append(_kit.tag(content, "NoteChip%d" % ci))
 			var chip: HudKit.Plate = chips[ci]
@@ -839,6 +876,36 @@ func notes_fill(n: Dictionary, entries: Array, width: float, text_scale: float) 
 			chip.position = Vector2(0.0, y)
 			y += chip.size.y + 4.0
 			spans.append([top, top + chip.size.y])
+		elif kind == "map_action":
+			if ai >= action_bgs.size():
+				var abg: HudKit.Plate = _kit.plate(content, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+				abg.name = "NoteActionBg%d" % ai
+				action_bgs.append(abg)
+				var al: Label = _kit.label(content, "NoteActionLabel%d" % ai, HudTheme.ROLE_LABEL, 13, PAPER_TEXT_COLOR)
+				al.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+				action_labels.append(al)
+			var bg: HudKit.Plate = action_bgs[ai]
+			var lbl: Label = action_labels[ai]
+			ai += 1
+			var focused: bool = bool(e.get("focused", false))
+			var enabled: bool = bool(e.get("enabled", true))
+			var txt: String = ("› " if focused else "  ") + str(e["text"])
+			_kit.fit_text(lbl, txt, maxf(40.0, width - 16.0))
+			var row_h: float = maxf(24.0, HudKit.line_height(lbl) + 6.0)
+			bg.visible = true
+			bg.position = Vector2(0.0, y)
+			bg.size = Vector2(width, row_h)
+			bg.fill = HudTheme.OCHRE if focused else HudTheme.PAPER_DEEP
+			bg.edge = HudTheme.INK
+			bg.border = 2.0 if focused else 1.0
+			bg.queue_redraw()
+			lbl.visible = true
+			lbl.add_theme_color_override("font_color", HudTheme.INK if (enabled or focused) else HudTheme.SLATE)
+			lbl.position = Vector2(8.0, y)
+			lbl.size = Vector2(maxf(40.0, width - 16.0), row_h)
+			action_hits.append({"id": str(e.get("id", "")), "rect": Rect2(bg.position, bg.size)})
+			y += row_h + 4.0
+			spans.append([top, top + row_h])
 		else:
 			if li >= lines.size():
 				var nl: Label = _kit.label(content, "NoteLine%d" % li, HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR)
@@ -857,11 +924,36 @@ func notes_fill(n: Dictionary, entries: Array, width: float, text_scale: float) 
 			y += h + 4.0
 			spans.append([top, top + h])
 	n["view"]["entries"] = spans
+	n["action_bgs"] = action_bgs
+	n["action_labels"] = action_labels
+	n["action_hits"] = action_hits
 	for i in range(ci, chips.size()):
 		(chips[i] as CanvasItem).visible = false
 	for i in range(li, lines.size()):
 		(lines[i] as CanvasItem).visible = false
+	for i in range(ai, action_bgs.size()):
+		(action_bgs[i] as CanvasItem).visible = false
+		(action_labels[i] as CanvasItem).visible = false
 	content.size = Vector2(width, maxf(0.0, y - 4.0))
+
+
+## Returns the action id of a contextual Map desk action hit at `card_local_pos`, or "".
+func hit_test_map_action(card_local_pos: Vector2) -> String:
+	var n: Dictionary = card.get("notes", {})
+	if n.is_empty():
+		return ""
+	var view: Dictionary = n.get("view", {})
+	var clip: Control = view.get("clip") as Control
+	var content: Control = view.get("content") as Control
+	if clip == null or content == null or not clip.visible:
+		return ""
+	var content_pos: Vector2 = card_local_pos - clip.position - content.position
+	if not Rect2(Vector2.ZERO, clip.size).has_point(card_local_pos - clip.position):
+		return ""
+	for h in n.get("action_hits", []):
+		if (h["rect"] as Rect2).has_point(content_pos):
+			return str(h.get("id", ""))
+	return ""
 
 
 func card_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onboarding: Onboarding, onb_hold: String, onb_shown_size: int, modal_has_focus: bool, text_scale: float) -> Array:

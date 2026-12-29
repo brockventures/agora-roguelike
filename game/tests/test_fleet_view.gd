@@ -114,17 +114,34 @@ func test_dpad_walks_the_hulls_on_the_fleet_tab_only() -> String:
 	lp.set_tab(M0Loop.Tab.FLEET)
 	var ladder: int = f.ladder_index
 	var qty: int = f.order_qty
+	# Default section is DRYDOCK; step LEFT into HULLS to walk hulls vertically.
+	if lp.fleet_section != M0Loop.FleetSection.DRYDOCK:
+		return "FLEET should start on DRYDOCK section, got %d" % lp.fleet_section
+	if not lp.dispatch_action(M0Loop.ACT_LEFT) or lp.fleet_section != M0Loop.FleetSection.HULLS:
+		return "left from DRYDOCK should move to HULLS section"
+	if lp.dispatch_action(M0Loop.ACT_LEFT):
+		return "left at HULLS must clamp"
 	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.fleet_cursor != 1:
-		return "down should select hull 2, got %d" % lp.fleet_cursor
+		return "down in HULLS should select hull 2, got %d" % lp.fleet_cursor
 	lp.dispatch_action(M0Loop.ACT_DOWN)
 	if lp.dispatch_action(M0Loop.ACT_DOWN) or lp.fleet_cursor != 2:
 		return "down at the last hull is a no-op, cursor %d" % lp.fleet_cursor
 	if not lp.dispatch_action(M0Loop.ACT_UP) or lp.fleet_cursor != 1:
 		return "up should step back"
-	if lp.dispatch_action(M0Loop.ACT_LEFT) or lp.dispatch_action(M0Loop.ACT_COMMODITY_NEXT) or lp.dispatch_action(M0Loop.ACT_COMMODITY_PREV):
-		return "left at first upgrade and commodity actions stay inert on FLEET"
-	if not lp.dispatch_action(M0Loop.ACT_RIGHT) or lp.fleet_cursor != 1 or lp.upgrade_cursor != 1:
-		return "right on FLEET walks drydock upgrades without moving fleet_cursor"
+	if lp.dispatch_action(M0Loop.ACT_COMMODITY_NEXT) or lp.dispatch_action(M0Loop.ACT_COMMODITY_PREV):
+		return "commodity actions stay inert on FLEET"
+	if not lp.dispatch_action(M0Loop.ACT_RIGHT) or lp.fleet_section != M0Loop.FleetSection.DRYDOCK or lp.fleet_cursor != 1:
+		return "right from HULLS should enter DRYDOCK without moving fleet_cursor"
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.fleet_cursor != 1 or lp.upgrade_cursor != 1:
+		return "down in DRYDOCK walks drydock upgrades without moving fleet_cursor"
+	if not lp.dispatch_action(M0Loop.ACT_RIGHT) or lp.fleet_section != M0Loop.FleetSection.CONTRACTS:
+		return "right from DRYDOCK should enter CONTRACTS"
+	if not lp.dispatch_action(M0Loop.ACT_RIGHT) or lp.fleet_section != M0Loop.FleetSection.CREDIT_DESK:
+		return "right from CONTRACTS should enter CREDIT_DESK"
+	if lp.dispatch_action(M0Loop.ACT_RIGHT):
+		return "right at CREDIT_DESK must clamp"
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.credit_cursor != 1:
+		return "down in CREDIT_DESK should select Pay Debt"
 	if f.ladder_index != ladder or f.order_qty != qty:
 		return "Fleet navigation must not touch the order ladder"
 	lp.set_tab(M0Loop.Tab.MARKET)
@@ -140,6 +157,7 @@ func test_fleet_navigation_plays_one_sound_and_a_single_hull_is_inert() -> Strin
 	var lp: M0Loop = ctx["loop"]
 	var hud: OrbitalHUD = ctx["hud"]
 	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.fleet_section = M0Loop.FleetSection.HULLS
 	if lp.dispatch_action(M0Loop.ACT_DOWN):
 		return "one hull: d-pad has nowhere to go"
 	rc.ships = _fleet_of(2)
@@ -157,6 +175,7 @@ func test_cursor_is_clamped_when_the_fleet_shrinks_and_never_saved() -> String:
 	var lp: M0Loop = ctx["loop"]
 	rc.ships = _fleet_of(3)
 	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.fleet_section = M0Loop.FleetSection.HULLS
 	lp.dispatch_action(M0Loop.ACT_DOWN)
 	lp.dispatch_action(M0Loop.ACT_DOWN)
 	rc.ships = _fleet_of(1)
@@ -175,6 +194,7 @@ func test_rows_show_hull_archetype_status_meters_and_manifest() -> String:
 	var scene := _scene(ships)
 	scene.controller.cargo = {"ORE": 12, "FUEL": 3}
 	scene.loop.set_tab(M0Loop.Tab.FLEET)
+	scene.loop.fleet_section = M0Loop.FleetSection.HULLS
 	scene._refresh_readouts()
 	var t: Array = _texts(scene.fleet_panel)
 	for want in ["HULL 1", "HULL 2", "INTERCEPTOR", "SCRAP BARGE", "HULL", "SHIELD", "HOLD", "64%", "30%", "15/100", "×12", "×3", "CARGO MANIFEST"]:
@@ -726,4 +746,77 @@ func test_fleet_panel_contract_binding_badge_and_hull_drydock_clicks() -> String
 		return "second click on selected drydock row did not fit upgrade: %s" % lp.last_upgrade_reason
 
 	scene.free()
+	return "ok"
+
+
+func test_fleet_panel_2d_section_ochre_highlights_and_ticket_prompts() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var scene := _scene(_fleet_of(3))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 30000
+	rc.docked_at = "mars"
+	rc.attach_contracts()
+	rc.contracts.post_offer({"id": "c_hl_0", "origin": "mars", "destination": "earth", "commodity": "ORE", "qty": 2, "reward_cr": 500, "deadline_round": 12}, 0)
+	rc.contracts.post_offer({"id": "c_hl_1", "origin": "mars", "destination": "luna", "commodity": "FUEL", "qty": 2, "reward_cr": 600, "deadline_round": 12}, 0)
+	lp.set_tab(M0Loop.Tab.FLEET)
+
+	# 1. HULLS: ochre fill on selected hull row, no A action prompt.
+	lp.fleet_section = M0Loop.FleetSection.HULLS
+	scene._refresh_readouts()
+	var hull0_bg: HudKit.Plate = scene._fleet["hulls"][0]["bg"]
+	if hull0_bg.fill != HudTheme.OCHRE:
+		scene.free()
+		return "HULLS focus must draw ochre on selected hull"
+	var pr_hulls: Array = scene.prompts()
+	for p in pr_hulls:
+		if str(p[0]) == "A":
+			scene.free()
+			return "HULLS should not emit an A action prompt: %s" % str(pr_hulls)
+
+	# 2. DRYDOCK: ochre fill on focused upgrade, TicketPanel prompt is Fit.
+	lp.fleet_section = M0Loop.FleetSection.DRYDOCK
+	lp.upgrade_cursor = 0
+	scene._refresh_readouts()
+	var u0_bg: HudKit.Plate = scene._fleet["u_rows"][0]["bg"]
+	if u0_bg.fill != HudTheme.OCHRE or hull0_bg.fill == HudTheme.OCHRE:
+		scene.free()
+		return "DRYDOCK focus must highlight upgrade row and dim hull row"
+	if str(scene.prompts()[0][1]) != "Fit":
+		scene.free()
+		return "DRYDOCK TicketPanel prompt expected 'Fit', got %s" % str(scene.prompts())
+
+	# 3. CONTRACTS: ochre highlight on focused offer row, TicketPanel prompt is Accept.
+	lp.fleet_section = M0Loop.FleetSection.CONTRACTS
+	lp.contract_cursor = 1
+	scene._refresh_readouts()
+	var c_bg1: HudKit.Plate = scene._fleet["c_bgs"][1]
+	if not c_bg1.visible or c_bg1.fill != HudTheme.OCHRE or u0_bg.fill == HudTheme.OCHRE:
+		scene.free()
+		return "CONTRACTS focus must draw ochre highlight plate on focused offer row 1"
+	if str(scene.prompts()[0][1]) != "Accept":
+		scene.free()
+		return "CONTRACTS TicketPanel prompt expected 'Accept', got %s" % str(scene.prompts())
+
+	# 4. CREDIT_DESK: ochre highlight switches between Borrow (0) and Pay Debt (1).
+	lp.fleet_section = M0Loop.FleetSection.CREDIT_DESK
+	lp.credit_cursor = 0
+	scene._refresh_readouts()
+	var b_bg: HudKit.Plate = scene._fleet["cd_borrow_bg"]
+	var s_bg: HudKit.Plate = scene._fleet["cd_service_bg"]
+	if b_bg.border < 3.0 or str(scene.prompts()[0][1]) != "Borrow":
+		scene.free()
+		return "CREDIT_DESK cursor 0 must highlight Borrow and show 'Borrow' prompt, got %s" % str(scene.prompts())
+	lp.credit_cursor = 1
+	rc.doomsday.principal_debt = 5000
+	scene._refresh_readouts()
+	if s_bg.fill != HudTheme.OCHRE or s_bg.border < 3.0 or str(scene.prompts()[0][1]) != "Pay Debt":
+		scene.free()
+		return "CREDIT_DESK cursor 1 must highlight Pay Debt in ochre and show 'Pay Debt' prompt, got %s" % str(scene.prompts())
+
+	var bottom: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
+	var ticker_top: float = scene.ticker_panel.position.y
+	scene.free()
+	if bottom > ticker_top:
+		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
 	return "ok"

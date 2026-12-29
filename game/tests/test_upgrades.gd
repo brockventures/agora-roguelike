@@ -53,30 +53,32 @@ func test_m0_loop_move_upgrade_cursor_on_fleet_tab_via_handle_action() -> String
 	var expected_ids: Array[String] = Upgrades.ids()
 	if lp.selected_upgrade_id() != expected_ids[0] or lp.upgrade_cursor != 0:
 		return "initial selected_upgrade_id expected %s, got %s" % [expected_ids[0], lp.selected_upgrade_id()]
-	# On Tab.MAP, ACT_LEFT and ACT_RIGHT must not move upgrade_cursor.
-	if lp.handle_action(M0Loop.ACT_RIGHT) or lp.upgrade_cursor != 0:
-		return "ACT_RIGHT must stay inert on Tab.MAP"
+	# On Tab.MAP, ACT_UP and ACT_DOWN must not move upgrade_cursor.
+	if lp.handle_action(M0Loop.ACT_DOWN) or lp.upgrade_cursor != 0:
+		return "ACT_DOWN must stay inert on Tab.MAP"
 	lp.set_tab(M0Loop.Tab.FLEET)
+	if lp.fleet_section != M0Loop.FleetSection.DRYDOCK:
+		return "Tab.FLEET should default to FleetSection.DRYDOCK"
 	var handled_actions: Array[String] = []
 	lp.action_handled.connect(func(act: String): handled_actions.append(act))
 	var heard: Array = []
 	hud.tactile_audio.sound_played.connect(func(id, _bus, _db, _pitch): heard.append(id))
 	hud.tactile_audio.advance_time(1.0)
-	if lp.handle_action(M0Loop.ACT_LEFT) or lp.upgrade_cursor != 0 or not handled_actions.is_empty():
-		return "ACT_LEFT at index 0 must be a no-op"
-	if not lp.handle_action(M0Loop.ACT_RIGHT) or lp.upgrade_cursor != 1 or lp.selected_upgrade_id() != expected_ids[1]:
-		return "ACT_RIGHT should select %s, got %s" % [expected_ids[1], lp.selected_upgrade_id()]
-	if handled_actions.size() != 1 or handled_actions[0] != M0Loop.ACT_RIGHT or heard.size() != 1:
-		return "ACT_RIGHT should emit action_handled and click once: %s / %s" % [str(handled_actions), str(heard)]
+	if lp.handle_action(M0Loop.ACT_UP) or lp.upgrade_cursor != 0 or not handled_actions.is_empty():
+		return "ACT_UP at index 0 must be a no-op"
+	if not lp.handle_action(M0Loop.ACT_DOWN) or lp.upgrade_cursor != 1 or lp.selected_upgrade_id() != expected_ids[1]:
+		return "ACT_DOWN should select %s, got %s" % [expected_ids[1], lp.selected_upgrade_id()]
+	if handled_actions.size() != 1 or handled_actions[0] != M0Loop.ACT_DOWN or heard.size() != 1:
+		return "ACT_DOWN should emit action_handled and click once: %s / %s" % [str(handled_actions), str(heard)]
 	# Walk to the end and verify clamping.
 	while lp.move_upgrade_cursor(1):
 		pass
 	if lp.upgrade_cursor != expected_ids.size() - 1:
 		return "cursor did not reach last upgrade"
-	if lp.handle_action(M0Loop.ACT_RIGHT):
-		return "ACT_RIGHT at last upgrade must be a no-op"
-	if not lp.handle_action(M0Loop.ACT_LEFT) or lp.upgrade_cursor != expected_ids.size() - 2:
-		return "ACT_LEFT should step back one upgrade"
+	if lp.handle_action(M0Loop.ACT_DOWN):
+		return "ACT_DOWN at last upgrade must be a no-op"
+	if not lp.handle_action(M0Loop.ACT_UP) or lp.upgrade_cursor != expected_ids.size() - 2:
+		return "ACT_UP should step back one upgrade"
 	return "ok"
 
 
@@ -128,14 +130,14 @@ func test_m0_loop_upgrade_purchase_guards_locked_funds_transit_and_bankruptcy() 
 	var lp: M0Loop = ctx["loop"]
 	lp.set_tab(M0Loop.Tab.FLEET)
 	# Move to thrusters (index 2, unlock round 10): refused at round 0.
-	lp.handle_action(M0Loop.ACT_RIGHT)
-	lp.handle_action(M0Loop.ACT_RIGHT)
+	lp.handle_action(M0Loop.ACT_DOWN)
+	lp.handle_action(M0Loop.ACT_DOWN)
 	if lp.selected_upgrade_id() != Upgrades.ID_THRUSTERS:
 		return "expected thrusters at cursor 2, got %s" % lp.selected_upgrade_id()
 	if lp.handle_action(M0Loop.ACT_SUBMIT) or rc.upgrades != null:
 		return "locked thrusters must be refused at round 0 without allocating upgrades"
 	# Move back to bulkheads (index 1, price 1500) with insufficient CR.
-	lp.handle_action(M0Loop.ACT_LEFT)
+	lp.handle_action(M0Loop.ACT_UP)
 	rc.cr = 500
 	if lp.handle_action(M0Loop.ACT_SUBMIT) or rc.upgrades != null:
 		return "insufficient CR must refuse upgrade purchase"
@@ -154,7 +156,7 @@ func test_m0_loop_upgrade_purchase_guards_locked_funds_transit_and_bankruptcy() 
 		rc.advance(1.0)
 	if rc.is_in_transit():
 		return "ship did not arrive at destination"
-	lp.handle_action(M0Loop.ACT_LEFT)
+	lp.handle_action(M0Loop.ACT_UP)
 	if lp.selected_upgrade_id() != Upgrades.ID_CARGO_HOLD or not lp.handle_action(M0Loop.ACT_SUBMIT):
 		return "docked purchase of cargo_hold should succeed after arrival"
 	if rc.cargo_capacity != RunController.DEFAULT_CARGO_CAPACITY + Upgrades.cargo_bonus_for_tier(1):
@@ -188,7 +190,7 @@ func test_upgrades_roundtrip_through_run_save_without_capacity_stacking() -> Str
 	lp.set_tab(M0Loop.Tab.FLEET)
 	if not lp.handle_action(M0Loop.ACT_SUBMIT):
 		return "failed to buy cargo_hold T1"
-	lp.handle_action(M0Loop.ACT_RIGHT)
+	lp.handle_action(M0Loop.ACT_DOWN)
 	if not lp.handle_action(M0Loop.ACT_SUBMIT):
 		return "failed to buy bulkheads T1"
 	var expected_cap: int = RunController.DEFAULT_CARGO_CAPACITY + Upgrades.cargo_bonus_for_tier(1)

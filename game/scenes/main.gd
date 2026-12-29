@@ -472,6 +472,9 @@ func handle_input(event: InputEvent) -> bool:
 	if fleet_panel != null and fleet_panel.visible and not _modal_has_focus() and _onb_hold == "" and event is InputEventMouseButton and event.is_pressed():
 		if handle_fleet_mouse_event(event):
 			return true
+	if card_panel != null and card_panel.visible and not _modal_has_focus() and _onb_hold == "" and loop != null and loop.tab == M0Loop.Tab.MAP and event is InputEventMouseButton and event.is_pressed():
+		if handle_card_mouse_event(event):
+			return true
 	if _onb_hold == "" and event is InputEventMouseButton and event.is_pressed() and handle_route_card_mouse_event(event):
 		return true
 	if event is InputEventMouseButton and event.is_pressed() and _handle_desktop_mouse_event(event):
@@ -2073,7 +2076,21 @@ func _build_card() -> void:
 
 
 func _card_notes() -> Array:
-	var out: Array = trading_deck_view.card_notes(controller, hud, loop, _onb_notes(), get_flight_checklist_notes(), _policy_notes(), _contract_sidebar_line())
+	var out: Array = []
+	if loop != null and loop.tab == M0Loop.Tab.MAP and loop.has_map_desk_actions():
+		var map_acts: Array[Dictionary] = loop.map_context_actions()
+		var focused_idx: int = clampi(loop.map_action_cursor, 0, maxi(0, map_acts.size() - 1))
+		out.append({"kind": "chip", "text": tr("MAP_DESK_ACTIONS"), "bg": HudTheme.INK, "fg": HudTheme.BONE})
+		for i in map_acts.size():
+			var ma: Dictionary = map_acts[i]
+			out.append({
+				"kind": "map_action",
+				"id": str(ma.get("id", "")),
+				"text": tr(str(ma.get("label_key", "HUD_PROMPT_DEPART"))),
+				"focused": i == focused_idx,
+				"enabled": bool(ma.get("enabled", true)),
+			})
+	out.append_array(trading_deck_view.card_notes(controller, hud, loop, _onb_notes(), get_flight_checklist_notes(), _policy_notes(), _contract_sidebar_line()))
 	if loop != null and hud != null:
 		var cp: Dictionary = loop.baron_counterplay_state(hud.active_station)
 		if bool(cp.get("has_prompt", false)):
@@ -2121,6 +2138,10 @@ func _refresh_card() -> void:
 	if loop != null and hud != null:
 		var sd_c: Dictionary = loop.short_desk_state()
 		var cp_c: Dictionary = loop.baron_counterplay_state(hud.active_station)
+		var ma_sig: Array = []
+		if loop.tab == M0Loop.Tab.MAP:
+			for ma in loop.map_context_actions():
+				ma_sig.append([str(ma.get("id", "")), str(ma.get("label_key", "")), bool(ma.get("enabled", true))])
 		depth_sig = [
 			int(sd_c.get("open_count", 0)),
 			int(sd_c.get("unrealized_pnl_cr", 0)),
@@ -2129,6 +2150,8 @@ func _refresh_card() -> void:
 			str(cp_c.get("recommended_action", "")),
 			bool(cp_c.get("short_opportunity", false)),
 			int(cp_c.get("corner_have_qty", 0)),
+			loop.map_action_cursor if loop.tab == M0Loop.Tab.MAP else -1,
+			ma_sig,
 		]
 	if depth_sig == _card_depth_sig and trading_deck_view.card_is_clean(controller, hud, loop, onboarding, _onb_hold, _onb_shown.size(), _modal_has_focus(), settings.text_scale):
 		return
@@ -2199,6 +2222,25 @@ func _refresh_fleet() -> void:
 	_park_below_map_status(fleet_panel)
 
 
+func handle_card_mouse_event(event: InputEvent) -> bool:
+	if card_panel == null or trading_deck_view == null or not card_panel.visible or _modal_has_focus() or _onb_hold != "" or not (event is InputEventMouseButton):
+		return false
+	var mb := event as InputEventMouseButton
+	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	if loop == null or loop.tab != M0Loop.Tab.MAP:
+		return false
+	var local_pos: Vector2 = _panel_local_pos(card_panel, mb.position)
+	var hit_id: String = trading_deck_view.hit_test_map_action(local_pos)
+	if hit_id == "":
+		return false
+	var ok: bool = loop.activate_map_context_action(hit_id)
+	if ok and hud != null and hud.tactile_audio != null:
+		hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+	_mark_ui_dirty()
+	return true
+
+
 func handle_fleet_mouse_event(event: InputEvent) -> bool:
 	if fleet_panel == null or fleet_view == null or not fleet_panel.visible or _modal_has_focus() or _onb_hold != "" or not (event is InputEventMouseButton):
 		return false
@@ -2223,6 +2265,8 @@ func handle_fleet_mouse_event(event: InputEvent) -> bool:
 				continue
 			var cl: Label = c_rows[i] as Label
 			if cl != null and cl.visible and Rect2(cl.position, cl.size).has_point(local_pos):
+				loop.fleet_section = M0Loop.FleetSection.CONTRACTS
+				loop.contract_cursor = offer_idx
 				return loop.accept_station_contract(str(offers[offer_idx].get("id", "")))
 	return false
 

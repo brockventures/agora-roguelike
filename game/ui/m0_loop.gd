@@ -36,6 +36,7 @@ signal round_completed(round_num: int)
 signal woke_from_sleep(source: String)
 
 enum Tab { MAP = 0, MARKET = 1, FLEET = 2 }
+enum FleetSection { HULLS = 0, DRYDOCK = 1, CONTRACTS = 2, CREDIT_DESK = 3 }
 
 const TAB_NAMES: Array[String] = ["MAP", "MARKET", "FLEET"]
 
@@ -252,6 +253,12 @@ var distress_tow_last_round: int = -100
 var last_contract_reason: String = ""
 ## Cursor over controller.ships on the Fleet tab (Epic 6 #122). UI only: never saved.
 var fleet_cursor: int = 0
+## Unified 2D Fleet tab section & section-local cursors (#275). UI only: never saved.
+var fleet_section: int = FleetSection.DRYDOCK
+var contract_cursor: int = 0
+var credit_cursor: int = 0
+## Contextual station desk action cursor on Tab.MAP (#275). UI only: never saved.
+var map_action_cursor: int = 0
 ## Short-Selling Desk transient UI state (#235). UI only: never saved.
 var short_cursor: int = 0
 var last_short_reason: String = ""
@@ -321,6 +328,8 @@ func _connect_all() -> void:
 			hud.gamepad_focus.order_rejected.connect(_reject_callable)
 		if not hud.gamepad_focus.auction_queued.is_connected(_on_auction_queued):
 			hud.gamepad_focus.auction_queued.connect(_on_auction_queued)
+	if hud != null and hud.has_signal("station_changed") and not hud.station_changed.is_connected(_on_station_changed):
+		hud.station_changed.connect(_on_station_changed)
 
 
 func _disconnect_all() -> void:
@@ -360,6 +369,8 @@ func _disconnect_all() -> void:
 			hud.gamepad_focus.order_rejected.disconnect(_reject_callable)
 		if hud.gamepad_focus.auction_queued.is_connected(_on_auction_queued):
 			hud.gamepad_focus.auction_queued.disconnect(_on_auction_queued)
+	if hud != null and hud.has_signal("station_changed") and hud.station_changed.is_connected(_on_station_changed):
+		hud.station_changed.disconnect(_on_station_changed)
 	if crisis_deck != null:
 		if crisis_deck.crisis_drawn.is_connected(_on_crisis_drawn):
 			crisis_deck.crisis_drawn.disconnect(_on_crisis_drawn)
@@ -1059,10 +1070,130 @@ func dock_at(station: String) -> void:
 		controller.transit = {}
 	if market != null:
 		market.unlock_station(s)
+	map_action_cursor = 0
 	if hud != null and Transit.STATIONS.has(s):
 		hud.set_station(s)
 		if hud.gamepad_focus != null:
 			hud.gamepad_focus.set_zone(GamepadFocus.Zone.ORDER_BOOK if tab == Tab.MARKET else GamepadFocus.Zone.TACTICAL_MAP)
+
+
+func _on_station_changed(_station: String) -> void:
+	map_action_cursor = 0
+
+
+## Live contextual actions on Tab.MAP in priority order (#275).
+## depart is always index 0 when another station is selected so A-to-depart flows stay intact.
+func map_context_actions() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if controller == null or hud == null or controller.is_in_transit():
+		return out
+	if hud.active_station != controller.docked_at:
+		out.append({
+			"id": "depart",
+			"label_key": "HUD_PROMPT_DEPART",
+			"action": ACT_SUBMIT,
+			"enabled": true,
+		})
+	if controller.is_run_over() or controller.pending_bankruptcy or controller.docked_at == "":
+		return out
+	var rp: RescueProject = controller.rescue
+	var at_rescue_site: bool = rp != null and rp.is_open() and controller.docked_at == str(rp.current().get("site", ""))
+	if at_rescue_site:
+		var pv: Dictionary = rp.preview(controller, controller.docked_at)
+		out.append({
+			"id": "project",
+			"kind": "rescue",
+			"label_key": "HUD_PROMPT_DELIVER",
+			"action": ACT_PROJECT,
+			"enabled": bool(pv.get("ok", false)),
+		})
+	elif controller.sovereign != null and controller.sovereign.is_active():
+		out.append({
+			"id": "project",
+			"kind": "decree",
+			"label_key": "HUD_PROMPT_DECREE",
+			"action": ACT_PROJECT,
+			"enabled": true,
+		})
+	if controller.world != null:
+		var tid: String = controller.world.baron_at(controller.docked_at)
+		var ts: BaronState = controller.world.state(tid) if tid != "" else null
+		var has_lot: bool = not controller.world.distress_at(controller.docked_at).is_empty()
+		var has_recapture: bool = ts != null and ts.holder != "" and ts.holder != Takeover.PLAYER and controller.world.rival(ts.holder) != null
+		var has_tender: bool = (not has_lot) and ts != null and ts.holder == "" and not Takeover.tender_offer(controller.world, tid, controller).is_empty()
+		if has_lot or has_recapture or has_tender:
+			out.append({
+				"id": "shares",
+				"label_key": "HUD_PROMPT_BUY_SHARES",
+				"action": ACT_SHARES,
+				"enabled": true,
+			})
+		if ts != null and ts.holder == "" and Levers.credit(controller.world, tid).is_empty() and Levers.is_pressed(controller.world, tid):
+			out.append({
+				"id": "credit",
+				"label_key": "HUD_PROMPT_CREDIT_LINE",
+				"action": ACT_CREDIT,
+				"enabled": true,
+			})
+	return out
+
+
+func has_map_desk_actions() -> bool:
+	for act in map_context_actions():
+		if str(act.get("id", "")) != "depart":
+			return true
+	return false
+
+
+func focused_map_action() -> Dictionary:
+	var actions: Array[Dictionary] = map_context_actions()
+	if actions.is_empty():
+		map_action_cursor = 0
+		return {}
+	map_action_cursor = clampi(map_action_cursor, 0, actions.size() - 1)
+	return actions[map_action_cursor]
+
+
+func move_map_action_cursor(delta: int) -> bool:
+	if tab != Tab.MAP or controller == null or controller.is_in_transit():
+		return false
+	var actions: Array[Dictionary] = map_context_actions()
+	if actions.size() <= 1:
+		map_action_cursor = 0
+		return false
+	var before: int = clampi(map_action_cursor, 0, actions.size() - 1)
+	map_action_cursor = clampi(before + delta, 0, actions.size() - 1)
+	return map_action_cursor != before
+
+
+func activate_map_context_action(action_id: String = "") -> bool:
+	var actions: Array[Dictionary] = map_context_actions()
+	var target: Dictionary = {}
+	if action_id == "":
+		if not actions.is_empty():
+			map_action_cursor = clampi(map_action_cursor, 0, actions.size() - 1)
+			target = actions[map_action_cursor]
+	else:
+		for i in actions.size():
+			if str(actions[i].get("id", "")) == action_id:
+				map_action_cursor = i
+				target = actions[i]
+				break
+	if target.is_empty():
+		return depart_to_selected() if action_id == "" or action_id == "depart" else false
+	var tid: String = str(target.get("id", ""))
+	match tid:
+		"depart":
+			return depart_to_selected()
+		"project":
+			if str(target.get("kind", "")) == "decree":
+				return show_sovereign_decree()
+			return deliver_to_project()
+		"shares":
+			return buy_shares()
+		"credit":
+			return extend_credit()
+	return false
 
 
 ## Points the HUD at where a loaded run actually is: the dock, or the voyage's
@@ -1559,7 +1690,7 @@ func speed_label() -> String:
 	return OrbitalHUD.speed_label(controller.sim_clock.paused, controller.sim_clock.speed)
 
 
-## Y: 1x -> 2x -> 5x -> PAUSED -> 1x. Returns the new label.
+## Y: 1x -> 2x -> 5x -> 1x (if paused, resumes at 1x). Start / Space owns Pause.
 func cycle_speed() -> String:
 	if controller == null or overlay_state != OVERLAY_NONE:
 		return speed_label()
@@ -1572,7 +1703,7 @@ func cycle_speed() -> String:
 	elif clock.speed == 2:
 		clock.set_speed(5)
 	else:
-		clock.pause()
+		clock.set_speed(1)
 	return speed_label()
 
 
@@ -1594,6 +1725,7 @@ func set_tab(p_tab: Tab) -> void:
 	if tab == p_tab:
 		return
 	tab = p_tab
+	map_action_cursor = 0
 	if hud != null:
 		if hud.gamepad_focus != null:
 			hud.gamepad_focus.end_qty_hold()
@@ -1628,6 +1760,69 @@ func move_fleet_cursor(delta: int) -> bool:
 	var before: int = selected_hull()
 	fleet_cursor = FleetView.step_cursor(before, delta, controller.ships.size())
 	return fleet_cursor != before
+
+
+## Steps between the 4 sections on Tab.FLEET (HULLS <-> DRYDOCK <-> CONTRACTS <-> CREDIT_DESK).
+func move_fleet_section(delta: int) -> bool:
+	var next: int = clampi(fleet_section + delta, int(FleetSection.HULLS), int(FleetSection.CREDIT_DESK))
+	var moved: bool = next != fleet_section
+	fleet_section = next
+	return moved
+
+
+## Station delivery contract offers visible on Tab.FLEET while docked.
+func fleet_station_offers() -> Array[Dictionary]:
+	if controller == null or controller.is_in_transit():
+		var empty: Array[Dictionary] = []
+		return empty
+	return FleetView.station_offers_of(controller, controller.docked_at)
+
+
+## Clamped contract offer under contract_cursor ({} when no offers).
+func selected_contract_offer() -> Dictionary:
+	var offers: Array[Dictionary] = fleet_station_offers()
+	if offers.is_empty():
+		contract_cursor = 0
+		return {}
+	contract_cursor = clampi(contract_cursor, 0, offers.size() - 1)
+	return offers[contract_cursor]
+
+
+## Moves the Fleet tab's contract offer cursor (no wrap).
+func move_contract_cursor(delta: int) -> bool:
+	var offers: Array[Dictionary] = fleet_station_offers()
+	if offers.is_empty():
+		contract_cursor = 0
+		return false
+	var before: int = clampi(contract_cursor, 0, offers.size() - 1)
+	contract_cursor = clampi(before + delta, 0, offers.size() - 1)
+	return contract_cursor != before
+
+
+## Moves the Fleet tab's Credit Desk cursor (0 = Borrow, 1 = Pay Debt).
+func move_credit_cursor(delta: int) -> bool:
+	var before: int = clampi(credit_cursor, 0, 1)
+	credit_cursor = clampi(before + delta, 0, 1)
+	return credit_cursor != before
+
+
+## Activates the focused item inside the active FleetSection on Tab.FLEET.
+func fleet_submit() -> bool:
+	if controller == null or tab != Tab.FLEET:
+		return false
+	match fleet_section:
+		FleetSection.HULLS:
+			return false
+		FleetSection.DRYDOCK:
+			return buy_selected_upgrade()
+		FleetSection.CONTRACTS:
+			var offer: Dictionary = selected_contract_offer()
+			if offer.is_empty():
+				return accept_station_contract()
+			return accept_station_contract(str(offer.get("id", "")))
+		FleetSection.CREDIT_DESK:
+			return borrow_credit() if clampi(credit_cursor, 0, 1) == 0 else service_debt()
+	return false
 
 
 ## Cursor over Upgrades.ids() on the Fleet tab's station drydock (#215). UI only: never saved.
@@ -2805,26 +3000,43 @@ func dispatch_action(action: String) -> bool:
 		return picked
 	if overlay_state != OVERLAY_NONE and not OVERLAY_ACTIONS.has(action):
 		return false
+	if tab == Tab.MAP and (action == ACT_UP or action == ACT_DOWN):
+		var moved_map: bool = move_map_action_cursor(-1 if action == ACT_UP else 1)
+		if moved_map:
+			_click()
+			action_handled.emit(action)
+		return moved_map
 	if action == ACT_SUBMIT and tab == Tab.MAP:
-		# On the Map tab A is not an order: it departs for the selected station.
-		if not depart_to_selected():
+		var focused_map: Dictionary = focused_map_action()
+		var map_id: String = str(focused_map.get("id", "depart"))
+		var ok_map: bool = depart_to_selected() if (map_id == "" or map_id == "depart") else activate_map_context_action(map_id)
+		if not ok_map:
 			return false
 		_click()
 		action_handled.emit(action)
 		return true
+	if tab == Tab.FLEET and (action == ACT_LEFT or action == ACT_RIGHT):
+		var moved_sec: bool = move_fleet_section(-1 if action == ACT_LEFT else 1)
+		if moved_sec:
+			_click()
+			action_handled.emit(action)
+		return moved_sec
 	if tab == Tab.FLEET and (action == ACT_UP or action == ACT_DOWN):
-		# The ladder is not shown on the Fleet tab, so Up/Down walk the hull list.
-		var moved: bool = move_fleet_cursor(-1 if action == ACT_UP else 1)
+		var fleet_dir: int = -1 if action == ACT_UP else 1
+		var moved: bool = false
+		match fleet_section:
+			FleetSection.HULLS:
+				moved = move_fleet_cursor(fleet_dir)
+			FleetSection.DRYDOCK:
+				moved = move_upgrade_cursor(fleet_dir)
+			FleetSection.CONTRACTS:
+				moved = move_contract_cursor(fleet_dir)
+			FleetSection.CREDIT_DESK:
+				moved = move_credit_cursor(fleet_dir)
 		if moved:
 			_click()
 			action_handled.emit(action)
 		return moved
-	if tab == Tab.FLEET and (action == ACT_LEFT or action == ACT_RIGHT):
-		var moved_upg: bool = move_upgrade_cursor(-1 if action == ACT_LEFT else 1)
-		if moved_upg:
-			_click()
-			action_handled.emit(action)
-		return moved_upg
 	if CREDIT_DESK_ACTIONS.has(action):
 		if tab != Tab.FLEET:
 			return false
@@ -2845,11 +3057,14 @@ func dispatch_action(action: String) -> bool:
 			action_handled.emit(action)
 		return ok_pay
 	if tab == Tab.FLEET and action == ACT_SUBMIT:
-		var bought: bool = buy_selected_upgrade()
-		if bought:
-			_click()
+		var heard_f_before: int = hud.tactile_audio.sounds_played_count if hud.tactile_audio != null else 0
+		var ok_fleet: bool = fleet_submit()
+		if ok_fleet:
+			var heard_f_now: int = hud.tactile_audio.sounds_played_count if hud.tactile_audio != null else 0
+			if heard_f_now == heard_f_before:
+				_click()
 			action_handled.emit(action)
-		return bought
+		return ok_fleet
 	if ECONOMY_ACTIONS.has(action):
 		match action:
 			ACT_TOGGLE_ESCORT:
@@ -3082,6 +3297,10 @@ func start_next_run() -> RunController:
 	sovereign_cursor = 0
 	_sovereign_decree_pending = false
 	fleet_cursor = 0
+	fleet_section = FleetSection.DRYDOCK
+	contract_cursor = 0
+	credit_cursor = 0
+	map_action_cursor = 0
 	upgrade_cursor = 0
 	last_upgrade_reason = ""
 	short_cursor = 0
@@ -3149,6 +3368,10 @@ func _on_bankruptcy_filed(report: Dictionary) -> void:
 	last_short_reason = ""
 	last_short_result = {}
 	last_hull_reason = ""
+	map_action_cursor = 0
+	fleet_section = FleetSection.DRYDOCK
+	contract_cursor = 0
+	credit_cursor = 0
 	_set_overlay(OVERLAY_NONE)
 	if hud != null and controller != null and controller.docked_at != "":
 		hud.set_station(controller.docked_at)

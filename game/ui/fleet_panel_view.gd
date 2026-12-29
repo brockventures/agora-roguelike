@@ -113,7 +113,13 @@ func build(parent: Control, kit: HudKit) -> Panel:
 	nodes["rows"] = rows
 	nodes["c_title"] = kit.label(p, "FleetContracts", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
 	nodes["c_badge"] = kit.label(p, "FleetContractBind", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK, HORIZONTAL_ALIGNMENT_RIGHT)
+	var c_bgs: Array = []
 	var c_rows: Array = []
+	for i in CONTRACT_ROWS:
+		var cbg: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.OCHRE, HudTheme.INK, 2.0)
+		cbg.visible = false
+		c_bgs.append(cbg)
+	nodes["c_bgs"] = c_bgs
 	for i in CONTRACT_ROWS:
 		var cl: Label = kit.label(p, "FleetContract%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR)
 		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -205,7 +211,10 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	var short_sig: Array = [sd.get("open_count", 0), sd.get("unrealized_pnl_cr", 0), sd.get("remaining_units", 0), sd.get("can_open", false), sd.get("can_cover", false), sd.get("commodity", ""), sd_sel_sig]
 	var hull_sig: Array = [hs.get("cursor", 0), hs.get("selected_hull", ""), hs.get("active_hull", ""), hs.get("severance_points", 0), hs.get("focused_hull", {})]
 	var contract_badge: String = contract_binding_badge() if not station_offers.is_empty() else ""
-	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, cd, fence_lots, ob_info, regime_info, mandate_info, short_sig, hull_sig, Palette.current(), Loc.current(), _kit.text_scale]):
+	var fleet_section: int = loop.fleet_section
+	var ctr_cursor: int = clampi(loop.contract_cursor, 0, maxi(0, station_offers.size() - 1))
+	var cr_cursor: int = clampi(loop.credit_cursor, 0, 1)
+	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, cd, fence_lots, ob_info, regime_info, mandate_info, short_sig, hull_sig, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale]):
 		return
 
 	var p: Panel = panel
@@ -216,7 +225,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 
 	# --- Left column: the hull list (HullRow) + Wingman controls (#266) ---
 	var lw: float = FLEET_LIST_W
-	var ly: float = _layout_hull_list(rc, loop, status, cursor, x0, top, lw, tight)
+	var ly: float = _layout_hull_list(rc, loop, status, cursor, x0, top, lw, tight, fleet_section == M0Loop.FleetSection.HULLS)
 
 	# --- Middle column: the selected hull (stats, ETA, manifest, Fence/Overburn) ---
 	var rx: float = x0 + lw + FLEET_GAP
@@ -226,7 +235,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	# --- Right column: Drydock Upgrades & Contracts (#215, #217) ---
 	var ux0: float = rx + rw + FLEET_GAP
 	var uw: float = x0 + w - ux0
-	var uy: float = _layout_drydock_and_contracts(rc, catalog, upg_cursor, active_ctrs, station_offers, ux0, top, uw, tight, offer_elig)
+	var uy: float = _layout_drydock_and_contracts(rc, catalog, upg_cursor, active_ctrs, station_offers, ux0, top, uw, tight, offer_elig, fleet_section == M0Loop.FleetSection.DRYDOCK, fleet_section == M0Loop.FleetSection.CONTRACTS, ctr_cursor)
 
 	var bottom: float = maxf(maxf(ly, ry), uy) + (0.0 if tight else 2.0)
 	var dv: HudKit.Plate = nodes["divider"]
@@ -236,7 +245,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	dv2.position = Vector2(rx + rw + FLEET_GAP * 0.5 - 1.0, top)
 	dv2.size = Vector2(2.0, bottom - top)
 	# --- Full-width Credit Desk toolbar row (#252) ---
-	bottom = _layout_credit_desk(cd, p, x0, bottom, w, tight)
+	bottom = _layout_credit_desk(cd, p, x0, bottom, w, tight, fleet_section == M0Loop.FleetSection.CREDIT_DESK, cr_cursor)
 	# --- Full-width Short Desk & Starting Hull selector bar (#235) ---
 	bottom = _layout_short_and_hull_bar(sd, hs, p, x0, bottom, w, tight)
 	var fr: HudKit.Plate = nodes["foot_rule"]
@@ -315,7 +324,7 @@ static func role_label(role: String) -> String:
 	return Loc.t("FLEET_ROLE_SHUTTLE" if role == RunController.WINGMAN_ROLE_SHUTTLE else "FLEET_ROLE_ESCORT")
 
 
-func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, cursor: int, x0: float, top: float, lw: float, tight: bool) -> float:
+func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, cursor: int, x0: float, top: float, lw: float, tight: bool, section_focused: bool = true) -> float:
 	var ly: float = top
 	var first: int = FleetView.window_start(cursor, rc.ships.size(), FLEET_ROWS)
 	_hull_first = first
@@ -358,8 +367,10 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 		st.add_theme_color_override("font_color", HudTheme.INK if sel else (HudTheme.TEAL_DARK if docked else HudTheme.RUST_DARK))
 		bg.position = Vector2(x0, ly)
 		bg.size = Vector2(lw, rh)
-		bg.fill = HudTheme.OCHRE
+		bg.fill = HudTheme.OCHRE if section_focused else HudTheme.PAPER_DEEP
 		bg.edge = HudTheme.INK
+		bg.border = 3.0 if section_focused else 1.5
+		bg.shadow = section_focused
 		bg.visible = sel
 		bg.queue_redraw()
 		mk.position = Vector2(x0 + 10.0, ly + pad_v + 1.0)
@@ -428,7 +439,7 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 	return ly
 
 
-func _layout_credit_desk(cd: Dictionary, p: Panel, x0: float, top_y: float, w: float, tight: bool) -> float:
+func _layout_credit_desk(cd: Dictionary, p: Panel, x0: float, top_y: float, w: float, tight: bool, section_focused: bool = false, cr_cursor: int = 0) -> float:
 	var rule: HudKit.Plate = nodes["cd_rule"]
 	rule.position = Vector2(HudLayout.BORDER, top_y)
 	rule.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
@@ -489,11 +500,14 @@ func _layout_credit_desk(cd: Dictionary, p: Panel, x0: float, top_y: float, w: f
 	status.size = Vector2(sw, HudKit.line_height(status))
 	cx += sw + gap
 
+	var b_focused: bool = section_focused and cr_cursor == 0
+	var s_focused: bool = section_focused and cr_cursor == 1
 	b_bg.position = Vector2(cx, y)
 	b_bg.size = Vector2(bw, bh)
-	b_bg.fill = HudTheme.OCHRE if can_borrow else HudTheme.PAPER_DEEP
+	b_bg.fill = HudTheme.OCHRE if (can_borrow or b_focused) else HudTheme.PAPER_DEEP
 	b_bg.edge = HudTheme.INK
-	b_bg.border = 2.0 if can_borrow else 1.0
+	b_bg.border = 3.0 if b_focused else (2.0 if can_borrow else 1.0)
+	b_bg.shadow = b_focused
 	b_bg.queue_redraw()
 	b_lbl.add_theme_color_override("font_color", HudTheme.INK if can_borrow else HudTheme.SLATE)
 	b_lbl.position = Vector2(cx + b_pad, y + (bh - blh) * 0.5)
@@ -502,11 +516,12 @@ func _layout_credit_desk(cd: Dictionary, p: Panel, x0: float, top_y: float, w: f
 
 	s_bg.position = Vector2(cx, y)
 	s_bg.size = Vector2(pay_w, bh)
-	s_bg.fill = HudTheme.TEAL_DARK if can_service else HudTheme.PAPER_DEEP
+	s_bg.fill = HudTheme.OCHRE if s_focused else (HudTheme.TEAL_DARK if can_service else HudTheme.PAPER_DEEP)
 	s_bg.edge = HudTheme.INK
-	s_bg.border = 2.0 if can_service else 1.0
+	s_bg.border = 3.0 if s_focused else (2.0 if can_service else 1.0)
+	s_bg.shadow = s_focused
 	s_bg.queue_redraw()
-	s_lbl.add_theme_color_override("font_color", HudTheme.BONE if can_service else HudTheme.SLATE)
+	s_lbl.add_theme_color_override("font_color", (HudTheme.INK if can_service else HudTheme.SLATE) if s_focused else (HudTheme.BONE if can_service else HudTheme.SLATE))
 	s_lbl.position = Vector2(cx + b_pad, y + (bh - slh) * 0.5)
 	s_lbl.size = Vector2(maxf(24.0, pay_w - 2.0 * b_pad), slh)
 
@@ -714,8 +729,12 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 	var b_bg: HudKit.Plate = nodes.get("cd_borrow_bg") as HudKit.Plate
 	var s_bg: HudKit.Plate = nodes.get("cd_service_bg") as HudKit.Plate
 	if b_bg != null and Rect2(b_bg.position, b_bg.size).has_point(local_pos):
+		loop.fleet_section = M0Loop.FleetSection.CREDIT_DESK
+		loop.credit_cursor = 0
 		return loop.handle_action(M0Loop.ACT_BORROW_CR)
 	if s_bg != null and Rect2(s_bg.position, s_bg.size).has_point(local_pos):
+		loop.fleet_section = M0Loop.FleetSection.CREDIT_DESK
+		loop.credit_cursor = 1
 		return loop.handle_action(M0Loop.ACT_SERVICE_DEBT)
 	var wm_buy_bg: HudKit.Plate = nodes.get("wm_buy_bg") as HudKit.Plate
 	if wm_buy_bg != null and wm_buy_bg.visible and Rect2(wm_buy_bg.position, wm_buy_bg.size).has_point(local_pos):
@@ -755,6 +774,7 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 		var hnm: Label = hr.get("name") as Label
 		if hbg != null and hnm != null and hnm.visible and Rect2(hbg.position, hbg.size).has_point(local_pos):
 			var ship_count: int = loop.controller.ships.size() if loop.controller != null else 0
+			loop.fleet_section = M0Loop.FleetSection.HULLS
 			loop.fleet_cursor = FleetView.step_cursor(_hull_first + k, 0, ship_count)
 			return true
 	var u_rows: Array = nodes.get("u_rows", []) as Array
@@ -762,6 +782,7 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 		var ur: Dictionary = u_rows[i]
 		var ubg: HudKit.Plate = ur.get("bg") as HudKit.Plate
 		if ubg != null and ubg.visible and Rect2(ubg.position, ubg.size).has_point(local_pos):
+			loop.fleet_section = M0Loop.FleetSection.DRYDOCK
 			if loop.upgrade_cursor == i:
 				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
 			loop.upgrade_cursor = i
@@ -918,6 +939,9 @@ func _layout_drydock_and_contracts(
 	uw: float,
 	tight: bool,
 	offer_elig: Dictionary = {},
+	drydock_focused: bool = true,
+	contracts_focused: bool = false,
+	ctr_cursor: int = 0,
 ) -> float:
 	var uy: float = top
 	var ut: Label = nodes["u_title"]
@@ -964,9 +988,9 @@ func _layout_drydock_and_contracts(
 		var cell_h: float = maxf(unm_h, maxf(utier_h, ustat_h)) + (0.0 if tight else 3.0)
 		ubg.position = Vector2(ux0, uy)
 		ubg.size = Vector2(uw, cell_h)
-		ubg.fill = HudTheme.OCHRE if usel else HudTheme.PAPER_DEEP
+		ubg.fill = HudTheme.OCHRE if (usel and drydock_focused) else HudTheme.PAPER_DEEP
 		ubg.edge = HudTheme.INK
-		ubg.border = 2.0 if usel else 1.0
+		ubg.border = 3.0 if (usel and drydock_focused) else (1.5 if usel else 1.0)
 		ubg.queue_redraw()
 		var stat_col: Color = HudTheme.INK if usel else (HudTheme.TEAL_DARK if maxed else (HudTheme.RUST_DARK if (locked or rc.cr < next_price) else HudTheme.INK))
 		unm.add_theme_color_override("font_color", HudTheme.INK)
@@ -985,13 +1009,14 @@ func _layout_drydock_and_contracts(
 	for a in active_ctrs:
 		if c_lines.size() >= MAX_ACTIVE_CONTRACT_ROWS:
 			break
-		c_lines.append({"text": tr("FLEET_CONTRACT_ACTIVE") % [int(a.get("qty_remaining", 0)), Loc.commodity(str(a.get("commodity", ""))), Loc.station(str(a.get("destination", ""))), int(a.get("rounds_remaining", 0))], "color": HudTheme.TEAL_DARK if bool(a.get("deliverable_now", false)) else PAPER_TEXT_COLOR})
-	for o in station_offers:
+		c_lines.append({"text": tr("FLEET_CONTRACT_ACTIVE") % [int(a.get("qty_remaining", 0)), Loc.commodity(str(a.get("commodity", ""))), Loc.station(str(a.get("destination", ""))), int(a.get("rounds_remaining", 0))], "color": HudTheme.TEAL_DARK if bool(a.get("deliverable_now", false)) else PAPER_TEXT_COLOR, "offer_idx": -1})
+	for oi in station_offers.size():
 		if c_lines.size() >= CONTRACT_ROWS:
 			break
+		var o: Dictionary = station_offers[oi]
 		var oid: String = str(o.get("id", ""))
 		var can_accept: bool = bool(offer_elig.get(oid, FleetView.can_accept_contract(rc, oid).get("ok", false)))
-		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.RUST_DARK if can_accept else HudTheme.SLATE})
+		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.RUST_DARK if can_accept else HudTheme.SLATE, "offer_idx": oi})
 	uy += (0.0 if tight else 3.0)
 	var ct: Label = nodes["c_title"]
 	var cb: Label = nodes["c_badge"]
@@ -1012,28 +1037,52 @@ func _layout_drydock_and_contracts(
 		ct.position = Vector2(ux0, uy)
 		ct.size = Vector2(uw, ct_h)
 	uy += ct_h + (0.0 if tight else 1.0)
+	var c_bgs: Array = nodes.get("c_bgs", []) as Array
 	var c_rows: Array = nodes["c_rows"]
 	for i in c_rows.size():
 		var cl: Label = c_rows[i]
+		var cbg: HudKit.Plate = c_bgs[i] if i < c_bgs.size() else null
 		if c_lines.is_empty():
 			cl.visible = (i == 0)
+			if cbg != null:
+				cbg.visible = false
 			if i == 0:
 				_kit.fit_text(cl, tr("FLEET_CONTRACTS_NONE"), uw)
 				var ch_none: float = HudKit.wrapped_height(cl, cl.text, uw) if cl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(cl)
 				cl.add_theme_color_override("font_color", HudTheme.SLATE)
 				cl.position = Vector2(ux0, uy)
 				cl.size = Vector2(uw, ch_none)
+				if cbg != null and contracts_focused:
+					cbg.position = Vector2(ux0 - 2.0, uy - 1.0)
+					cbg.size = Vector2(uw + 4.0, ch_none + 2.0)
+					cbg.fill = HudTheme.PAPER_DEEP
+					cbg.edge = HudTheme.INK
+					cbg.border = 2.0
+					cbg.visible = true
+					cbg.queue_redraw()
 				uy += ch_none + (0.0 if tight else 2.0)
 			continue
 		var showc: bool = i < c_lines.size()
 		cl.visible = showc
 		if not showc:
+			if cbg != null:
+				cbg.visible = false
 			continue
 		var entry: Dictionary = c_lines[i]
+		var is_focused_offer: bool = contracts_focused and int(entry.get("offer_idx", -1)) == ctr_cursor
 		_kit.fit_text(cl, str(entry["text"]), uw)
 		var ch_row: float = HudKit.wrapped_height(cl, cl.text, uw) if cl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(cl)
-		cl.add_theme_color_override("font_color", entry["color"] as Color)
+		cl.add_theme_color_override("font_color", HudTheme.INK if is_focused_offer else (entry["color"] as Color))
 		cl.position = Vector2(ux0, uy)
 		cl.size = Vector2(uw, ch_row)
+		if cbg != null:
+			cbg.visible = is_focused_offer
+			if is_focused_offer:
+				cbg.position = Vector2(ux0 - 2.0, uy - 1.0)
+				cbg.size = Vector2(uw + 4.0, ch_row + 2.0)
+				cbg.fill = HudTheme.OCHRE
+				cbg.edge = HudTheme.INK
+				cbg.border = 2.0
+				cbg.queue_redraw()
 		uy += ch_row + (0.0 if tight else 2.0)
 	return uy

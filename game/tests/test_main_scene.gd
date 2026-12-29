@@ -1237,3 +1237,66 @@ func test_esc_settings_direct_stations_right_click_and_wheel() -> String:
 	main.free()
 	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_map_card_contextual_desk_actions_highlight_click_and_ticket_prompt() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 275)
+	rc.world = Barons.for_new_run()
+	rc.world.rivals.clear()
+	rc.cr = 100000
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.loop.dock_at("mars")
+	main.hud.set_station("earth")
+	var bid: String = rc.world.baron_at("mars")
+	var bs: BaronState = rc.world.state(bid)
+	bs.treasury_cr = int(rc.world.def(bid).get("treasury_cr", 0)) / 2
+	bs.scratch["distress"] = {"qty": 10, "px": 10, "forced": 0, "round": rc.get_current_round()}
+	bs.treasury_shares = maxi(bs.treasury_shares, 20)
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	main._refresh_readouts()
+
+	var bad: Array[String] = []
+	var card_txt: String = main.panel_text(main.card_panel)
+	for want in ["DESK ACTIONS", "Depart", "Buy Shares", "Credit Line"]:
+		if not card_txt.contains(want):
+			bad.append("CardPanel missing '%s' in: %s" % [want, card_txt])
+	var pr0: Array = main.prompts()
+	if pr0.is_empty() or str(pr0[0][1]) != "Depart":
+		bad.append("TicketPanel A prompt at cursor 0 expected 'Depart', got %s" % str(pr0))
+
+	# D-Pad down moves focus to Buy Shares -> CardPanel ochre bg & TicketPanel prompt update.
+	if not main.loop.dispatch_action(M0Loop.ACT_DOWN):
+		bad.append("ACT_DOWN did not move map_action_cursor to Buy Shares")
+	main._refresh_readouts()
+	var action_bgs: Array = main._card["notes"]["action_bgs"]
+	if (action_bgs[1] as HudKit.Plate).fill != HudTheme.OCHRE:
+		bad.append("CardPanel action row 1 (Buy Shares) should be highlighted in OCHRE")
+	if str(main.prompts()[0][1]) != "Buy Shares":
+		bad.append("TicketPanel A prompt at cursor 1 expected 'Buy Shares', got %s" % str(main.prompts()))
+
+	# Click Credit Line hitbox directly inside CardPanel -> extends credit line with zero back-paddles.
+	var notes: Dictionary = main._card["notes"]
+	var clip: Control = notes["view"]["clip"]
+	var content: Control = notes["view"]["content"]
+	var credit_rect: Rect2 = Rect2()
+	for h in notes.get("action_hits", []):
+		if str(h.get("id", "")) == "credit":
+			credit_rect = h["rect"]
+			break
+	if credit_rect.size == Vector2.ZERO:
+		bad.append("missing clickable hitbox for 'credit' map action")
+	else:
+		var click_pos: Vector2 = main.card_panel.position + clip.position + content.position + credit_rect.get_center()
+		if not main.handle_input(_left_click(click_pos)):
+			bad.append("clicking Credit Line row in CardPanel was not consumed")
+		elif Levers.credit(rc.world, bid).is_empty():
+			bad.append("clicking Credit Line row did not extend credit line: %s" % main.loop.last_credit_reason)
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

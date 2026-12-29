@@ -135,14 +135,22 @@ func test_speed_toggle_cycle() -> String:
 	var ctx := _loop()
 	var lp: M0Loop = ctx["loop"]
 	var hud: OrbitalHUD = ctx["hud"]
+	var rc: RunController = ctx["rc"]
 	var seen: Array = [lp.speed_label()]
 	for i in 4:
 		lp.dispatch_action(M0Loop.ACT_SPEED)
 		seen.append(lp.speed_label())
 		if hud.get_header_telemetry()["speed_label"] != lp.speed_label():
 			return "HUD header out of step with clock at step %d" % i
-	if seen != ["1x", "2x", "5x", "PAUSED", "1x"]:
+	if seen != ["1x", "2x", "5x", "1x", "2x"]:
 		return "speed cycle was %s" % str(seen)
+	# If paused via Start/Space, Y resumes at 1x instead of staying paused.
+	lp.dispatch_action(M0Loop.ACT_PAUSE)
+	if not rc.sim_clock.paused:
+		return "Start should pause the clock"
+	lp.dispatch_action(M0Loop.ACT_SPEED)
+	if rc.sim_clock.paused or lp.speed_label() != "1x":
+		return "Y while paused should resume at 1x, got paused=%s label=%s" % [str(rc.sim_clock.paused), lp.speed_label()]
 	return "ok"
 
 
@@ -161,9 +169,12 @@ func test_pause_halts_ticks_and_speed_scales_them() -> String:
 	if lp.advance(FRAME) != 5:
 		return "5x should run 5 ticks per frame"
 	lp.dispatch_action(M0Loop.ACT_SPEED)
+	if rc.sim_clock.paused or lp.speed_label() != "1x" or lp.advance(FRAME) != 1:
+		return "Y after 5x should wrap cleanly to 1x without pausing"
+	lp.dispatch_action(M0Loop.ACT_PAUSE)
 	var frozen: int = rc.sim_clock.total_ticks
 	var doom: int = rc.doomsday.ticks_remaining
-	if lp.advance(0.2) != 0 or rc.sim_clock.total_ticks != frozen or rc.doomsday.ticks_remaining != doom:
+	if not rc.sim_clock.paused or lp.advance(0.2) != 0 or rc.sim_clock.total_ticks != frozen or rc.doomsday.ticks_remaining != doom:
 		return "paused clock still advanced"
 	lp.dispatch_action(M0Loop.ACT_PAUSE)
 	if rc.sim_clock.paused or lp.advance(FRAME) < 1:
@@ -1685,4 +1696,170 @@ func test_pc_defaults_space_pause_enter_submit_and_alt_l_locale_guard() -> Strin
 
 	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_map_contextual_desk_actions_zero_paddle() -> String:
+	var ctx := _loop(275)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	rc.world = Barons.for_new_run()
+	rc.world.rivals.clear()
+	lp._attach_world()
+	rc.attach_sovereign()
+	rc.cr = 1000000
+	rc.doomsday.clear_debt()
+	lp.dock_at("mars")
+	lp.set_tab(M0Loop.Tab.MAP)
+
+	# 1. With no live desk action and same station selected, map_context_actions() is empty and D-Pad Up/Down are inert.
+	if not lp.map_context_actions().is_empty() or lp.dispatch_action(M0Loop.ACT_DOWN) or lp.dispatch_action(M0Loop.ACT_UP):
+		return "expected no map contextual actions on healthy fresh Mars dock"
+
+	# 2. Selecting another station puts depart at index 0; D-Pad Up/Down stay inert when size <= 1.
+	hud.set_station("earth")
+	var acts_dep: Array[Dictionary] = lp.map_context_actions()
+	if acts_dep.size() != 1 or str(acts_dep[0]["id"]) != "depart":
+		return "expected [depart] when browsing earth, got %s" % str(acts_dep)
+
+	# 3. Make Mars baron pressed AND in distress, and activate Sovereign Decree -> priority: depart, project(decree), shares, credit.
+	var bid: String = rc.world.baron_at("mars")
+	var bs: BaronState = rc.world.state(bid)
+	bs.treasury_cr = int(rc.world.def(bid).get("treasury_cr", 0)) / 2
+	bs.scratch["distress"] = {"qty": 10, "px": 10, "forced": 0, "round": rc.get_current_round()}
+	bs.treasury_shares = maxi(bs.treasury_shares, 20)
+	rc.sovereign = SovereignTakeover.load_default()
+	rc.sovereign.start(rc.sim_clock.total_ticks)
+	var ids_order: Array[String] = []
+	for a in lp.map_context_actions():
+		ids_order.append(str(a["id"]))
+	if ids_order != ["depart", "project", "shares", "credit"]:
+		return "unexpected map context action priority order: %s" % str(ids_order)
+	if lp.map_action_cursor != 0 or str(lp.focused_map_action()["id"]) != "depart":
+		return "default map_action_cursor must stay at 0 (depart)"
+
+	# Move down to project(decree) and activate via ACT_SUBMIT (no Paddle 1 / H needed).
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.map_action_cursor != 1 or str(lp.focused_map_action()["label_key"]) != "HUD_PROMPT_DECREE":
+		return "ACT_DOWN did not focus decree action"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.overlay_state != M0Loop.OVERLAY_SOVEREIGN_DECREE:
+		return "ACT_SUBMIT on decree map action did not open OVERLAY_SOVEREIGN_DECREE"
+	lp.dispatch_action(M0Loop.ACT_CANCEL)
+	if lp.overlay_state != M0Loop.OVERLAY_NONE:
+		return "could not dismiss sovereign decree"
+
+	# Move down to shares and bid via ACT_SUBMIT (no L3 / F needed).
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.map_action_cursor != 2 or str(lp.focused_map_action()["id"]) != "shares":
+		return "ACT_DOWN did not focus shares action"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or Takeover.player_bid(rc.world, bid).is_empty():
+		return "ACT_SUBMIT on shares map action did not submit bid: %s" % lp.last_shares_reason
+
+	# Move down to credit and extend line via ACT_SUBMIT (no R3 / G needed).
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.map_action_cursor != 3 or str(lp.focused_map_action()["id"]) != "credit":
+		return "ACT_DOWN did not focus credit action"
+	if lp.dispatch_action(M0Loop.ACT_DOWN):
+		return "ACT_DOWN past last map action must clamp"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or Levers.credit(rc.world, bid).is_empty():
+		return "ACT_SUBMIT on credit map action did not extend credit line: %s" % lp.last_credit_reason
+
+	# Cursor resets on station change and tab switch.
+	lp.map_action_cursor = 1
+	hud.set_station("ceres")
+	if lp.map_action_cursor != 0:
+		return "station change did not reset map_action_cursor"
+	lp.map_action_cursor = 1
+	lp.set_tab(M0Loop.Tab.MARKET)
+	if lp.map_action_cursor != 0:
+		return "tab switch did not reset map_action_cursor"
+
+	# 4. Rescue Project delivery via D-Pad + A at active site (no Paddle 1 / H needed).
+	lp.set_tab(M0Loop.Tab.MAP)
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.open_rescue()
+	var site: String = str(rc.rescue.current()["site"])
+	lp.dock_at(site)
+	rc.cargo = {"MACHINERY": 50}
+	var rp_acts: Array[Dictionary] = lp.map_context_actions()
+	if rp_acts.is_empty() or str(rp_acts[0]["id"]) != "project" or str(rp_acts[0]["kind"]) != "rescue" or not bool(rp_acts[0]["enabled"]):
+		return "expected enabled rescue project action at site %s, got %s" % [site, str(rp_acts)]
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or int(rc.rescue.deposits.get("MACHINERY", 0)) != 50:
+		return "ACT_SUBMIT on rescue map action did not deliver cargo: %s" % lp.last_project_reason
+
+	# 5. depart at index 0 still departs when another station is selected.
+	hud.set_station("mars" if site != "mars" else "earth")
+	if str(lp.focused_map_action()["id"]) != "depart" or not lp.dispatch_action(M0Loop.ACT_SUBMIT) or not rc.is_in_transit():
+		return "depart at cursor 0 must still depart on ACT_SUBMIT"
+	lp.map_action_cursor = 2
+	lp.start_next_run()
+	if lp.map_action_cursor != 0:
+		return "start_next_run did not reset map_action_cursor"
+	return "ok"
+
+
+func test_fleet_2d_section_navigation_and_direct_shortcuts() -> String:
+	var ctx := _loop(276)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	rc.cr = 30000
+	rc.docked_at = "mars"
+	rc.ships = [{"id": "h0", "hull_value_cr": 0}, {"id": "h1", "hull_value_cr": 0}]
+	rc.attach_contracts()
+	rc.contracts.post_offer({"id": "c0", "origin": "mars", "destination": "earth", "commodity": "ORE", "qty": 2, "reward_cr": 500, "deadline_round": 12}, 0)
+	rc.contracts.post_offer({"id": "c1", "origin": "mars", "destination": "luna", "commodity": "FUEL", "qty": 2, "reward_cr": 600, "deadline_round": 12}, 0)
+	lp.set_tab(M0Loop.Tab.FLEET)
+	if lp.fleet_section != M0Loop.FleetSection.DRYDOCK:
+		return "default fleet_section must be DRYDOCK"
+
+	# Left -> HULLS, Up/Down walk fleet_cursor, Submit is inert.
+	if not lp.dispatch_action(M0Loop.ACT_LEFT) or lp.fleet_section != M0Loop.FleetSection.HULLS:
+		return "ACT_LEFT from DRYDOCK should reach HULLS"
+	if lp.dispatch_action(M0Loop.ACT_LEFT):
+		return "ACT_LEFT at HULLS must clamp"
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.fleet_cursor != 1:
+		return "ACT_DOWN in HULLS should move fleet_cursor"
+	if lp.dispatch_action(M0Loop.ACT_SUBMIT):
+		return "ACT_SUBMIT in HULLS should be inert"
+
+	# Right -> DRYDOCK, Up/Down walk upgrade_cursor.
+	if not lp.dispatch_action(M0Loop.ACT_RIGHT) or lp.fleet_section != M0Loop.FleetSection.DRYDOCK:
+		return "ACT_RIGHT from HULLS should reach DRYDOCK"
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.upgrade_cursor != 1:
+		return "ACT_DOWN in DRYDOCK should move upgrade_cursor"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or rc.upgrades == null or rc.upgrades.tier(Upgrades.ids()[1]) != 1:
+		return "ACT_SUBMIT in DRYDOCK did not fit selected upgrade: %s" % lp.last_upgrade_reason
+
+	# Right -> CONTRACTS, Up/Down walk contract_cursor, Submit accepts focused offer c1.
+	if not lp.dispatch_action(M0Loop.ACT_RIGHT) or lp.fleet_section != M0Loop.FleetSection.CONTRACTS:
+		return "ACT_RIGHT from DRYDOCK should reach CONTRACTS"
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.contract_cursor != 1:
+		return "ACT_DOWN in CONTRACTS should move contract_cursor to 1"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or rc.contracts.active.size() != 1 or str(rc.contracts.active[0]["id"]) != "c1":
+		return "ACT_SUBMIT in CONTRACTS did not accept focused offer c1: %s" % lp.last_contract_reason
+
+	# Right -> CREDIT_DESK, Up/Down toggle 0 (Borrow) / 1 (Pay Debt), Submit executes.
+	if not lp.dispatch_action(M0Loop.ACT_RIGHT) or lp.fleet_section != M0Loop.FleetSection.CREDIT_DESK:
+		return "ACT_RIGHT from CONTRACTS should reach CREDIT_DESK"
+	if lp.dispatch_action(M0Loop.ACT_RIGHT):
+		return "ACT_RIGHT at CREDIT_DESK must clamp"
+	var cr0: int = rc.cr
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or rc.cr != cr0 + M0Loop.DEBT_STEP_CR:
+		return "ACT_SUBMIT at CREDIT_DESK cursor 0 did not borrow: %s" % lp.last_debt_reason
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.credit_cursor != 1:
+		return "ACT_DOWN in CREDIT_DESK did not select Pay Debt"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or rc.cr != cr0:
+		return "ACT_SUBMIT at CREDIT_DESK cursor 1 did not pay debt: %s" % lp.last_debt_reason
+
+	# Direct shortcuts remain active from any FleetSection.
+	lp.fleet_section = M0Loop.FleetSection.HULLS
+	if not lp.dispatch_action(M0Loop.ACT_CREDIT) or rc.doomsday.principal_debt != M0Loop.DEBT_STEP_CR:
+		return "ACT_CREDIT direct shortcut failed from HULLS"
+	if not lp.dispatch_action(M0Loop.ACT_SHARES) or rc.doomsday.principal_debt != 0:
+		return "ACT_SHARES direct shortcut failed from HULLS"
+	if not lp.dispatch_action(M0Loop.ACT_ACCEPT_CONTRACT) or rc.contracts.active.size() != 2:
+		return "ACT_ACCEPT_CONTRACT direct shortcut failed from HULLS"
+
+	lp.start_next_run()
+	if lp.fleet_section != M0Loop.FleetSection.DRYDOCK or lp.contract_cursor != 0 or lp.credit_cursor != 0:
+		return "start_next_run did not reset Fleet 2D navigation state"
+	return "ok"
 
