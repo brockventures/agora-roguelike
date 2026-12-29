@@ -747,3 +747,55 @@ func test_auction_buy_clamps_under_antitrust_audit_fee_never_negative_cr() -> St
 	if rc.cr < 0:
 		return "expected non-negative CR after auction clear"
 	return "ok"
+
+
+func test_close_prioritizes_higher_buy_limits_over_lowball_bids() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var com: String = str(_auction(c, 5)["commodity"])
+	var ask: int = _best_ask(c, com)
+	var low_limit: int = maxi(1, ask - 5)
+	var high_limit: int = ask + 12
+	rc.cr = 100000
+	if not bool(_queue(c, 5, "BUY", 4, low_limit)["ok"]):
+		return "failed to queue lowball buy"
+	if not bool(_queue(c, 5, "BUY", 4, high_limit)["ok"]):
+		return "failed to queue competitive buy"
+	# buffer() stays sorted ascending by (limit, seq).
+	var buf: Array = _buffer(c)
+	if buf.size() != 2 or int(buf[0]["limit"]) != low_limit or int(buf[1]["limit"]) != high_limit:
+		return "unexpected buffer ordering: %s" % str(buf)
+	# Only enough CR for the 4-unit competitive bid at its limit; previously the
+	# lowball bid consumed cr_left first and starved the higher bid.
+	rc.cr = 4 * high_limit
+	var ev: Array = _boundary(c, 6)
+	var clears: Array = ev.filter(func(e): return str(e["kind"]) == "auction_clear")
+	var lapses: Array = ev.filter(func(e): return str(e["kind"]) == "auction_lapse")
+	if clears.is_empty() or int(clears[0]["bought"]) != 4 or int(rc.cargo.get(com, 0)) != 4:
+		return "lowball bid starved competitive buy: ev=%s cargo=%s cr=%d" % [str(ev), str(rc.cargo), rc.cr]
+	if lapses.is_empty() or int(lapses[0]["qty"]) != 4:
+		return "expected lowball bid (qty 4) to lapse: %s" % str(ev)
+	return "ok"
+
+
+func test_close_prioritizes_lower_sell_limits_ascending() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var com: String = str(_auction(c, 5)["commodity"])
+	(c["world"] as Barons).state(SOL).inventory[com] = 0
+	var bid: int = int((c["market"] as StationMarket).ladder("earth", com, 1)["best_bid"])
+	var low_sell: int = maxi(1, bid - 12)
+	var high_sell: int = bid + 20
+	rc.cargo[com] = 10
+	if not bool(_queue(c, 5, "SELL", 5, high_sell)["ok"]):
+		return "failed to queue high sell"
+	if not bool(_queue(c, 5, "SELL", 5, low_sell)["ok"]):
+		return "failed to queue low sell"
+	# Trim cargo after queuing so only one 5-unit sell can validate; the lower
+	# (more aggressive) limit sell must be prioritized and fill.
+	rc.cargo[com] = 5
+	var ev: Array = _boundary(c, 6)
+	var clears: Array = ev.filter(func(e): return str(e["kind"]) == "auction_clear")
+	if clears.is_empty() or int(clears[0]["sold"]) != 5 or int(rc.cargo.get(com, 0)) != 0:
+		return "low sell was not prioritized: ev=%s cargo=%s" % [str(ev), str(rc.cargo)]
+	return "ok"

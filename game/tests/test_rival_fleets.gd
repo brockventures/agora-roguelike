@@ -640,3 +640,66 @@ func test_a_fleet_world_recording_replays_to_the_same_hash() -> String:
 	if not bool(res["ok"]):
 		return "replay failed: %s (expected %s, actual %s)" % [res["error"], res["expected"], res["actual"]]
 	return "ok"
+
+
+func test_sail_reserves_fuel_before_buying_fuel_cargo() -> String:
+	var c := _world(84, {"decide_chance_bps": 0})
+	var w: Barons = c["w"]
+	var m: StationMarket = c["m"]
+	var book := OrderBook.new("FUEL")
+	book.insert_order(Order.new("f-1", "ares_heavy", "FUEL", "ask", 10, 10, 1))
+	book.insert_order(Order.new("f-2", "ares_heavy", "FUEL", "ask", 10, 20, 2))
+	book.insert_order(Order.new("f-3", "ares_heavy", "FUEL", "ask", 10, 30, 3))
+	m.books["earth:FUEL"] = book
+
+	var f: RivalFleet = w.rival(KESSLER)
+	f.at = "earth"
+	f.cargo = {}
+	f.route = {}
+	var toll: int = 25
+	# Exact budget for 10 departure fuel @ 10 (100) + 10 cargo FUEL @ 20 (200) + toll (25).
+	f.cr = 325
+	var plan := {
+		"destination": "mars", "commodity": "FUEL", "qty": 10, "limit": 35,
+		"score": 100, "fuel_cr": 100, "fuel_units": 10, "toll_cr": toll, "rounds": 2,
+	}
+	var events: Array = []
+	Rivals._sail(w, f, plan, m, 1, events)
+	if not f.in_flight():
+		return "expected fleet to depart with reserved fuel + cargo"
+	if int(f.cargo.get("FUEL", 0)) != 10:
+		return "expected 10 FUEL cargo, got %s" % str(f.cargo)
+	# Cargo must have filled at 20 CR (after departure fuel took the 10 CR level).
+	if int(f.last.get("price", 0)) != 20:
+		return "expected FUEL cargo price 20 after fuel reserve, got %s" % str(f.last)
+	if f.cr != 0:
+		return "expected exact remaining CR 0 (100 fuel + 200 cargo + 25 toll), got %d" % f.cr
+	# Only the 10 @ 30 level should remain on the FUEL book.
+	if _ask_units(m, "earth", "FUEL") != 10:
+		return "expected 10 ask units left on earth:FUEL, got %d" % _ask_units(m, "earth", "FUEL")
+
+	# Now test abort when fuel reservation leaves insufficient budget for even 1 unit of FUEL cargo:
+	var book2 := OrderBook.new("FUEL")
+	book2.insert_order(Order.new("g-1", "ares_heavy", "FUEL", "ask", 10, 10, 1))
+	book2.insert_order(Order.new("g-2", "ares_heavy", "FUEL", "ask", 10, 20, 2))
+	m.books["earth:FUEL"] = book2
+	f.at = "earth"
+	f.cargo = {}
+	f.route = {}
+	f.cr = 135  # 100 fuel + 25 toll = 125, leaving 10 < 20 for cargo
+	var events2: Array = []
+	Rivals._sail(w, f, plan, m, 2, events2)
+	if f.in_flight() or not events2.is_empty():
+		return "expected abort when fuel reserve exhausts cargo budget: route=%s events=%s" % [str(f.route), str(events2)]
+	if f.cr != 135:
+		return "aborted departure must not spend CR: got %d" % f.cr
+	if _ask_units(m, "earth", "FUEL") != 20:
+		return "aborted departure must not mutate FUEL book: left=%d" % _ask_units(m, "earth", "FUEL")
+
+	# Also test budget clamping when post-fuel ask prices allow only a partial cargo qty:
+	f.cr = 275  # 100 fuel + 25 toll = 125, leaving 150 -> fits 7 @ 20 (140), leaves 10 CR
+	var events3: Array = []
+	Rivals._sail(w, f, plan, m, 3, events3)
+	if not f.in_flight() or int(f.cargo.get("FUEL", 0)) != 7 or f.cr != 10:
+		return "expected clamped partial FUEL departure (7 cargo, 10 CR left), got cargo=%s cr=%d route=%s" % [str(f.cargo), f.cr, str(f.route)]
+	return "ok"

@@ -426,6 +426,18 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 	s.scratch.erase("buffer")
 	if queued.is_empty():
 		return events
+	# Prioritize aggressive orders during re-validation and settlement:
+	# BUY descending by (limit, -seq), SELL ascending by (limit, seq).
+	queued.sort_custom(func(a, b):
+		var a_buy: bool = str(a["side"]) == SIDE_BUY
+		var b_buy: bool = str(b["side"]) == SIDE_BUY
+		if a_buy != b_buy:
+			return a_buy
+		var la: int = int(a["limit"])
+		var lb: int = int(b["limit"])
+		if la != lb:
+			return la > lb if a_buy else la < lb
+		return int(a["seq"]) < int(b["seq"]))
 	# Re-validate before pricing: only trades the player can still afford (fee included) count.
 	var valid: Array = []
 	if rc.docked_at == anchor and not rc.is_in_transit():

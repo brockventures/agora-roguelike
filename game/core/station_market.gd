@@ -73,7 +73,7 @@ func seed_book(station: String, commodity: String) -> bool:
 	var fx: Dictionary = _mods_for(s, c)
 	var base: float = float(Transit.BASE_PRICES[s][c])
 	if int(fx["price_bps"]) != 0:
-		base *= float(10000 + int(fx["price_bps"])) / 10000.0
+		base *= float(maxi(1000, 10000 + int(fx["price_bps"]))) / 10000.0
 	var half: int = maxi(1, int(round(base * 0.02)))
 	if int(fx["spread_bps"]) != 10000:
 		# Scale the integer half-spread (books quote whole CR, so scaling the raw
@@ -331,7 +331,7 @@ func execute_as(participant_id: String, station: String, commodity: String, side
 	var order := Order.new(
 		"%s-%d" % [participant_id, _order_counter], participant_id, commodity.to_upper(),
 		"bid" if is_buy else "ask", qty,
-		int(ceil(limit_px)) if is_buy else int(floor(limit_px)), _seq
+		int(floor(limit_px)) if is_buy else int(ceil(limit_px)), _seq
 	)
 	var result: Array = book.add_order(order, _seq)
 	var trades: Array = result[0]

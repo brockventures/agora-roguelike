@@ -273,15 +273,63 @@ static func _try_depart(w: Barons, f: RivalFleet, market: StationMarket, round_n
 		_sail(w, f, p, market, round_num, events)
 
 
+static func _quote_fuel(market: StationMarket, station: String, units: int, mid_cr: int) -> int:
+	if units <= 0:
+		return mid_cr
+	var q: Dictionary = market.sweep_quote(station, "FUEL", "BUY", units, RunController.FUEL_LIMIT_PX)
+	var filled: int = int(q["filled"])
+	return int(q["cost"]) + (units - filled) * (mid_cr / units)
+
+
+static func _has_fuel_cargo_after_reserve(market: StationMarket, station: String, fuel_units: int, limit_px: float, budget: int) -> bool:
+	var book: OrderBook = market.get_book(station, "FUEL")
+	if book == null:
+		return false
+	var skip: int = maxi(0, fuel_units)
+	for o: Order in book.asks:
+		if float(o.limit_price) > limit_px:
+			return false
+		var rem: int = o.remaining_qty()
+		if skip >= rem:
+			skip -= rem
+		else:
+			return o.limit_price <= budget
+	return false
+
+
 static func _sail(w: Barons, f: RivalFleet, p: Dictionary, market: StationMarket, round_num: int, events: Array) -> void:
 	var c: String = str(p["commodity"])
-	var res: Dictionary = market.execute_as(f.id, f.at, c, "BUY", int(p["qty"]), float(p["limit"]))
+	var fuel_units: int = int(p.get("fuel_units", 0))
+	var fuel_cr: int = int(p["fuel_cr"])
+	var toll_cr: int = int(p["toll_cr"])
+	var qty: int = int(p["qty"])
+	var limit: float = float(p["limit"])
+	var fuel_paid: int = 0
+	if c == "FUEL":
+		var est_fuel: int = _quote_fuel(market, f.at, fuel_units, fuel_cr)
+		var fuel_budget: int = f.cr - est_fuel - toll_cr
+		if qty <= 0 or fuel_budget <= 0 or not _has_fuel_cargo_after_reserve(market, f.at, fuel_units, limit, fuel_budget):
+			return
+		# Reserve departure fuel BEFORE buying FUEL cargo so rivals do not strip
+		# cheap fuel for cargo and bankrupt their own departure.
+		fuel_paid = _buy_fuel(f, market, fuel_units, fuel_cr)
+		var q: Dictionary = market.sweep_quote(f.at, c, "BUY", qty, limit)
+		if int(q["filled"]) > 0 and int(q["cost"]) > fuel_budget:
+			qty = maxi(1, int(q["filled"]) * fuel_budget / int(q["cost"]))
+			q = market.sweep_quote(f.at, c, "BUY", qty, limit)
+			while qty > 0 and int(q["cost"]) > fuel_budget:
+				qty -= 1
+				q = market.sweep_quote(f.at, c, "BUY", qty, limit)
+	var res: Dictionary = market.execute_as(f.id, f.at, c, "BUY", qty, limit)
 	var filled: int = int(res["filled"])
 	if filled <= 0:
+		if c == "FUEL" and fuel_paid > 0:
+			f.cr = maxi(0, f.cr - fuel_paid)
 		return
 	var cost: int = int(res["cost"])
-	var fuel_paid: int = _buy_fuel(f, market, int(p.get("fuel_units", 0)), int(p["fuel_cr"]))
-	f.cr = maxi(0, f.cr - cost - fuel_paid - int(p["toll_cr"]))
+	if c != "FUEL":
+		fuel_paid = _buy_fuel(f, market, fuel_units, fuel_cr)
+	f.cr = maxi(0, f.cr - cost - fuel_paid - toll_cr)
 	f.cargo[c] = int(f.cargo.get(c, 0)) + filled
 	var origin: String = f.at
 	var price: int = cost / filled

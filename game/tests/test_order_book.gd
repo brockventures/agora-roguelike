@@ -454,3 +454,71 @@ func test_remove_order_preserves_depth_and_sort_order() -> String:
 	if ob.depth()[0] != 15:
 		return "expected remaining bid depth 15 (10+5), got %d" % ob.depth()[0]
 	return "ok"
+
+func test_station_market_execute_as_float_limit_matches_sweep_quote() -> String:
+	var m := StationMarket.new(["earth"])
+	var lad: Dictionary = m.ladder("earth", "FRAG", 2)
+	var ask0: int = int(lad["best_ask"])
+	var bid0: int = int(lad["best_bid"])
+
+	# BUY just below best_ask must NOT fill (floor, matching sweep_quote).
+	var buy_below: float = float(ask0) - 0.1
+	var qb_below: Dictionary = m.sweep_quote("earth", "FRAG", "BUY", 5, buy_below)
+	var eb_below: Dictionary = m.execute_as("player", "earth", "FRAG", "BUY", 5, buy_below)
+	if int(qb_below["filled"]) != 0 or int(eb_below["filled"]) != 0 or int(eb_below["cost"]) != 0:
+		return "BUY below ask (%.1f) mismatch: quote=%s exec=%s" % [buy_below, str(qb_below), str(eb_below)]
+
+	# BUY fractional above best_ask fills best_ask only, matching sweep_quote.
+	var buy_above: float = float(ask0) + 0.9
+	var qb_above: Dictionary = m.sweep_quote("earth", "FRAG", "BUY", 50, buy_above)
+	var eb_above: Dictionary = m.execute_as("player", "earth", "FRAG", "BUY", 50, buy_above)
+	if int(eb_above["filled"]) != int(qb_above["filled"]) or int(eb_above["cost"]) != int(qb_above["cost"]):
+		return "BUY above ask (%.1f) mismatch: quote=%s exec=%s" % [buy_above, str(qb_above), str(eb_above)]
+	if int(eb_above["filled"]) <= 0:
+		return "expected positive BUY fill at %.1f" % buy_above
+
+	# SELL just above best_bid must NOT fill (ceil, matching sweep_quote).
+	var sell_above: float = float(bid0) + 0.1
+	var qs_above: Dictionary = m.sweep_quote("earth", "FRAG", "SELL", 5, sell_above)
+	var es_above: Dictionary = m.execute_as("player", "earth", "FRAG", "SELL", 5, sell_above)
+	if int(qs_above["filled"]) != 0 or int(es_above["filled"]) != 0 or int(es_above["cost"]) != 0:
+		return "SELL above bid (%.1f) mismatch: quote=%s exec=%s" % [sell_above, str(qs_above), str(es_above)]
+
+	# SELL fractional below best_bid fills best_bid only, matching sweep_quote.
+	var sell_below: float = float(bid0) - 0.9
+	var qs_below: Dictionary = m.sweep_quote("earth", "FRAG", "SELL", 50, sell_below)
+	var es_below: Dictionary = m.execute_as("player", "earth", "FRAG", "SELL", 50, sell_below)
+	if int(es_below["filled"]) != int(qs_below["filled"]) or int(es_below["cost"]) != int(qs_below["cost"]):
+		return "SELL below bid (%.1f) mismatch: quote=%s exec=%s" % [sell_below, str(qs_below), str(es_below)]
+	if int(es_below["filled"]) <= 0:
+		return "expected positive SELL fill at %.1f" % sell_below
+	return "ok"
+
+func test_station_market_seed_book_price_bps_ten_percent_floor() -> String:
+	# earth:ORE base is 27.5 -> 10% floor gives base=2.75, mid=3, half=1, best_bid=2, best_ask=4.
+	var m_floor := StationMarket.new(["earth"])
+	m_floor.set_crisis_mods([
+		{"station": "earth", "commodity": "ORE", "price_bps": -9000, "depth_bps": 10000, "spread_bps": 10000},
+	])
+	var floor_lad: Dictionary = m_floor.ladder("earth", "ORE", 5)
+
+	var m_stacked := StationMarket.new(["earth"])
+	m_stacked.set_crisis_mods([
+		{"station": "earth", "commodity": "ORE", "price_bps": -6000, "depth_bps": 10000, "spread_bps": 10000},
+		{"station": "earth", "commodity": "ORE", "price_bps": -6000, "depth_bps": 10000, "spread_bps": 10000},
+	])
+	var stacked_lad: Dictionary = m_stacked.ladder("earth", "ORE", 5)
+
+	var m_over := StationMarket.new(["earth"])
+	m_over.set_crisis_mods([
+		{"station": "earth", "commodity": "ORE", "price_bps": -9500, "depth_bps": 10000, "spread_bps": 10000},
+	])
+	var over_lad: Dictionary = m_over.ladder("earth", "ORE", 5)
+
+	if stacked_lad["best_bid"] != floor_lad["best_bid"] or stacked_lad["best_ask"] != floor_lad["best_ask"]:
+		return "stacked -12000 bps shock did not clamp to 10%% floor: stacked=%s floor=%s" % [str(stacked_lad), str(floor_lad)]
+	if over_lad["best_bid"] != floor_lad["best_bid"] or over_lad["best_ask"] != floor_lad["best_ask"]:
+		return "-9500 bps shock did not clamp to 10%% floor: over=%s floor=%s" % [str(over_lad), str(floor_lad)]
+	if int(stacked_lad["best_bid"]) != 2 or int(stacked_lad["best_ask"]) != 4:
+		return "expected ORE 10%% floor ladder bid=2 ask=4, got %s" % str(stacked_lad)
+	return "ok"
