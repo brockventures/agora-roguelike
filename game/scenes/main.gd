@@ -277,7 +277,6 @@ func _on_settings_closed() -> void:
 		hud.gamepad_focus.end_qty_hold()
 
 
-
 func _ready() -> void:
 	Loc.apply_env()
 	_resolve_child_nodes()
@@ -343,7 +342,6 @@ func _input(event: InputEvent) -> void:
 
 
 func _on_input_mode_changed() -> void:
-	_sig.clear()
 	if chrome_view != null:
 		chrome_view.clear_sig()
 	if map_view != null:
@@ -1206,10 +1204,6 @@ func _sync_station_ambient(force: bool = false) -> void:
 	audio_driver.sync_station_ambient(tactile_audio, controller, is_inside_tree(), force)
 
 
-func _apply_drone(volume_db: float) -> void:
-	audio_driver.apply_drone(tactile_audio, volume_db)
-
-
 # --- UI motion (Epic 6 #124): the stepped ring march and the ticker wipe-in ---
 
 ## Drawings a second ("animated on twos", Motion.dc.html) and the beats built from them.
@@ -1601,10 +1595,6 @@ func _onb_cheapest_perk() -> int:
 	return onboarding_ctrl.cheapest_perk(loop)
 
 
-func _onb_core_count() -> int:
-	return onboarding_ctrl.core_count(onboarding)
-
-
 func get_flight_checklist_notes() -> Array:
 	return onboarding_ctrl.flight_checklist_notes(onboarding, _modal_has_focus())
 
@@ -1659,23 +1649,11 @@ func _on_settings_changed() -> void:
 	_save_settings()
 
 
-
 # --- Text scale, change gating, scrolling views ---
 
 ## Font size for a label drawn at `base` px at 100%, under the current scale.
 func scaled_size(base: int) -> int:
-	return int(round(float(base) * settings.text_scale))
-
-
-## Per-section change gate: true (and remembered) when `value` differs from the last call
-## for `key`. The readouts refresh every frame; a section re-lays out only when it changed.
-var _sig: Dictionary = {}
-func _changed(key: String, value: Variant) -> bool:
-	var h: int = hash(value)
-	if _sig.has(key) and int(_sig[key]) == h:
-		return false
-	_sig[key] = h
-	return true
+	return HudKit.scaled_size(base, settings.text_scale)
 
 
 ## Seconds into the scroll cycle shared by every vertically scrolling view.
@@ -1764,7 +1742,6 @@ func apply_text_scale() -> void:
 	if wordmark_label == null:
 		return
 	kit.apply_scale(settings.text_scale)
-	_sig.clear()
 	chrome_view.clear_sig()
 	map_view.clear_sig()
 	trading_deck_view.clear_sig()
@@ -1788,10 +1765,6 @@ func text_labels() -> Array[Label]:
 ## player reads on that part of the screen.
 func panel_text(root: Node) -> String:
 	return HudChromeView.panel_text(root)
-
-
-func _collect_text(n: Node, out: PackedStringArray) -> void:
-	HudChromeView.collect_text(n, out)
 
 
 ## Whether a registry label is on screen: it and every ancestor up to the HUD container visible.
@@ -1843,10 +1816,6 @@ func _layout_header(tab_names: Array) -> void:
 	chrome_view.layout_header(tab_names, int(loop.tab))
 
 
-func _header_chip_widths(chips: Array, nat: Array, total: float, budget: float) -> Array:
-	return chrome_view.header_chip_widths(chips, nat, total, budget)
-
-
 # --- Map: status text & route preview card (delegated to TacticalMapView) ---
 
 const ROUTE_CARD_MAX_W: float = TacticalMapView.ROUTE_CARD_MAX_W
@@ -1864,10 +1833,6 @@ func _build_map_overlay() -> void:
 	tactical_map_panel.draw.connect(_draw_map)
 
 
-func _build_route_card() -> void:
-	map_view.build_route_card()
-
-
 func _route_card_plan() -> Dictionary:
 	return map_view.route_card_plan(controller, loop, hud, market_modal)
 
@@ -1882,18 +1847,6 @@ func handle_route_card_mouse_event(event: InputEvent) -> bool:
 
 func handle_map_status_mouse_event(event: InputEvent) -> bool:
 	return map_view.handle_map_status_mouse_event(event, loop, is_inside_tree())
-
-
-static func _risk_pct(bps: int) -> int:
-	return TacticalMapView.risk_pct(bps)
-
-
-func _route_card_spots(discs: Dictionary) -> Array:
-	return map_view.route_card_spots(discs, ticker_panel)
-
-
-func _route_card_rect_at(spot: Vector2) -> Rect2:
-	return map_view.route_card_rect_at(spot)
 
 
 func _refresh_map_status() -> void:
@@ -1922,17 +1875,9 @@ static func _severity_chip(severity: String) -> Array:
 	return HudChromeView.severity_chip(severity)
 
 
-static func _ticker_tone(category_id: String, severity: String) -> Array:
-	return HudChromeView.ticker_tone(category_id, severity)
-
-
 func _refresh_ticker() -> void:
 	if chrome_view.refresh_ticker(hud, settings.text_scale, ui_time, motion_active()):
 		_map_dirty = true
-
-
-func _wipe_row(i: int, seq: int, y: float, row_h: float) -> void:
-	chrome_view.wipe_row(i, seq, y, row_h, ui_time, motion_active())
 
 
 # --- Order ladder: delegated to TradingDeckView (#229, #261) ---
@@ -2485,10 +2430,6 @@ func _on_rejected_toast(_reason: String, _payload: Dictionary) -> void:
 	chrome_view.on_rejected_toast(hud)
 
 
-static func _toast_kind_style(kind: String) -> Array:
-	return HudChromeView.toast_kind_style(kind)
-
-
 func _refresh_toasts() -> void:
 	var anchor_top: float = HudChromeView.TOAST_TOP
 	if fleet_panel != null and fleet_panel.visible:
@@ -2575,7 +2516,6 @@ func _update_focus_frames() -> void:
 			fleet_focus_frame.visible = flt_frame_vis
 
 
-
 # --- The tactical map, drawn on the map panel (delegated to TacticalMapView) ---
 
 const MAP_WAKE_WIDTH: float = TacticalMapView.MAP_WAKE_WIDTH
@@ -2610,40 +2550,12 @@ func _map_center() -> Vector2:
 	return map_view.map_center()
 
 
-func _draw_orbit(radius: float, color: Color, body: Vector2, active: bool = false) -> void:
-	map_view.draw_orbit(radius, color, body, active)
-
-
-func _draw_wake(c: Vector2, radii: Vector2, color: Color, body: Vector2, active: bool) -> void:
-	map_view.draw_wake(c, radii, color, body, active)
-
-
 func _ensure_orbit_plane_cache() -> void:
 	map_view.ensure_orbit_plane_cache(tactical_map)
 
 
-func _draw_orbit_plane() -> void:
-	map_view.draw_orbit_plane(tactical_map)
-
-
-func _map_depth(p: Vector2) -> float:
-	return map_view.map_depth(tactical_map, p)
-
-
 func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: float, march_px: float = 0.0) -> void:
 	map_view._draw_dashed_ring(center, radius, color, width, march_px)
-
-
-func _map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}, docked: String = "") -> Dictionary:
-	return map_view.map_label_offsets(discs, widths, font, fs, placed, ticker_panel, texts, short_texts, failed, wrapped, {}, docked)
-
-
-static func _wrap_label_in_two(text: String) -> PackedStringArray:
-	return TacticalMapView.wrap_label_in_two(text)
-
-
-func _map_label_spots(wd: float, height: float, reach: int = 0, is_docked: bool = false) -> Array:
-	return map_view.map_label_spots(wd, height, reach, is_docked)
 
 
 func _map_label_bounds() -> Rect2:
@@ -2658,10 +2570,6 @@ func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:
 	return map_view.map_layout(round_num, controller, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, site_tag)
 
 
-func _map_state_sig(round_num: int) -> Array:
-	return map_view.map_state_sig(round_num, controller, hud, market_modal, fleet_panel, ticker_panel, settings.text_scale)
-
-
 func _refresh_map_layout() -> void:
 	map_view.refresh_map_layout(controller, hud, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, ring_march_px(), map_pulse_phase())
 
@@ -2669,23 +2577,6 @@ func _refresh_map_layout() -> void:
 func _draw_map() -> void:
 	var motion_on: bool = motion_active()
 	map_view.draw_map(controller, loop, hud, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, motion_on, ring_march_px(), map_pulse_phase(), map_beacon_radius(SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0, 12.0), map_beacon_radius(14.0, 10.0))
-
-
-func _draw_map_text(font: Font, at: Vector2, text: String, fs: int, color: Color) -> void:
-	map_view.draw_map_text(font, at, text, fs, color)
-
-
-func _free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionary, placed: Array) -> Variant:
-	return map_view.free_tag_pos(hull, w, font, fs, discs, placed, ticker_panel)
-
-
-func _draw_rival_fleets(layout: Dictionary) -> void:
-	map_view.draw_rival_fleets(layout, settings.text_scale)
-
-
-func _draw_player_ship(round_num: int, font: Font, discs: Dictionary, layout: Dictionary) -> void:
-	map_view.draw_player_ship(round_num, controller, tactical_map, font, discs, layout, settings.text_scale, motion_active(), map_pulse_phase(), map_beacon_radius(14.0, 10.0))
-
 
 
 # --- Refresh ---

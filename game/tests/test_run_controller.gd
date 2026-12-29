@@ -537,3 +537,35 @@ func test_refresh_modifiers_rederives_from_profile_unless_explicit() -> String:
 	if rc_exp.fuel_discount_bps() != 777 or rc_exp.perk_modifiers != explicit:
 		return "explicit modifiers overwritten by _refresh_modifiers: disc=%d perk=%s" % [rc_exp.fuel_discount_bps(), str(rc_exp.perk_modifiers)]
 	return "ok"
+
+
+func test_would_bankrupt_helper_respects_next_cr_and_extra_snap() -> String:
+	var rc := _rc(1000)
+	rc.cr = 1500
+	rc.cargo = {}
+	rc.ships = [{"id": "s1", "hull_value_cr": 100}]
+	var cr_before: int = rc.cr
+	# Solvent check vs draining cash below debt.
+	if rc._would_bankrupt(1500):
+		return "expected solvent with next_cr=1500 vs debt=1000"
+	if not rc._would_bankrupt(0):
+		return "expected insolvent with next_cr=0 vs debt=1000 (50 CR haircut hull)"
+	if rc.cr != cr_before:
+		return "_would_bankrupt must not mutate rc.cr"
+	# extra_snap overrides doomsday and ships verbatim without mutating live state.
+	if rc._would_bankrupt(0, {"doomsday": {"principal_debt": 0, "accrued_interest": 0, "accrued_burn": 0}}):
+		return "expected solvent when extra_snap clears doomsday debt"
+	if rc._would_bankrupt(0, {"ships": [{"id": "s1", "hull_value_cr": 3000}]}):
+		return "expected solvent when extra_snap boosts hull value above debt"
+	if rc.doomsday.principal_debt != 1000 or int(rc.ships[0]["hull_value_cr"]) != 100:
+		return "_would_bankrupt must not mutate live doomsday or ships"
+	# Verify open_short rejects via _would_bankrupt when margin pushes corp insolvent.
+	var rej: Dictionary = rc.open_short("ORE", 20, 50)
+	if bool(rej["ok"]) or str(rej["reason"]) != "WOULD_BANKRUPT":
+		# Ensure a case where margin alone trips insolvency:
+		rc.cr = 1000
+		rc.doomsday.principal_debt = 900
+		rej = rc.open_short("ORE", 10, 100)
+		if bool(rej["ok"]) or str(rej["reason"]) != "WOULD_BANKRUPT":
+			return "expected open_short WOULD_BANKRUPT rejection, got %s" % str(rej)
+	return "ok"

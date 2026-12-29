@@ -57,14 +57,6 @@ func clear_sig() -> void:
 	_sig.clear()
 
 
-func _changed(key: String, value: Variant) -> bool:
-	var h: int = hash(value)
-	if _sig.has(key) and int(_sig[key]) == h:
-		return false
-	_sig[key] = h
-	return true
-
-
 # --- Header: wordmark, paper tabs, stacked stat chips ---
 
 func build_header(p_header_panel: Panel, kit: HudKit) -> void:
@@ -107,7 +99,7 @@ func refresh_header(hud: OrbitalHUD, loop: M0Loop, onb_held: bool, round_pulse_t
 	for i in M0Loop.TAB_NAMES.size():
 		tab_names.append(Loc.tab(i))
 	var pulsing: bool = round_pulse_timer > 0.0 and not reduced_motion
-	if not _changed("header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current(), InputRemap.active_mode]):
+	if not HudKit.sig_changed(_sig, "header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current(), InputRemap.active_mode]):
 		return
 	wordmark_label.text = tr("HUD_TITLE")
 	var chips: Array = hdr["chips"]
@@ -380,7 +372,7 @@ func refresh_ticker(hud: OrbitalHUD, text_scale: float, ui_time: float, motion_o
 	var sig_items: Array = []
 	for item in recent:
 		sig_items.append([int(item.get("seq", -1)), str(item.get("category", "")), str(item.get("severity", "INFO")), str(item.get("text", ""))])
-	if _changed("ticker_layout", [sig_items, Loc.current(), text_scale]):
+	if HudKit.sig_changed(_sig, "ticker_layout", [sig_items, Loc.current(), text_scale]):
 		_ticker_rebuild_count += 1
 		var tl0: Label = ticker_labels[0]
 		var chip_w: float = 0.0
@@ -540,7 +532,7 @@ func refresh_toasts(modal_has_focus: bool, text_scale: float, reduced_motion: bo
 	var sig: Array = [Loc.current(), text_scale]
 	for t in live:
 		sig.append([t["kind"], t["text"]])
-	var relayout: bool = _changed("toasts", sig)
+	var relayout: bool = HudKit.sig_changed(_sig, "toasts", sig)
 	var y: float = anchor_top
 	for i in toast_rows.size():
 		var r: Dictionary = toast_rows[i]

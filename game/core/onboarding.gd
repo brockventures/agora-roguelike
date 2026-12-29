@@ -134,7 +134,7 @@ static func validate(data: Variant) -> Array[String]:
 		errs.append("table is not an object")
 		return errs
 	var d: Dictionary = data
-	if not _is_whole(d.get("version", null)) or int(d["version"]) != VERSION:
+	if not CoreUtils.is_int(d.get("version", null)) or int(d["version"]) != VERSION:
 		errs.append("version must be %d" % VERSION)
 	var arr = d.get("beats", null)
 	if not (arr is Array) or (arr as Array).is_empty() or (arr as Array).size() > MAX_BEATS:
@@ -234,7 +234,7 @@ static func _validate_done(f: Variant, label: String, errs: Array[String]) -> vo
 			for v in (m as Dictionary).values():
 				if not (v is String or v is bool or v is int or v is float):
 					errs.append("%s: done.match values must be scalars" % label)
-	if dd.has("count") and (not _is_whole(dd["count"]) or int(dd["count"]) < 1 or int(dd["count"]) > 100):
+	if dd.has("count") and (not CoreUtils.is_int(dd["count"]) or int(dd["count"]) < 1 or int(dd["count"]) > 100):
 		errs.append("%s: done.count must be a whole number 1..100" % label)
 	if dd.has("away_from_buy"):
 		if not (dd["away_from_buy"] is bool):
@@ -252,10 +252,6 @@ static func _event_list_ok(v: Variant) -> bool:
 	return true
 
 
-static func _is_whole(v: Variant) -> bool:
-	return (v is int) or (v is float and is_finite(v) and v == floorf(v))
-
-
 static func _is_key(v: Variant) -> bool:
 	return v is String and _matches(v, "^ONB_[A-Z0-9_]+$")
 
@@ -268,7 +264,7 @@ static func _matches(s: String, pattern: String) -> bool:
 
 static func _type_ok(v: Variant, t: int) -> bool:
 	if t == TYPE_INT:
-		return _is_whole(v)
+		return CoreUtils.is_int(v)
 	return typeof(v) == t
 
 

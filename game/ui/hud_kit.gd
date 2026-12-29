@@ -92,7 +92,19 @@ static func refresh_theme(l: Label) -> void:
 
 
 func scaled(base: int) -> int:
-	return int(round(float(base) * text_scale))
+	return HudKit.scaled_size(base, text_scale)
+
+
+static func sig_changed(cache: Dictionary, key: String, value: Variant) -> bool:
+	var h: int = hash(value)
+	if cache.has(key) and int(cache[key]) == h:
+		return false
+	cache[key] = h
+	return true
+
+
+static func scaled_size(base: int, p_text_scale: float) -> int:
+	return roundi(float(base) * p_text_scale)
 
 
 ## A Label of one type role at `base_size` px (at 100%), registered for the text scale.

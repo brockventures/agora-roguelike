@@ -503,3 +503,21 @@ func test_corridors_insurance_wingman_escort_and_ceres_fence_heat() -> String:
 	if not bool(b2["ok"]) or int(b2["heat_applied"]) != 0 or not bool(b2["transponders_bypass"]) or Heat.level(w, ceres_baron) != heat1:
 		return "expected Transponders T2+ to bypass Heat penalty: %s" % str(b2)
 	return "ok"
+
+
+func test_deduct_cargo_preferred_then_sorted_order() -> String:
+	var empty: Dictionary = {}
+	if Piracy.deduct_cargo(empty, "ORE", 5) != 0:
+		return "empty cargo must return 0"
+	var cargo: Dictionary = {"ORE": 5, "FRAG": 4, "FUEL": 3}
+	if Piracy.deduct_cargo(cargo, "ORE", 0) != 0 or cargo != {"ORE": 5, "FRAG": 4, "FUEL": 3}:
+		return "zero want_qty must not mutate cargo"
+	# Preferred commodity (case-insensitive) drained first, then sorted keys (FRAG before FUEL).
+	var taken: int = Piracy.deduct_cargo(cargo, "ore", 7)
+	if taken != 7 or cargo.has("ORE") or int(cargo.get("FRAG", -1)) != 2 or int(cargo.get("FUEL", -1)) != 3:
+		return "expected 7 taken (5 ORE + 2 FRAG), got taken=%d cargo=%s" % [taken, str(cargo)]
+	# Requesting more than remaining drains sorted keys and empties cargo.
+	var taken2: int = Piracy.deduct_cargo(cargo, "MACHINERY", 10)
+	if taken2 != 5 or not cargo.is_empty():
+		return "expected 5 taken and empty cargo, got taken=%d cargo=%s" % [taken2, str(cargo)]
+	return "ok"

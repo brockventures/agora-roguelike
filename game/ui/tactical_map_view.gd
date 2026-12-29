@@ -55,18 +55,6 @@ func clear_sig() -> void:
 	_sig.clear()
 
 
-func _changed(key: String, value: Variant) -> bool:
-	var s: String = var_to_str(value)
-	if _sig.get(key, "") == s:
-		return false
-	_sig[key] = s
-	return true
-
-
-static func _scaled_size(base: int, text_scale: float) -> int:
-	return int(round(float(base) * text_scale))
-
-
 func build(parent_map_panel: Panel, kit: HudKit) -> void:
 	map_panel = parent_map_panel
 	_kit = kit
@@ -136,7 +124,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	var iq: Dictionary = loop.cargo_insurance_quote(dest) if loop != null else {}
 	var edge: Dictionary = hud.best_route_edge(dest, str(plan.get("lane", "")))
 	var risk: Dictionary = Corridors.quote(controller, origin, dest, str(plan.get("lane", "")), escort_on)
-	if not _changed("route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, insure_on, iq, edge, Loc.current(), text_scale]):
+	if not HudKit.sig_changed(_sig, "route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, insure_on, iq, edge, Loc.current(), text_scale]):
 		return
 	var tight: bool = text_scale > 1.0
 	var pad: float = 6.0 if tight else ROUTE_CARD_PAD
@@ -466,7 +454,7 @@ func route_card_rect_at(spot: Vector2) -> Rect2:
 func refresh_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> void:
 	var built: Dictionary = _build_map_status(controller, loop, hud)
 	var text: String = str(built["text"])
-	if not _changed("map_status", [text, Loc.current()]):
+	if not HudKit.sig_changed(_sig, "map_status", [text, Loc.current()]):
 		return
 	map_label.text = text
 	var w: float = 460.0
@@ -788,7 +776,7 @@ func map_label_fits(box: Rect2, own: String, discs: Dictionary, placed: Array, b
 ## round the bodies are drawn at.
 func map_layout(round_num: int, controller: RunController, tactical_map: SolTacticalMap, market_modal: Panel, fleet_panel: Panel, ticker_panel: Panel, text_scale: float, site_tag: bool = true) -> Dictionary:
 	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
-	var fs: int = _scaled_size(MAP_FONT_SIZE, text_scale)
+	var fs: int = HudKit.scaled_size(MAP_FONT_SIZE, text_scale)
 	var ascent: float = font.get_ascent(fs)
 	var height: float = ascent + font.get_descent(fs)
 	var docked: String = controller.docked_at if controller != null else ""
@@ -1018,7 +1006,7 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 		var plane: Color = HudTheme.RUST if bool(player_voyage["is_belt"]) else HudTheme.INK
 		map_panel.draw_dashed_line(pa, pb, plane, 3.0, 10.0, true)
 	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
-	var fs: int = _scaled_size(MAP_FONT_SIZE, text_scale)
+	var fs: int = HudKit.scaled_size(MAP_FONT_SIZE, text_scale)
 	var docked: String = controller.docked_at if controller != null else ""
 	# MapNode: Sol is ochre; a station is teal, rust when the ship is docked there, and
 	# wears the dashed ochre ring when docked or picked with LT/RT.
@@ -1095,7 +1083,7 @@ func free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionar
 ## player's own ship is drawn after, so it stays on top where lanes cross.
 func draw_rival_fleets(layout: Dictionary, text_scale: float, hide_labels: bool = false, board_local: Rect2 = Rect2()) -> void:
 	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
-	var fs: int = _scaled_size(MAP_FONT_SIZE, text_scale)
+	var fs: int = HudKit.scaled_size(MAP_FONT_SIZE, text_scale)
 	var rivals: Array = layout["rivals"]
 	for v in rivals:
 		var start_pt: Vector2 = Vector2(v["start"])
@@ -1133,4 +1121,4 @@ func draw_player_ship(round_num: int, controller: RunController, tactical_map: S
 	if not MapIcons.draw_vessel(map_panel, arch, ship, heading, 24.0):
 		HudTheme.draw_flat_disc(map_panel, ship, 9.0, HudTheme.OCHRE, HudTheme.OCHRE_DARK)
 	if not hide_labels and not (board_local.size != Vector2.ZERO and board_local.has_point(ship)) and Vector2(layout["ship_tag"]) != Vector2.ZERO:
-		draw_map_text(font, Vector2(layout["ship_tag"]), tr("MAP_SHIP_TAG"), _scaled_size(MAP_FONT_SIZE, text_scale), HudTheme.RUST_DARK)
+		draw_map_text(font, Vector2(layout["ship_tag"]), tr("MAP_SHIP_TAG"), HudKit.scaled_size(MAP_FONT_SIZE, text_scale), HudTheme.RUST_DARK)

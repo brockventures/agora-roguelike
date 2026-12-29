@@ -475,28 +475,6 @@ func cargo_insurance_quote(value_cr: int = -1) -> Dictionary:
 		"affordable": waived or cr >= premium,
 	}
 
-## Insures the active transit manifest (5% premium, waived under Risk Transfer policy).
-func insure_transit_cargo() -> Dictionary:
-	if is_run_over() or pending_bankruptcy:
-		return {"ok": false, "reason": "RUN_OVER"}
-	if transit.is_empty():
-		return {"ok": false, "reason": "NOT_IN_TRANSIT"}
-	if bool(transit.get("insured", false)):
-		return {"ok": false, "reason": "ALREADY_INSURED"}
-	var q: Dictionary = cargo_insurance_quote()
-	var prem: int = int(q["premium_cr"])
-	if cr < prem:
-		return {"ok": false, "reason": "INSUFFICIENT_CR", "premium_cr": prem}
-	if prem > 0:
-		var snap: Dictionary = snapshot()
-		snap["cr"] = cr - prem
-		if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
-			return {"ok": false, "reason": "WOULD_BANKRUPT", "premium_cr": prem}
-	cr -= prem
-	transit["insured"] = true
-	transit["insurance_premium"] = prem
-	return {"ok": true, "reason": "", "premium_cr": prem, "waived": bool(q["waived"]), "payout_bps": Hazards.INSURANCE_PAYOUT_BPS}
-
 ## Spends FUEL or flagship hull_pct to negate an active transit storm delay (#266).
 ## `mode`: "auto" (prefers FUEL, falls back to hull_pct), "fuel", or "hull".
 func overburn_storm_delay(mode: String = "auto") -> Dictionary:
@@ -602,12 +580,9 @@ func can_buy_wingman(role_or_model: String = WINGMAN_ROLE_ESCORT, custom_price_c
 		return {"ok": false, "reason": "MAX_WINGMEN", "price": price}
 	if cr < price:
 		return {"ok": false, "reason": "INSUFFICIENT_CR", "price": price}
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr - price
-	var snap_ships: Array = snap.get("ships", [])
+	var snap_ships: Array = ships.duplicate(true)
 	snap_ships.append({"id": "wingman-preview", "auxiliary": true, "hull_value_cr": price, "hull_pct": 100})
-	snap["ships"] = snap_ships
-	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+	if _would_bankrupt(cr - price, {"ships": snap_ships}):
 		return {"ok": false, "reason": "WOULD_BANKRUPT", "price": price}
 	return {"ok": true, "reason": "", "price": price, "spec": spec}
 
@@ -882,14 +857,11 @@ func borrow_cr(amount: int) -> Dictionary:
 		res["reason"] = "LTV_LIMIT"
 		return res
 	var grant: int = mini(amount, headroom)
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr + grant
-	snap["doomsday"] = {
+	if _would_bankrupt(cr + grant, {"doomsday": {
 		"principal_debt": DoomsdayClock._sat_add(doomsday.principal_debt, grant),
 		"accrued_interest": doomsday.accrued_interest,
 		"accrued_burn": doomsday.accrued_burn,
-	}
-	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+	}}):
 		res["reason"] = "WOULD_BANKRUPT"
 		return res
 	var added: int = doomsday.add_principal(grant)
@@ -942,14 +914,11 @@ func service_debt(amount: int) -> Dictionary:
 		var p_burn: int = mini(rem, doomsday.accrued_burn)
 		rem -= p_burn
 		var p_prin: int = mini(rem, doomsday.principal_debt)
-		var snap: Dictionary = snapshot()
-		snap["cr"] = cr - payable
-		snap["doomsday"] = {
+		if _would_bankrupt(cr - payable, {"doomsday": {
 			"principal_debt": doomsday.principal_debt - p_prin,
 			"accrued_interest": doomsday.accrued_interest - p_int,
 			"accrued_burn": doomsday.accrued_burn - p_burn,
-		}
-		if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		}}):
 			res["reason"] = "WOULD_BANKRUPT"
 			return res
 	var paid: int = doomsday.service_debt(payable)
@@ -1047,12 +1016,10 @@ func buy_upgrade(upg_id: String) -> Dictionary:
 	if not bool(check.get("ok", false)):
 		return check
 	var price: int = int(check.get("price", 0))
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr - price
-	var snap_ships: Array = snap.get("ships", [])
+	var snap_ships: Array = ships.duplicate(true)
 	if not snap_ships.is_empty() and snap_ships[0] is Dictionary:
 		snap_ships[0]["hull_value_cr"] = maxi(0, int(snap_ships[0].get("hull_value_cr", 0)) + price)
-	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+	if _would_bankrupt(cr - price, {"ships": snap_ships}):
 		check["ok"] = false
 		check["reason"] = "WOULD_BANKRUPT"
 		return check
@@ -1383,6 +1350,13 @@ func snapshot() -> Dictionary:
 func assess() -> Dictionary:
 	return Chapter11.assess(snapshot(), haircut_bps())
 
+func _would_bankrupt(next_cr: int, extra_snap: Dictionary = {}) -> bool:
+	var snap: Dictionary = snapshot()
+	snap["cr"] = next_cr
+	for k in extra_snap:
+		snap[k] = extra_snap[k]
+	return bool(Chapter11.assess(snap, haircut_bps())["insolvent"])
+
 ## Re-evaluate a pending filing, e.g. after the player sold cargo. Clears
 ## pending if the run is solvent again. Returns the resulting pending state.
 func reassess() -> bool:
@@ -1469,9 +1443,7 @@ func open_short(commodity: String, qty: int, price: int = -1, mkt: StationMarket
 	if not bool(check["ok"]):
 		return check
 	var margin: int = int(check["margin_cr"])
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr - margin
-	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+	if _would_bankrupt(cr - margin):
 		check["ok"] = false
 		check["reason"] = "WOULD_BANKRUPT"
 		return check
@@ -1898,9 +1870,7 @@ func resolve_sovereign_bribe() -> bool:
 	if sovereign == null or not sovereign.can_bribe(cr, has_regulatory_perk()):
 		return false
 	var cost: int = sovereign.get_bribe_cost(has_regulatory_perk())
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr - cost
-	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+	if _would_bankrupt(cr - cost):
 		return false
 	cr -= cost
 	var award: int = sovereign.resolve(SovereignTakeover.STATUS_BRIBED)
@@ -1920,17 +1890,16 @@ func can_sovereign_debt_choke() -> bool:
 	if not sovereign.can_debt_choke(cr, total_debt, has_debt_leverage()):
 		return false
 	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr - cost
+	var extra: Dictionary = {}
 	if doomsday != null:
 		var relief_plan: Dictionary = sovereign.compute_debt_relief(doomsday.principal_debt, doomsday.accrued_burn, doomsday.accrued_interest)
 		if int(relief_plan.get("total_relief", 0)) > 0:
-			snap["doomsday"] = {
+			extra["doomsday"] = {
 				"principal_debt": int(relief_plan["remaining_principal"]),
 				"accrued_interest": int(relief_plan["remaining_interest"]),
 				"accrued_burn": int(relief_plan["remaining_burn"]),
 			}
-	return not bool(Chapter11.assess(snap, haircut_bps())["insolvent"])
+	return not _would_bankrupt(cr - cost, extra)
 
 func resolve_sovereign_debt_choke() -> bool:
 	if is_run_over() or pending_bankruptcy or sovereign == null:
@@ -1940,17 +1909,16 @@ func resolve_sovereign_debt_choke() -> bool:
 		return false
 	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
 	var relief_plan: Dictionary = {}
+	var extra: Dictionary = {}
 	if doomsday != null:
 		relief_plan = sovereign.compute_debt_relief(doomsday.principal_debt, doomsday.accrued_burn, doomsday.accrued_interest)
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr - cost
-	if doomsday != null and int(relief_plan.get("total_relief", 0)) > 0:
-		snap["doomsday"] = {
-			"principal_debt": int(relief_plan["remaining_principal"]),
-			"accrued_interest": int(relief_plan["remaining_interest"]),
-			"accrued_burn": int(relief_plan["remaining_burn"]),
-		}
-	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		if int(relief_plan.get("total_relief", 0)) > 0:
+			extra["doomsday"] = {
+				"principal_debt": int(relief_plan["remaining_principal"]),
+				"accrued_interest": int(relief_plan["remaining_interest"]),
+				"accrued_burn": int(relief_plan["remaining_burn"]),
+			}
+	if _would_bankrupt(cr - cost, extra):
 		return false
 	cr -= cost
 	if doomsday != null and int(relief_plan.get("total_relief", 0)) > 0:
@@ -1967,9 +1935,7 @@ func resolve_sovereign_privatize() -> bool:
 	if is_run_over() or pending_bankruptcy or sovereign == null or not sovereign.can_privatize(cr, has_buyout_perk()):
 		return false
 	var cost: int = sovereign.get_privatize_cost(has_buyout_perk())
-	var snap: Dictionary = snapshot()
-	snap["cr"] = cr - cost
-	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+	if _would_bankrupt(cr - cost):
 		return false
 	cr -= cost
 	var award: int = sovereign.resolve(SovereignTakeover.STATUS_PRIVATIZED)

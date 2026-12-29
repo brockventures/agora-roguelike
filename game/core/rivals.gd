@@ -464,23 +464,7 @@ static func _roll_rival_piracy(w: Barons, f: RivalFleet, origin: String, dest: S
 	var want_take: int = maxi(0, int(row.get("qty_taken", 0)))
 	var taken: int = 0
 	if want_take > 0:
-		var order: Array = f.cargo.keys()
-		order.sort()
-		if order.has(commodity):
-			order.erase(commodity)
-			order.push_front(commodity)
-		for ck in order:
-			if taken >= want_take:
-				break
-			var have: int = int(f.cargo.get(ck, 0))
-			var take: int = mini(have, want_take - taken)
-			if take <= 0:
-				continue
-			if have - take <= 0:
-				f.cargo.erase(ck)
-			else:
-				f.cargo[ck] = have - take
-			taken += take
+		taken = Piracy.deduct_cargo(f.cargo, commodity, want_take)
 		if f.cargo.has(commodity):
 			f.route["qty"] = int(f.cargo[commodity])
 		else:

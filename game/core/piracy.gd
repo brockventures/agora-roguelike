@@ -579,9 +579,6 @@ func fenced_lots(station: String = FENCE_STATION) -> Array[Dictionary]:
 			out.append(lot.duplicate(true))
 	return out
 
-func has_fenced_lots(station: String = FENCE_STATION) -> bool:
-	return not fenced_lots(station).is_empty()
-
 ## Purchases up to `qty` units of a fenced cargo lot at Ceres (30% discount, +1 Heat penalty metadata).
 func buy_fenced_lot(lot_id: String, qty: int, available_cr: int, station: String = FENCE_STATION) -> Dictionary:
 	if station.strip_edges().to_lower() != FENCE_STATION:
@@ -809,6 +806,32 @@ func surrender_cargo(agent_id: String, transit_id: String) -> Dictionary:
 func fight_raiders(agent_id: String, transit_id: String) -> Dictionary:
 	return respond(agent_id, transit_id, "fight")
 
+## Deducts up to `want_qty` units from `cargo_dict` in place, taking `preferred_commodity`
+## first and then remaining commodities in sorted key order. Returns total units deducted.
+static func deduct_cargo(cargo_dict: Dictionary, preferred_commodity: String, want_qty: int) -> int:
+	if want_qty <= 0 or cargo_dict.is_empty():
+		return 0
+	var pref: String = preferred_commodity.strip_edges().to_upper()
+	var order: Array = cargo_dict.keys()
+	order.sort()
+	if not pref.is_empty() and order.has(pref):
+		order.erase(pref)
+		order.push_front(pref)
+	var taken: int = 0
+	for k in order:
+		if taken >= want_qty:
+			break
+		var have: int = int(cargo_dict.get(k, 0))
+		var take: int = mini(have, want_qty - taken)
+		if take <= 0:
+			continue
+		if have - take <= 0:
+			cargo_dict.erase(k)
+		else:
+			cargo_dict[k] = have - take
+		taken += take
+	return taken
+
 ## Applies a piracy_respond_ok payload cleanly to a RunController (credits, cargo, delay).
 static func apply_resolution(rc: RunController, resolution: Dictionary) -> Dictionary:
 	if rc == null or str(resolution.get("kind", "")) != "piracy_respond_ok":
@@ -817,26 +840,7 @@ static func apply_resolution(rc: RunController, resolution: Dictionary) -> Dicti
 	var cr_taken: int = mini(maxi(0, rc.cr), maxi(0, int(row.get("cr_taken", 0))))
 	rc.cr -= cr_taken
 	var want_qty: int = maxi(0, int(row.get("qty_taken", 0)))
-	var qty_taken: int = 0
-	if want_qty > 0:
-		var com: String = str(row.get("commodity", "")).to_upper()
-		var order: Array = rc.cargo.keys()
-		order.sort()
-		if not com.is_empty() and order.has(com):
-			order.erase(com)
-			order.push_front(com)
-		for k in order:
-			if qty_taken >= want_qty:
-				break
-			var have: int = int(rc.cargo.get(k, 0))
-			var take: int = mini(have, want_qty - qty_taken)
-			if take <= 0:
-				continue
-			if have - take <= 0:
-				rc.cargo.erase(k)
-			else:
-				rc.cargo[k] = have - take
-			qty_taken += take
+	var qty_taken: int = deduct_cargo(rc.cargo, str(row.get("commodity", "")), want_qty)
 	var delay: int = maxi(0, int(row.get("delay", 0)))
 	if delay > 0 and not rc.transit.is_empty():
 		rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + delay * rc.ticks_per_round

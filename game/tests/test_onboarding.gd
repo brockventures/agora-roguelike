@@ -551,3 +551,29 @@ func test_first_run_flight_checklist_and_round_pulse() -> String:
 	if ob_run2.is_checklist_active():
 		return "Checklist must skip cleanly on subsequent runs (Run 2+)"
 	return "ok"
+
+
+func test_validate_uses_core_utils_is_int_for_whole_numbers() -> String:
+	var t_ok := _valid_table()
+	t_ok["version"] = 1.0
+	t_ok["beats"][0]["done"]["count"] = 2.0
+	var errs_ok: Array[String] = Onboarding.validate(t_ok)
+	if not errs_ok.is_empty():
+		return "expected whole float version/count to validate, got %s" % str(errs_ok)
+	for bad_val in [1.5, INF, NAN, "1", true]:
+		var t_bad := _valid_table()
+		t_bad["version"] = bad_val
+		if Onboarding.validate(t_bad).is_empty():
+			return "expected invalid version %s to be rejected" % str(bad_val)
+		var t_cnt := _valid_table()
+		t_cnt["beats"][0]["done"]["count"] = bad_val
+		if Onboarding.validate(t_cnt).is_empty():
+			return "expected invalid done.count %s to be rejected" % str(bad_val)
+	var ob := _ob()
+	ob.set_context({"fills": 3.0})
+	if int(ob.context()["fills"]) != 3:
+		return "expected whole float fills context to coerce to 3, got %s" % str(ob.context()["fills"])
+	ob.set_context({"fills": 4.5})
+	if int(ob.context()["fills"]) != 3:
+		return "expected fractional float fills context to be ignored, got %s" % str(ob.context()["fills"])
+	return "ok"
