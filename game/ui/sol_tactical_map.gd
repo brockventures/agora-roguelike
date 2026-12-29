@@ -84,8 +84,13 @@ var round_progress: float = 0.0
 var selected_station: String = ""
 var smooth_orbit: bool = true
 
+const POS_CACHE_MAX: int = 512
+const LUNA_CACHE_MAX: int = 256
+
 var _sub_tick_callable: Callable
 var _round_callable: Callable
+var _pos_cache: Dictionary = {}
+var _luna_offset_cache: Dictionary = {}
 
 func _init(p_controller: RunController = null, p_initial_round: int = 0) -> void:
 	current_round = maxi(0, p_initial_round)
@@ -137,15 +142,26 @@ func get_station_screen_pos(station_id: String, round_num: int = -1) -> Vector2:
 	else:
 		effective_r = float(current_round)
 
+	var cache_key := "%s:%.6f" % [st, effective_r]
+	if _pos_cache.has(cache_key):
+		return _pos_cache[cache_key]
+
+	var result: Vector2
 	if st == "luna":
 		var earth_screen := get_station_screen_pos("earth", round_num)
 		var lunar_angle: float = (fposmod(effective_r, 4.0) / 4.0) * TAU
-		return earth_screen + _luna_offset(earth_screen, lunar_angle)
+		result = earth_screen + _luna_offset(earth_screen, lunar_angle)
+	else:
+		var au_pos := Transit.get_station_position(st, effective_r).rotated(float(DISPLAY_PHASE_RAD.get(st, 0.0)))
+		if DISPLAY_RADIUS_PX.has(st):
+			result = MAP_CENTER + Vector2(au_pos.x, -au_pos.y).normalized() * float(DISPLAY_RADIUS_PX[st])
+		else:
+			result = MAP_CENTER + Vector2(au_pos.x * AU_SCALE_PX, -au_pos.y * AU_SCALE_PX)
 
-	var au_pos := Transit.get_station_position(st, effective_r).rotated(float(DISPLAY_PHASE_RAD.get(st, 0.0)))
-	if DISPLAY_RADIUS_PX.has(st):
-		return MAP_CENTER + Vector2(au_pos.x, -au_pos.y).normalized() * float(DISPLAY_RADIUS_PX[st])
-	return MAP_CENTER + Vector2(au_pos.x * AU_SCALE_PX, -au_pos.y * AU_SCALE_PX)
+	if _pos_cache.size() >= POS_CACHE_MAX:
+		_pos_cache.clear()
+	_pos_cache[cache_key] = result
+	return result
 
 ## Panel-space (foreshortened) vector for a model-space delta.
 static func _panel_delta(d: Vector2) -> Vector2:
@@ -156,6 +172,9 @@ static func _panel_delta(d: Vector2) -> Vector2:
 ## or the nearest angle that keeps clear of the Sun's frame, Mars's ring and the other discs.
 ## Display only. The ring distance is the first-order ellipse distance |f| / |grad f|.
 func _luna_offset(earth_pos: Vector2, angle: float) -> Vector2:
+	var cache_key := "%.4f,%.4f:%.6f" % [earth_pos.x, earth_pos.y, angle]
+	if _luna_offset_cache.has(cache_key):
+		return _luna_offset_cache[cache_key]
 	var sx: float = HudLayout.MAP_STRETCH.x
 	var sy: float = HudLayout.MAP_STRETCH.y
 	var mars_r: float = float(DISPLAY_RADIUS_PX["mars"])
@@ -174,10 +193,14 @@ func _luna_offset(earth_pos: Vector2, angle: float) -> Vector2:
 		var grad: float = 2.0 * Vector2(p.x / (a_m * a_m), p.y / (b_m * b_m)).length()
 		slack = minf(slack, absf(f) / maxf(grad, 1e-6) - (LUNA_DISC_R + LUNA_AIR_PX))
 		if slack >= 0.0:
-			return Vector2(panel_off.x / sx, panel_off.y / sy)
+			best = Vector2(panel_off.x / sx, panel_off.y / sy)
+			break
 		if slack > best_slack:
 			best_slack = slack
 			best = Vector2(panel_off.x / sx, panel_off.y / sy)
+	if _luna_offset_cache.size() >= LUNA_CACHE_MAX:
+		_luna_offset_cache.clear()
+	_luna_offset_cache[cache_key] = best
 	return best
 
 

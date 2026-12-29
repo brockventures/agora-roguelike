@@ -177,21 +177,30 @@ func fit_text(l: Label, text: String, max_w: float) -> float:
 	l.text = text
 	var role: String = str(l.get_meta(ROLE_META))
 	var own: int = int(HudTheme.TYPE_ROLES[role]["wdth"])
+	var fs: int = l.get_theme_font_size("font_size")
 	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var chosen_font: Font = null
+	var fitted: bool = false
 	var w: float = 0.0
 	for wd in [own, 85, 78, 70, HudTheme.MIN_WDTH]:
 		if wd > own:
 			continue
-		l.add_theme_font_override("font", HudTheme.role_font(role, wd))
-		refresh_theme(l)
-		w = text_width(l, text)
+		var candidate: Font = HudTheme.role_font(role, wd)
+		w = candidate.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		chosen_font = candidate
 		if w <= max_w + 0.01:
-			return w
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			fitted = true
+			break
+	if chosen_font == null:
+		chosen_font = HudTheme.role_font(role, mini(own, HudTheme.MIN_WDTH))
+	if not l.has_theme_font_override("font") or l.get_theme_font("font") != chosen_font:
+		l.add_theme_font_override("font", chosen_font)
+	if not fitted:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# Until it re-shapes, the label's cached minimum width is the unwrapped line's, which
 	# would clamp any size the caller sets to the narrower wrap width.
 	refresh_theme(l)
-	return max_w
+	return w if fitted else max_w
 
 
 ## Width of `text` at the label's role as designed (the width axis a previous fit_text

@@ -89,3 +89,45 @@ func test_vessel_textures_prefer_128px_assets() -> String:
 		if not tex.resource_path.ends_with("_128.png"):
 			return "vessel texture for '%s' should reference _128.png, got '%s'" % [a, tex.resource_path]
 	return "ok"
+
+
+func test_planet_icons_use_vram_compression() -> String:
+	for body in ["ceres", "earth", "luna", "mars", "sol"]:
+		var import_path: String = "res://assets/map_icons/%s_256.png.import" % body
+		var txt: String = FileAccess.get_file_as_string(import_path)
+		if not txt.contains("compress/mode=2"):
+			return "%s must set compress/mode=2 for VRAM compression" % import_path
+	return "ok"
+
+
+func test_vessel_icons_centered_with_padding() -> String:
+	var archetypes: Array[String] = ["hauler", "interceptor", "freighter", "scout", "scrap_barge"]
+	for name in archetypes:
+		for sz in [128, 256]:
+			var path: String = "res://assets/map_icons/vessel_%s_%d.png" % [name, sz]
+			var img := Image.new()
+			var err: Error = img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))
+			if err != OK or img.is_empty():
+				return "failed to load %s (err=%d)" % [path, err]
+			var min_x: int = img.get_width()
+			var min_y: int = img.get_height()
+			var max_x: int = -1
+			var max_y: int = -1
+			for y in img.get_height():
+				for x in img.get_width():
+					if img.get_pixel(x, y).a > 60.0 / 255.0:
+						min_x = mini(min_x, x)
+						min_y = mini(min_y, y)
+						max_x = maxi(max_x, x + 1)
+						max_y = maxi(max_y, y + 1)
+			if max_x < 0:
+				return "%s has no opaque pixels" % path
+			var top_pad: int = min_y
+			var bot_pad: int = img.get_height() - max_y
+			if top_pad < 4 or bot_pad < 4:
+				return "%s top/bottom padding too small: top=%d bot=%d (need >= 4)" % [path, top_pad, bot_pad]
+			var off_x: float = absf((float(min_x) + float(max_x)) * 0.5 - float(img.get_width()) * 0.5)
+			var off_y: float = absf((float(min_y) + float(max_y)) * 0.5 - float(img.get_height()) * 0.5)
+			if off_x > 1.0 or off_y > 1.0:
+				return "%s off-center: offset=(%.1f, %.1f)" % [path, off_x, off_y]
+	return "ok"

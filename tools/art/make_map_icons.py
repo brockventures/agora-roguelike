@@ -30,7 +30,8 @@ POCKET_MEAN_DIST = 7   # ...and only when their mean colour is this close to the
                        # 1-6 away; dark art inside the subject, e.g. Earth ocean or Mars basins, is 7+ away)
 WINDOW_INNER = 0.44  # fraction of the half-width kept fully opaque
 WINDOW_OUTER = 0.50  # fully transparent beyond this
-MARGIN = 0.05     # empty border kept around the subject after the crop
+MARGIN = 0.05     # empty border kept around body icons after the crop
+VESSEL_MARGIN = 0.08  # ensures >= 4 px top/bottom padding on 128px vessel icons
 
 
 def _window(size: int) -> Image.Image:
@@ -106,12 +107,14 @@ def build(src: Path) -> Image.Image:
     return _fit(out)
 
 
-def _fit(im: Image.Image) -> Image.Image:
+def _fit(im: Image.Image, margin: float = MARGIN) -> Image.Image:
     """Crops to the subject's bounding box (alpha > 60) and re-centres it on a square canvas with a
     small margin, so every icon fills its frame alike (the source art varies from 55% to 95%)."""
     box = im.getchannel("A").point(lambda v: 255 if v > 60 else 0).getbbox()
+    if box is None:
+        return im
     cx, cy = (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0
-    half = max(box[2] - box[0], box[3] - box[1]) / 2.0 * (1.0 + MARGIN)
+    half = max(box[2] - box[0], box[3] - box[1]) / 2.0 * (1.0 + margin)
     return im.crop((round(cx - half), round(cy - half), round(cx + half), round(cy + half)))
 
 
@@ -148,26 +151,33 @@ def _clean_alpha(alpha: Image.Image, min_area: int = 100) -> Image.Image:
 
 
 def build_vessel(src: Path, work_size: int = 1024) -> Image.Image:
-    """Keys out plain flat pale paper background from a 1:1 vessel transit marker illustration,
-    cleans stray alpha speckles, and fits to the subject bounding box."""
-    im = Image.open(src).convert("RGB").resize((work_size, work_size), Image.LANCZOS)
-    key = im.copy()
-    w, h = work_size, work_size
-    for seed in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
-                 (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2)):
-        ImageDraw.floodfill(key, seed, (255, 0, 255), thresh=KEY_THRESH)
-    r, g, b = key.split()
-    is_bg = ImageChops.multiply(ImageChops.multiply(r.point(lambda v: 255 if v == 255 else 0),
-                                                    g.point(lambda v: 255 if v == 0 else 0)),
-                                b.point(lambda v: 255 if v == 255 else 0))
-    corner = tuple(round(sum(im.getpixel(p)[c] for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))) / 4)
-                   for c in range(3))
-    is_bg = ImageChops.lighter(is_bg, _pockets(im, is_bg, corner))
-    alpha = ImageChops.invert(is_bg).filter(ImageFilter.GaussianBlur(1.2))
-    alpha = _clean_alpha(alpha, min_area=100)
-    out = im.convert("RGBA")
-    out.putalpha(alpha)
-    fitted = _fit(out)
+    """Keys out plain flat pale paper background from a 1:1 vessel transit marker illustration
+    (or cleans and re-centers an already-keyed RGBA image), removes stray alpha speckles, and
+    fits to the subject bounding box with VESSEL_MARGIN so 128px outputs keep >= 4 px padding."""
+    raw = Image.open(src)
+    if "A" in raw.getbands():
+        out = raw.convert("RGBA").resize((work_size, work_size), Image.LANCZOS)
+        alpha = _clean_alpha(out.getchannel("A"), min_area=100)
+        out.putalpha(alpha)
+    else:
+        im = raw.convert("RGB").resize((work_size, work_size), Image.LANCZOS)
+        key = im.copy()
+        w, h = work_size, work_size
+        for seed in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
+                     (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2)):
+            ImageDraw.floodfill(key, seed, (255, 0, 255), thresh=KEY_THRESH)
+        r, g, b = key.split()
+        is_bg = ImageChops.multiply(ImageChops.multiply(r.point(lambda v: 255 if v == 255 else 0),
+                                                        g.point(lambda v: 255 if v == 0 else 0)),
+                                    b.point(lambda v: 255 if v == 255 else 0))
+        corner = tuple(round(sum(im.getpixel(p)[c] for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))) / 4)
+                       for c in range(3))
+        is_bg = ImageChops.lighter(is_bg, _pockets(im, is_bg, corner))
+        alpha = ImageChops.invert(is_bg).filter(ImageFilter.GaussianBlur(1.2))
+        alpha = _clean_alpha(alpha, min_area=100)
+        out = im.convert("RGBA")
+        out.putalpha(alpha)
+    fitted = _fit(out, margin=VESSEL_MARGIN)
     return fitted.resize((work_size, work_size), Image.LANCZOS)
 
 

@@ -207,12 +207,54 @@ func test_crt_shader_uses_flicker_time_not_bare_time() -> String:
 	var code: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
 	if not code.contains("uniform float flicker_time = 0.0;"):
 		return "crt_retro.gdshader missing uniform float flicker_time = 0.0;"
-	if not code.contains("sin(flicker_time * flicker_speed)"):
-		return "crt_retro.gdshader must use flicker_time in flicker sin()"
+	if not code.contains("sin(mod(flicker_time * flicker_speed, 6.2831853))"):
+		return "crt_retro.gdshader must wrap flicker phase with mod(flicker_time * flicker_speed, 6.2831853)"
+	if not code.contains("clamp(curved_uv + vec2(aberration_amount, 0.0), vec2(0.0), vec2(1.0))") or not code.contains("clamp(curved_uv - vec2(aberration_amount, 0.0), vec2(0.0), vec2(1.0))"):
+		return "crt_retro.gdshader must clamp aberration R/B taps inside [0.0, 1.0]"
+	if not code.contains("smoothstep("):
+		return "crt_retro.gdshader must use smoothstep tube-edge feathering"
+	if not code.contains("vig_uv.x * vig_uv.y * 16.0") or not code.contains("pow(max(vig, 1e-5), vignette_intensity)"):
+		return "crt_retro.gdshader vignette must scale by 16.0 and guard pow(max(vig, 1e-5), ...)"
+	var curv_re := RegEx.new()
+	curv_re.compile("uniform float curvature[^=]*=\\s*([0-9.]+);")
+	var curv_m := curv_re.search(code)
+	var ab_re := RegEx.new()
+	ab_re.compile("uniform float aberration_amount[^=]*=\\s*([0-9.]+);")
+	var ab_m := ab_re.search(code)
+	if curv_m == null or curv_m.get_string(1).to_float() > 0.012:
+		return "crt_retro.gdshader default curvature must be <= 0.012"
+	if ab_m == null or ab_m.get_string(1).to_float() > 0.0008:
+		return "crt_retro.gdshader default aberration_amount must be <= 0.0008"
 	var re := RegEx.new()
 	re.compile("\\bTIME\\b")
 	if re.search(code) != null:
 		return "crt_retro.gdshader must not reference built-in TIME"
+	return "ok"
+
+
+func test_steam_hub_disables_process_offline() -> String:
+	var src: String = FileAccess.get_file_as_string("res://core/steam_hub.gd")
+	if not src.contains("set_process(false)"):
+		return "steam_hub.gd must call set_process(false) when SteamService fails to initialize"
+	return "ok"
+
+
+func test_hud_kit_fit_text_and_sol_map_memoization() -> String:
+	var kit_src: String = FileAccess.get_file_as_string("res://ui/hud_kit.gd")
+	var fit_idx: int = kit_src.find("func fit_text(")
+	var fit_end: int = kit_src.find("\nfunc ", fit_idx + 1)
+	var fit_body: String = kit_src.substr(fit_idx, fit_end - fit_idx)
+	var loop_idx: int = fit_body.find("for wd in")
+	var ov_idx: int = fit_body.find("add_theme_font_override")
+	if loop_idx == -1 or ov_idx == -1 or ov_idx < fit_body.find("break"):
+		return "HudKit.fit_text() must measure candidates via get_string_size before calling add_theme_font_override once"
+	var map := SolTacticalMap.new()
+	var p1: Vector2 = map.get_station_screen_pos("luna", 3)
+	var p2: Vector2 = map.get_station_screen_pos("luna", 3)
+	if p1 != p2 or not map._pos_cache.has("luna:3.000000") or not map._pos_cache.has("earth:3.000000"):
+		return "SolTacticalMap.get_station_screen_pos did not memoize luna/earth positions"
+	if map._luna_offset_cache.is_empty():
+		return "SolTacticalMap._luna_offset did not memoize result"
 	return "ok"
 
 

@@ -9,10 +9,22 @@ func test_missing_or_empty_id_returns_null() -> String:
 	return "ok"
 
 
+static func _png_size(path: String) -> Vector2i:
+	var buf: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	if buf.size() < 24:
+		return Vector2i.ZERO
+	var w: int = (buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19]
+	var h: int = (buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23]
+	return Vector2i(w, h)
+
+
 func test_antitrust_audit_card_art_loads_and_has_4x3_aspect() -> String:
 	var path: String = "res://assets/card_art/antitrust_audit.png"
 	if not ResourceLoader.exists(path):
 		return "antitrust_audit.png art asset must exist at %s" % path
+	var src_sz: Vector2i = _png_size(path)
+	if src_sz != Vector2i(1152, 864):
+		return "antitrust_audit.png must be 1152x864 master (got %dx%d)" % [src_sz.x, src_sz.y]
 	var tex: Texture2D = CardArt.texture("antitrust_audit")
 	if tex == null:
 		return "CardArt.texture('antitrust_audit') returned null"
@@ -30,6 +42,9 @@ func test_cme_flare_card_art_loads_and_has_4x3_aspect() -> String:
 	var path: String = "res://assets/card_art/cme_flare.png"
 	if not ResourceLoader.exists(path):
 		return "cme_flare.png art asset must exist at %s" % path
+	var src_sz: Vector2i = _png_size(path)
+	if src_sz != Vector2i(1152, 864):
+		return "cme_flare.png must be 1152x864 master (got %dx%d)" % [src_sz.x, src_sz.y]
 	var tex: Texture2D = CardArt.texture("cme_flare")
 	if tex == null:
 		return "CardArt.texture('cme_flare') returned null"

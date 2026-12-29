@@ -68,6 +68,9 @@ var _settings_panel: Panel = null
 var _settings_view: SettingsView = null
 var _capture_label: Label = null
 var kit: HudKit = HudKit.new()
+var audio: TactileAudio = TactileAudio.new()
+var _sfx_player: AudioStreamPlayer = null
+var _button_styles: Dictionary = {}
 var _drift_active: bool = false
 var _drift_time: float = 0.0
 var _drift_last_drawing: int = -1
@@ -95,11 +98,11 @@ func _process(delta: float) -> void:
 	if delta <= 0.0 or SimClock.is_wake_delta(delta):
 		return
 	advance_drift(delta)
-	if _crt == null or not settings.crt_filter or settings.reduced_motion:
+	if _crt == null or not settings.crt_filter or settings.reduced_motion or (settings_menu != null and settings_menu.is_open):
 		return
 	_flicker_accum += delta
 	if _flicker_accum >= CRT_FLICKER_UPDATE_INTERVAL:
-		_flicker_time += _flicker_accum
+		_flicker_time = fposmod(_flicker_time + _flicker_accum, TAU)
 		_flicker_accum = 0.0
 		_crt.set_shader_parameter("flicker_time", _flicker_time)
 
@@ -126,6 +129,7 @@ func build_screen() -> void:
 	_build_column()
 	_build_footer()
 	_build_settings_panel()
+	_build_audio()
 	_apply_crt()
 	_apply_title_scale()
 	sync_audio_buses()
@@ -215,6 +219,7 @@ func _build_stage() -> void:
 	add_child(_view)
 	_stage = SubViewport.new()
 	_stage.size = VIEW_SIZE
+	_stage.disable_3d = true
 	_stage.handle_input_locally = false
 	_stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	_view.add_child(_stage)
@@ -287,10 +292,7 @@ func _build_column() -> void:
 
 	_sub_label = Label.new()
 	_sub_label.text = Loc.t("TITLE_SUBTITLE")
-	var spaced := FontVariation.new()
-	spaced.base_font = load(HudTheme.FONT_PATH)
-	spaced.spacing_glyph = SUBTITLE_SPACING
-	_sub_label.add_theme_font_override("font", spaced)
+	_sub_label.add_theme_font_override("font", HudTheme.role_font(HudTheme.ROLE_TITLE))
 	_sub_label.add_theme_font_size_override("font_size", SUBTITLE_SIZE)
 	_sub_label.add_theme_color_override("font_color", SUBTITLE_COLOR)
 	col.add_child(_sub_label)
@@ -326,12 +328,25 @@ func _button_style(fill: Color, with_shadow: bool = true) -> StyleBoxFlat:
 	sb.content_margin_bottom = float(HudTheme.SPACE_2)
 	if with_shadow:
 		sb.shadow_color = HudTheme.INK
-		sb.shadow_size = 1
+		sb.shadow_size = 0
 		sb.shadow_offset = HudTheme.SHADOW_OFFSET
 	return sb
 
 
+func _ensure_button_styles() -> void:
+	if not _button_styles.is_empty():
+		return
+	_button_styles = {
+		"normal": _button_style(BUTTON_REST_FILL, true),
+		"hover": _button_style(BUTTON_HOVER_FILL, true),
+		"focus": _button_style(BUTTON_FOCUS_FILL, true),
+		"pressed": _button_style(BUTTON_PRESSED_FILL, false),
+		"disabled": _button_style(Color(BUTTON_REST_FILL, BUTTON_DISABLED_FILL_ALPHA), false),
+	}
+
+
 func _menu_button(parent: Control, key: String, handler: Callable) -> Button:
+	_ensure_button_styles()
 	var b := Button.new()
 	b.text = Loc.t(key)
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -339,11 +354,8 @@ func _menu_button(parent: Control, key: String, handler: Callable) -> Button:
 	b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.focus_mode = Control.FOCUS_ALL
 	b.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
-	b.add_theme_stylebox_override("normal", _button_style(BUTTON_REST_FILL, true))
-	b.add_theme_stylebox_override("hover", _button_style(BUTTON_HOVER_FILL, true))
-	b.add_theme_stylebox_override("focus", _button_style(BUTTON_FOCUS_FILL, true))
-	b.add_theme_stylebox_override("pressed", _button_style(BUTTON_PRESSED_FILL, false))
-	b.add_theme_stylebox_override("disabled", _button_style(Color(BUTTON_REST_FILL, BUTTON_DISABLED_FILL_ALPHA), false))
+	for state in _button_styles:
+		b.add_theme_stylebox_override(state, _button_styles[state])
 	b.add_theme_color_override("font_color", HudTheme.BONE)
 	b.add_theme_color_override("font_hover_color", HudTheme.INK)
 	b.add_theme_color_override("font_focus_color", HudTheme.INK)
@@ -505,7 +517,8 @@ func _apply_drift_pose() -> void:
 
 
 func _sync_process() -> void:
-	var needs_crt: bool = _crt != null and settings.crt_filter and not settings.reduced_motion
+	var menu_open: bool = settings_menu != null and settings_menu.is_open
+	var needs_crt: bool = _crt != null and settings.crt_filter and not settings.reduced_motion and not menu_open
 	set_process(needs_crt or _drift_active)
 
 
@@ -591,7 +604,11 @@ func _move_focus(dir: int) -> void:
 	var cur_idx: int = menu_buttons.find(cur_btn) if cur_btn != null else cursor
 	var pos: int = live.find(cur_idx)
 	var next_pos: int = 0 if pos < 0 else posmod(pos + dir, live.size())
-	cursor = live[next_pos]
+	var next_idx: int = live[next_pos]
+	var moved: bool = next_idx != cur_idx
+	cursor = next_idx
+	if moved:
+		_play_sfx(TactileAudio.NAV_TICK)
 	if is_inside_tree():
 		menu_buttons[cursor].grab_focus()
 
@@ -622,6 +639,26 @@ func _refresh_settings(relayout: bool = false) -> void:
 		_settings_view.refresh()
 
 
+func _build_audio() -> void:
+	if _sfx_player != null:
+		return
+	_sfx_player = AudioStreamPlayer.new()
+	_sfx_player.name = "TitleSFX"
+	if AudioServer.get_bus_index(TactileAudio.BUS_UI) >= 0:
+		_sfx_player.bus = TactileAudio.BUS_UI
+	add_child(_sfx_player)
+
+
+func _play_sfx(sound_id: String) -> void:
+	if audio == null:
+		return
+	if not audio.play_sfx(sound_id):
+		return
+	if _sfx_player != null and is_inside_tree() and DisplayServer.get_name() != "headless":
+		_sfx_player.stream = audio.get_or_generate_waveform(sound_id)
+		_sfx_player.play()
+
+
 ## Syncs the player's alert volume and mute settings to the AudioServer Alerts bus.
 func sync_audio_buses() -> void:
 	var idx: int = AudioServer.get_bus_index(TactileAudio.BUS_ALERTS)
@@ -646,6 +683,7 @@ func _on_settings_changed() -> void:
 
 
 func _on_settings_closed() -> void:
+	_play_sfx(TactileAudio.MODAL_CLOSE)
 	_refresh_settings()
 	_sync_drift()
 	var idx: int = menu_buttons.find(_settings_button)
@@ -664,6 +702,7 @@ func _on_continue_pressed() -> void:
 
 
 func _on_settings_pressed() -> void:
+	_play_sfx(TactileAudio.MODAL_OPEN)
 	settings_menu.open()
 	_sync_drift()
 	_refresh_settings(true)
@@ -675,6 +714,7 @@ func _on_quit_pressed() -> void:
 
 ## Tells Main which way to start, then leaves for the game scene.
 func _launch(mode: String) -> void:
+	_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 	MainScene.launch_mode = mode
 	change_scene.call(MAIN_SCENE_PATH)
 

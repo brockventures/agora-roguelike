@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/mars_256.png-3aababb54ae69d9f387e15fcd4792b31
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

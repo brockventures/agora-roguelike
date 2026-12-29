@@ -9,6 +9,8 @@ func _ready() -> void:
 	var svc: SteamService = SteamService.shared()
 	if svc.initialize():
 		svc.input_init(OS.get_executable_path().get_base_dir().path_join("game_actions_%d.vdf" % svc.app_id))
+	else:
+		set_process(false)
 
 
 func _process(_delta: float) -> void:

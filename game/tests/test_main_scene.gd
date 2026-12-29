@@ -439,8 +439,8 @@ func test_crt_flicker_time_uniform_and_reduced_motion_gating() -> String:
 	var code: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
 	if not code.contains("uniform float flicker_time = 0.0;"):
 		return "crt_retro.gdshader missing uniform float flicker_time = 0.0;"
-	if not code.contains("sin(flicker_time * flicker_speed)"):
-		return "crt_retro.gdshader must drive flicker with flicker_time"
+	if not code.contains("sin(mod(flicker_time * flicker_speed, 6.2831853))"):
+		return "crt_retro.gdshader must drive flicker with mod(flicker_time * flicker_speed, 6.2831853)"
 	var re := RegEx.new()
 	re.compile("\\bTIME\\b")
 	if re.search(code) != null:

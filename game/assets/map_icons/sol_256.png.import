@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/sol_256.png-1f6e6f6e834c5ba780bf7562694bfb8a.
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

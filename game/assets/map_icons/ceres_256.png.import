@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/ceres_256.png-2999f0393f193e9185f922d7d2502e5
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0

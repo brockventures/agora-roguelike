@@ -398,3 +398,63 @@ func test_title_drift_quantizes_at_12fps_and_freezes_under_reduced_motion() -> S
 	if not rm_ok:
 		return "reduced_motion must reset title drift and disable _process"
 	return "ok"
+
+
+func test_title_polish_viewport_styles_subtitle_flicker_and_sfx() -> String:
+	var store := _store()
+	var changes: Array = []
+	var t := _title(store, changes)
+	var disable_3d_ok: bool = t._stage.disable_3d
+	var b0: Button = t.menu_buttons[0]
+	var b1: Button = t.menu_buttons[1]
+	var cached_ok: bool = (
+		t._button_styles.size() == 5
+		and b0.get_theme_stylebox("normal") == b1.get_theme_stylebox("normal")
+		and b0.get_theme_stylebox("focus") == b1.get_theme_stylebox("focus")
+		and (b0.get_theme_stylebox("normal") as StyleBoxFlat).shadow_size == 0
+	)
+	var sub_font_ok: bool = t._sub_label.get_theme_font("font") == HudTheme.role_font(HudTheme.ROLE_TITLE)
+
+	# CRT flicker_time wraps modulo TAU and pauses while settings are open even with CRT on.
+	t.settings.crt_filter = true
+	t.settings.reduced_motion = false
+	t._apply_crt()
+	t._flicker_time = TAU - 0.02
+	t._process(0.05)
+	var wrapped_t: float = float(t._crt.get_shader_parameter("flicker_time"))
+	var wrapped_ok: bool = wrapped_t >= 0.0 and wrapped_t < 0.1
+
+	t._on_settings_pressed()
+	var open_proc: bool = t.is_processing()
+	var t_before_open: float = float(t._crt.get_shader_parameter("flicker_time"))
+	t._process(0.1)
+	var t_after_open: float = float(t._crt.get_shader_parameter("flicker_time"))
+	var modal_open_sfx: String = str(t.audio.recent_sound_events[0]["sound_id"]) if not t.audio.recent_sound_events.is_empty() else ""
+
+	t.settings_menu.close()
+	var modal_close_sfx: String = str(t.audio.recent_sound_events[0]["sound_id"]) if not t.audio.recent_sound_events.is_empty() else ""
+
+	t._move_focus(1)
+	var nav_sfx: String = str(t.audio.recent_sound_events[0]["sound_id"]) if not t.audio.recent_sound_events.is_empty() else ""
+
+	t.menu_buttons[0].pressed.emit()
+	MainScene.launch_mode = ""
+	var launch_sfx: String = str(t.audio.recent_sound_events[0]["sound_id"]) if not t.audio.recent_sound_events.is_empty() else ""
+
+	_release(t)
+	_cleanup(store)
+	if not disable_3d_ok:
+		return "TitleScreen SubViewport must set disable_3d = true"
+	if not cached_ok:
+		return "TitleScreen must cache 5 shared StyleBoxFlat instances with shadow_size = 0"
+	if not sub_font_ok:
+		return "TitleScreen _sub_label must use HudTheme.role_font(HudTheme.ROLE_TITLE)"
+	if not wrapped_ok:
+		return "TitleScreen flicker_time did not wrap mod TAU: %.4f" % wrapped_t
+	if open_proc or t_after_open != t_before_open:
+		return "TitleScreen must pause _process and CRT flicker_time while settings_menu.is_open"
+	if modal_open_sfx != TactileAudio.MODAL_OPEN or modal_close_sfx != TactileAudio.MODAL_CLOSE:
+		return "TitleScreen settings SFX wrong: open=%s close=%s" % [modal_open_sfx, modal_close_sfx]
+	if nav_sfx != TactileAudio.NAV_TICK or launch_sfx != TactileAudio.KEY_CLICK_DOWN:
+		return "TitleScreen nav/launch SFX wrong: nav=%s launch=%s" % [nav_sfx, launch_sfx]
+	return "ok"

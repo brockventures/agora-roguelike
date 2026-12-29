@@ -15,7 +15,7 @@ dest_files=["res://.godot/imported/earth_256.png-9b95534e70970ecc6749aae41eee77a
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
