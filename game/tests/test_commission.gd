@@ -115,3 +115,91 @@ func test_hearing_modal_retains_consultant_and_shows_true_ending_at_full_capture
 	if not str(m2.get("title", "")).contains("$SOL"):
 		return "expected $SOL true ending title at 100%% capture, got: %s" % str(m2.get("title", ""))
 	return "ok"
+
+func test_rescue_win_flow_summary_hearing_perks_restart() -> String:
+	var p := MetaProfile.new()
+	p.skeletons = 1
+	p.severance_points = 100
+	var rc := RunController.new(p, 33, null, {}, 30)
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.cr = 1000000
+	rc.doomsday.clear_debt()
+	rc.open_rescue()
+	var scene = load("res://scenes/main.tscn").instantiate()
+	scene.initialize_systems(rc)
+	scene._resolve_child_nodes()
+	scene._build_readouts()
+	var lp: M0Loop = scene.loop
+	var bumped: Array[String] = []
+	lp.hud.tactile_audio.sound_played.connect(func(sid: String, _b: String, _v: float, _p: float):
+		if sid == TactileAudio.NAV_BUMP:
+			bumped.append(sid)
+	)
+	for n in 4:
+		var ph: Dictionary = rc.rescue.current()
+		lp.dock_at(str(ph["site"]))
+		rc.cargo = {}
+		for com in ph["needs"]:
+			rc.cargo[com] = int(ph["needs"][com])
+		if not lp.dispatch_action(M0Loop.ACT_PROJECT):
+			scene.free()
+			return "phase %d delivery refused: %s" % [n + 1, lp.last_project_reason]
+	if lp.overlay_state != M0Loop.OVERLAY_RESCUED:
+		scene.free()
+		return "expected OVERLAY_RESCUED after finish_rescue, got %s" % lp.overlay_state
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_SUMMARY:
+		scene.free()
+		return "A on OVERLAY_RESCUED must enter PHASE_SUMMARY"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_HEARING:
+		scene.free()
+		return "A on PHASE_SUMMARY after Sol-Rescue must enter PHASE_HEARING, got %s" % lp.collapse_phase
+	var m_retain: Dictionary = CommissionModal.hearing_model(lp, rc)
+	var a_retain: String = str((m_retain["actions"][1] as Array)[1])
+	if a_retain != Loc.t("COMM_ACT_RETAIN"):
+		scene.free()
+		return "expected Hearing (A) = Retain on retainable commissioner, got %s" % a_retain
+	# Locked commissioner (chair at index 4): (A) shows Locked and emits NAV_BUMP.
+	lp.hearing_cursor = 4
+	var m_locked: Dictionary = CommissionModal.hearing_model(lp, rc)
+	var a_locked: String = str((m_locked["actions"][1] as Array)[1])
+	if a_locked != Loc.t("HUD_ACT_LOCKED"):
+		scene.free()
+		return "expected Hearing (A) = Locked on chair, got %s" % a_locked
+	if lp.dispatch_action(M0Loop.ACT_SUBMIT) or bumped.is_empty():
+		scene.free()
+		return "A on locked commissioner must fail and emit NAV_BUMP"
+	# B from Hearing returns to Summary; A goes back to Hearing.
+	if not lp.dispatch_action(M0Loop.ACT_CANCEL) or lp.collapse_phase != M0Loop.PHASE_SUMMARY:
+		scene.free()
+		return "B on Hearing after Sol-Rescue must return to PHASE_SUMMARY"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_HEARING:
+		scene.free()
+		return "A on Summary must re-enter PHASE_HEARING"
+	# Proceed row shows Golden Parachutes and advances to PHASE_PERKS.
+	var c_rows: Array = lp.commission_rows()
+	lp.hearing_cursor = c_rows.size()
+	var m_proc: Dictionary = CommissionModal.hearing_model(lp, rc)
+	var a_proc: String = str((m_proc["actions"][1] as Array)[1])
+	if a_proc != Loc.t("HUD_ACT_PARACHUTES"):
+		scene.free()
+		return "expected Hearing (A) = Golden Parachutes on proceed row, got %s" % a_proc
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_PERKS:
+		scene.free()
+		return "A on Hearing proceed row after Sol-Rescue must enter PHASE_PERKS, got %s" % lp.collapse_phase
+	# B from Perks returns to Hearing; A on proceed returns to Perks.
+	if not lp.dispatch_action(M0Loop.ACT_CANCEL) or lp.collapse_phase != M0Loop.PHASE_HEARING:
+		scene.free()
+		return "B on Perks after Sol-Rescue must return to PHASE_HEARING"
+	lp.hearing_cursor = c_rows.size()
+	lp.dispatch_action(M0Loop.ACT_SUBMIT)
+	# START NEW RUN on Perks starts the next run cleanly.
+	var old_seed: int = rc.run_seed
+	lp.perk_cursor = lp.perk_rows().size()
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.overlay_state != M0Loop.OVERLAY_NONE or lp.collapse_phase != M0Loop.PHASE_NONE:
+		scene.free()
+		return "A on Perks START NEW RUN must start next run"
+	var new_seed: int = scene.controller.run_seed
+	scene.free()
+	return "ok" if new_seed != old_seed else "start_next_run did not create a new run seed"

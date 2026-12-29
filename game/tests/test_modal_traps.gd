@@ -727,3 +727,111 @@ func test_sovereign_nationalized_populates_broken_ids() -> String:
 	scene.free()
 	return "ok" if ok else "expected 2 _broken_ids on nationalized, got %s (overlay=%s)" % [str(loop._broken_ids), loop.overlay_state]
 
+
+func test_sovereign_decree_shows_shortfalls_and_reopen_key() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	rc.cr = 10000
+	rc.doomsday.clear_debt()
+	rc.doomsday.add_principal(5000)
+	loop.show_sovereign_decree()
+	# Bribe shortfall (45,000 - 10,000 = 35,000).
+	loop.sovereign_cursor = 0
+	var m_bribe: Dictionary = CommissionModal.sovereign_decree_model(loop, rc)
+	var b_text: String = JSON.stringify(m_bribe["rows"])
+	if not b_text.contains("35,000") or not b_text.contains("H"):
+		scene.free()
+		return "bribe model missing CR shortfall or ACT_PROJECT reopen key: %s" % b_text
+	# Debt choke shortfall (35,000 - 5,000 = 30,000 debt; 25,000 - 10,000 = 15,000 CR).
+	loop.sovereign_cursor = 1
+	var m_debt: Dictionary = CommissionModal.sovereign_decree_model(loop, rc)
+	var d_text: String = JSON.stringify(m_debt["rows"])
+	if not d_text.contains("30,000") or not d_text.contains("15,000"):
+		scene.free()
+		return "debt choke model missing debt/CR shortfalls: %s" % d_text
+	# Privatize shortfall (75,000 - 10,000 = 65,000).
+	loop.sovereign_cursor = 2
+	var m_priv: Dictionary = CommissionModal.sovereign_decree_model(loop, rc)
+	var p_text: String = JSON.stringify(m_priv["rows"])
+	if not p_text.contains("65,000"):
+		scene.free()
+		return "privatize model missing CR shortfall: %s" % p_text
+	# WOULD_BANKRUPT guard on bribe: CR 45,000, debt 1,000 -> insolvent after paying bribe.
+	rc.cr = 45000
+	rc.doomsday.clear_debt()
+	rc.doomsday.add_principal(1000)
+	loop.sovereign_cursor = 0
+	var m_wb: Dictionary = CommissionModal.sovereign_decree_model(loop, rc)
+	var wb_a: String = str((m_wb["actions"][1] as Array)[1])
+	var wb_text: String = JSON.stringify(m_wb["rows"])
+	scene.free()
+	if wb_a != Loc.t("HUD_ACT_LOCKED") or not wb_text.contains(Loc.t("SUM_CAUSE_BANKRUPTCY")):
+		return "WOULD_BANKRUPT bribe should show LOCKED and bankruptcy cause: action=%s rows=%s" % [wb_a, wb_text]
+	return "ok"
+
+
+func test_locked_actions_emit_nav_bump() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	var bumps: Array[int] = [0]
+	loop.hud.tactile_audio.sound_played.connect(func(sid: String, _b: String, _v: float, _p: float):
+		if sid == TactileAudio.NAV_BUMP:
+			bumps[0] += 1
+	)
+	# 1. Locked buy_selected_upgrade() on Fleet tab (insufficient CR).
+	rc.cr = 0
+	loop.set_tab(M0Loop.Tab.FLEET)
+	if loop.buy_selected_upgrade() or bumps[0] != 1:
+		scene.free()
+		return "locked buy_selected_upgrade must emit NAV_BUMP (bumps=%d)" % bumps[0]
+	# 2. Locked RELIEVE SHORTAGE in Crisis Dilemma (0 cargo).
+	loop.hud.tactile_audio.advance_time(0.1)
+	rc.cargo = {}
+	var c_id: String = "localized_shortage"
+	loop.crisis_deck.active = [{"uid": 501, "id": c_id, "kind": "shortage", "tier": "early", "name": "Shortage", "text": "Shortage", "band": "low", "station": "mars", "commodity": "ORE", "started_round": 1, "expires_round": 10, "rounds": 9, "effects": {"depth_bps": 5000}}]
+	loop.crisis_deck.awaiting_ack = [501]
+	loop._raise_crisis_if_pending()
+	loop.crisis_cursor = 0
+	if loop.dispatch_action(M0Loop.ACT_SUBMIT) or bumps[0] != 2:
+		scene.free()
+		return "locked RELIEVE SHORTAGE must emit NAV_BUMP (bumps=%d)" % bumps[0]
+	loop.crisis_deck.acknowledge()
+	loop._set_overlay(M0Loop.OVERLAY_NONE)
+	# 3. Locked Sovereign Decree options.
+	loop.hud.tactile_audio.advance_time(0.1)
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	loop.show_sovereign_decree()
+	loop.sovereign_cursor = 0
+	if loop.dispatch_action(M0Loop.ACT_SUBMIT) or bumps[0] != 3:
+		scene.free()
+		return "locked sovereign ACT_SUBMIT must emit NAV_BUMP (bumps=%d)" % bumps[0]
+	loop.hud.tactile_audio.advance_time(0.1)
+	if loop.dispatch_action(M0Loop.ACT_SOVEREIGN_PRIVATIZE) or bumps[0] != 4:
+		scene.free()
+		return "locked ACT_SOVEREIGN_PRIVATIZE must emit NAV_BUMP (bumps=%d)" % bumps[0]
+	scene.free()
+	return "ok"
+
+
+func test_perk_rows_include_description_requires_and_reasons() -> String:
+	var scene := _scene()
+	var loop: M0Loop = scene.loop
+	var rows: Array = loop.perk_rows()
+	scene.free()
+	if rows.is_empty():
+		return "perk_rows() was empty"
+	var saw_req: bool = false
+	for r in rows:
+		if not r.has("description") or str(r["description"]) == "":
+			return "perk row missing description: %s" % str(r)
+		if not (r.get("requires") is Array) or not (r.get("requires_any") is Array) or not (r.get("reasons") is Array):
+			return "perk row missing requires/requires_any/reasons arrays: %s" % str(r)
+		if not (r["requires"] as Array).is_empty() or not (r["requires_any"] as Array).is_empty():
+			saw_req = true
+	return "ok" if saw_req else "expected at least one perk row with prerequisites"
+

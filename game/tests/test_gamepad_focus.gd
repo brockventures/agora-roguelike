@@ -123,9 +123,14 @@ func test_dpad_left_right_adjust_quantity_on_both_sides() -> String:
 		if focus.order_qty != 2 or focus.active_side != side:
 			return "left must lower qty to 2 without changing side"
 		focus.handle_action("dpad_left")
-		focus.handle_action("dpad_left")
 		if focus.order_qty != 1:
-			return "quantity must not drop below 1"
+			return "left from 2 must drop to 1, got %d" % focus.order_qty
+		focus.handle_action("dpad_left")
+		if focus.order_qty != focus.get_max_allowed_quantity():
+			return "left from 1 must wrap to max_allowed (%d), got %d" % [focus.get_max_allowed_quantity(), focus.order_qty]
+		focus.handle_action("dpad_right")
+		if focus.order_qty != 1:
+			return "right from max_allowed must wrap to 1, got %d" % focus.order_qty
 	return "ok"
 
 func test_rejection_messages_are_readable() -> String:
@@ -411,13 +416,26 @@ func test_order_ticket_clamping_and_station_stock() -> String:
 	if focus.get_station_stock() <= 0:
 		return "expected positive station stock on BUY"
 
-	# D-pad right cannot dial past max_buy (6)
-	for i in 10:
-		focus.handle_action("dpad_right")
+	# D-pad left from 1 wraps to max_buy (6) in 1 tap; right from 6 wraps back to 1.
+	focus.set_quantity(1)
+	focus.handle_action("dpad_left")
 	if focus.order_qty != 6:
-		return "adjust_quantity on BUY failed to clamp at capacity 6, got %d" % focus.order_qty
+		return "dpad_left from 1 on BUY must wrap to max_buy 6, got %d" % focus.order_qty
+	focus.handle_action("dpad_right")
+	if focus.order_qty != 1:
+		return "dpad_right from max_buy 6 on BUY must wrap to 1, got %d" % focus.order_qty
+	# Multi-unit step clamps at max_buy instead of wrapping past it.
+	focus.set_quantity(4)
+	focus.adjust_quantity(5)
+	if focus.order_qty != 6:
+		return "multi-unit adjust_quantity(+5) must clamp at max_buy 6, got %d" % focus.order_qty
+	focus.set_quantity(2)
+	focus.adjust_quantity(-5)
+	if focus.order_qty != 1:
+		return "multi-unit adjust_quantity(-5) must clamp at 1, got %d" % focus.order_qty
 
 	# 2. Credit clamping on BUY: set CR to afford exactly 3 units at focused ask price
+	focus.set_quantity(6)
 	var ask_px: float = float(focus.get_focused_quote().get("price", 10.0))
 	rc.cr = int(ask_px * 3.0)
 	focus.clamp_quantity()
@@ -426,12 +444,15 @@ func test_order_ticket_clamping_and_station_stock() -> String:
 	if not focus.can_submit_order():
 		return "can_submit_order should be true at valid clamped BUY qty"
 
-	# 3. Flip to SELL: player holds 4 ORE -> adjust_quantity clamps at held 4
+	# 3. Flip to SELL: player holds 4 ORE -> left from 1 wraps to 4, right from 4 wraps to 1
 	focus.set_order_side(GamepadFocus.OrderSide.SELL)
-	for i in 5:
-		focus.handle_action("dpad_right")
+	focus.set_quantity(1)
+	focus.handle_action("dpad_left")
 	if focus.order_qty != 4:
-		return "dpad_right on SELL must not exceed held 4, got %d" % focus.order_qty
+		return "dpad_left from 1 on SELL must wrap to held 4, got %d" % focus.order_qty
+	focus.handle_action("dpad_right")
+	if focus.order_qty != 1:
+		return "dpad_right from held 4 on SELL must wrap to 1, got %d" % focus.order_qty
 
 	# Zero held cargo on SELL clamps to 0 and locks submit
 	rc.cargo["ORE"] = 0
@@ -605,4 +626,69 @@ func test_orbital_hud_bind_controller_syncs_tactile_audio_stage() -> String:
 	hud.bind_controller(rc2)
 	if hud.tactile_audio.current_doomsday_stage != DoomsdayClock.Stage.IMMINENT:
 		return "OrbitalHUD bind_controller did not sync IMMINENT stage, got %d" % hud.tactile_audio.current_doomsday_stage
+	return "ok"
+
+func test_qty_hold_repeat_stepped_accel_and_clear() -> String:
+	# Pure GamepadFocus stepped hold-repeat (no controller -> max_allowed = 999).
+	var hud := OrbitalHUD.new()
+	var focus := hud.gamepad_focus
+	focus.set_quantity(1)
+	if GamepadFocus.qty_repeat_step_size(0.4) != 1 or GamepadFocus.qty_repeat_step_size(0.95) != 5 or GamepadFocus.qty_repeat_step_size(1.65) != 10:
+		return "qty_repeat_step_size thresholds wrong"
+	focus.begin_qty_hold(1)
+	if focus.advance_qty_hold(0.20) != 0 or focus.order_qty != 1:
+		return "hold must not repeat before QTY_REPEAT_DELAY"
+	if focus.advance_qty_hold(0.20) != 1 or focus.order_qty != 2:
+		return "first repeat after delay should step +1 (qty=%d)" % focus.order_qty
+	# Step past QTY_REPEAT_ACCEL_AFTER (0.90s): steps become +5.
+	for i in 4:
+		focus.advance_qty_hold(0.16)
+	var mid_qty: int = focus.order_qty
+	if mid_qty < 10:
+		return "expected accelerated +5 stepping past 0.9s, got qty=%d" % mid_qty
+	# Step past QTY_REPEAT_SUPER_AFTER (1.60s): steps become +10.
+	for i in 5:
+		focus.advance_qty_hold(0.16)
+	var hi_qty: int = focus.order_qty
+	if hi_qty - mid_qty < 50:
+		return "expected super-accelerated +10 stepping past 1.6s (mid=%d hi=%d)" % [mid_qty, hi_qty]
+	focus.end_qty_hold(1)
+	if focus.advance_qty_hold(0.20) != 0 or focus.order_qty != hi_qty:
+		return "end_qty_hold must stop further repeats"
+
+	# M0Loop integration on Tab.MARKET: press/hold advances via M0Loop.advance(), tab switch clears hold.
+	var rc := RunController.new(null, 55, DoomsdayClock.new(36000, 0, 0, 0))
+	rc.cr = 100000
+	rc.cargo_capacity = 100
+	var lhud := OrbitalHUD.new(rc, "mars", "ORE")
+	var lp := M0Loop.new(lhud)
+	lp.set_tab(M0Loop.Tab.MARKET)
+	var lf := lhud.gamepad_focus
+	lf.set_quantity(1)
+	var press := InputEventJoypadButton.new()
+	press.button_index = JOY_BUTTON_DPAD_RIGHT
+	press.pressed = true
+	lp.handle_input(press)
+	if lf.order_qty != 2:
+		return "initial D-pad right press should step to 2, got %d" % lf.order_qty
+	# Advance past repeat delay while paused on Market tab (sim does not move, qty does).
+	rc.sim_clock.pause()
+	for i in 4:
+		lp.advance(0.15)
+	var after_hold: int = lf.order_qty
+	if after_hold <= 2:
+		return "holding D-pad right on Tab.MARKET should repeat via M0Loop.advance(), got %d" % after_hold
+	# Switching tab clears the hold.
+	lp.set_tab(M0Loop.Tab.MAP)
+	if lf._qty_hold_dir != 0:
+		return "set_tab must clear active qty hold"
+	# Release event also clears hold cleanly.
+	lp.set_tab(M0Loop.Tab.MARKET)
+	lp.handle_input(press)
+	var rel := InputEventJoypadButton.new()
+	rel.button_index = JOY_BUTTON_DPAD_RIGHT
+	rel.pressed = false
+	lp.handle_input(rel)
+	if lf._qty_hold_dir != 0:
+		return "releasing D-pad right must clear active qty hold"
 	return "ok"

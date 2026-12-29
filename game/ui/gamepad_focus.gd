@@ -48,6 +48,13 @@ enum OrderSide {
 const MAX_LADDER_DEPTH: int = 5
 const DEFAULT_ORDER_QTY: int = 1
 const MAX_ORDER_QTY: int = 999
+## Stepped hold-repeat timing and acceleration for quantity adjustment on Tab.MARKET (seconds).
+const QTY_REPEAT_DELAY: float = 0.35
+const QTY_REPEAT_INTERVAL: float = 0.08
+const QTY_REPEAT_ACCEL_AFTER: float = 0.90
+const QTY_REPEAT_FAST_STEP: int = 5
+const QTY_REPEAT_SUPER_AFTER: float = 1.60
+const QTY_REPEAT_SUPER_STEP: int = 10
 
 var _hud_ref: WeakRef = null
 var hud: OrbitalHUD:
@@ -57,6 +64,9 @@ var current_zone: Zone = Zone.ORDER_BOOK
 var active_side: OrderSide = OrderSide.BUY
 var ladder_index: int = 0  ## 0 is top of book (best bid / best ask), 4 is deepest level
 var order_qty: int = DEFAULT_ORDER_QTY
+var _qty_hold_dir: int = 0
+var _qty_hold_elapsed: float = 0.0
+var _qty_hold_next: float = 0.0
 var last_executed_order: Dictionary = {}
 var last_rejection_reason: String = ""
 var last_rejection_payload: Dictionary = {}
@@ -226,15 +236,64 @@ func clamp_quantity() -> int:
 		quantity_changed.emit(order_qty)
 	return order_qty
 
-## Adjusts order execution quantity with bounds clamping.
+## Adjusts order execution quantity with 1-tap wrap (1 <-> max_allowed) for single steps
+## and bounded clamping for multi-unit hold-repeat steps.
 func adjust_quantity(delta: int) -> int:
 	var max_allowed: int = get_max_allowed_quantity()
 	if max_allowed <= 0:
 		order_qty = 0
+	elif delta == -1 and order_qty <= 1:
+		order_qty = max_allowed
+	elif delta == 1 and order_qty >= max_allowed:
+		order_qty = 1
+	elif delta < 0 and order_qty <= 0:
+		order_qty = max_allowed
+	elif delta > 0 and order_qty <= 0:
+		order_qty = 1
 	else:
 		order_qty = clampi(order_qty + delta, 1, max_allowed)
 	quantity_changed.emit(order_qty)
 	return order_qty
+
+## Begins holding quantity direction (-1 left, +1 right) for stepped hold-repeat.
+func begin_qty_hold(dir: int) -> void:
+	var norm: int = signi(dir)
+	if norm == 0:
+		end_qty_hold()
+		return
+	if _qty_hold_dir != norm:
+		_qty_hold_dir = norm
+		_qty_hold_elapsed = 0.0
+		_qty_hold_next = QTY_REPEAT_DELAY
+
+## Clears active quantity hold-repeat state (pass dir=0 to cancel any direction).
+func end_qty_hold(dir: int = 0) -> void:
+	if dir == 0 or _qty_hold_dir == signi(dir):
+		_qty_hold_dir = 0
+		_qty_hold_elapsed = 0.0
+		_qty_hold_next = 0.0
+
+## Returns the step size for a given elapsed hold duration (1 -> 5 -> 10).
+static func qty_repeat_step_size(hold_elapsed: float) -> int:
+	if hold_elapsed >= QTY_REPEAT_SUPER_AFTER:
+		return QTY_REPEAT_SUPER_STEP
+	if hold_elapsed >= QTY_REPEAT_ACCEL_AFTER:
+		return QTY_REPEAT_FAST_STEP
+	return 1
+
+## Advances active quantity hold-repeat by `delta` seconds. Returns steps emitted.
+func advance_qty_hold(delta: float) -> int:
+	if _qty_hold_dir == 0 or delta <= 0.0:
+		return 0
+	var capped: float = minf(delta, 0.25)
+	_qty_hold_elapsed += capped
+	var steps: int = 0
+	while _qty_hold_elapsed >= _qty_hold_next:
+		var mag: int = qty_repeat_step_size(_qty_hold_elapsed)
+		adjust_quantity(_qty_hold_dir * mag)
+		_qty_hold_next += QTY_REPEAT_INTERVAL
+		steps += 1
+	return steps
 
 func set_quantity(qty: int) -> int:
 	order_qty = clampi(qty, 0, MAX_ORDER_QTY)

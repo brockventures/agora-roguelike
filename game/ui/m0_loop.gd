@@ -398,6 +398,8 @@ func resolve_crisis_choice(choice: String) -> Dictionary:
 			if overlay_state == OVERLAY_CRISIS:
 				_set_overlay(OVERLAY_NONE)
 				_raise_next_pending_overlay()
+		else:
+			_bump()
 		return res
 	return {"ok": false, "reason": "INVALID_CHOICE"}
 
@@ -624,11 +626,20 @@ func execute_sovereign_option(idx: int = -1) -> bool:
 	var opt_idx: int = sovereign_cursor if idx < 0 else idx
 	match opt_idx:
 		0:
-			return controller.resolve_sovereign_bribe()
+			var ok_b: bool = controller.resolve_sovereign_bribe()
+			if not ok_b:
+				_bump()
+			return ok_b
 		1:
-			return controller.resolve_sovereign_debt_choke()
+			var ok_d: bool = controller.resolve_sovereign_debt_choke()
+			if not ok_d:
+				_bump()
+			return ok_d
 		2:
-			return controller.resolve_sovereign_privatize()
+			var ok_p: bool = controller.resolve_sovereign_privatize()
+			if not ok_p:
+				_bump()
+			return ok_p
 		3:
 			_sovereign_decree_pending = false
 			_set_overlay(OVERLAY_NONE)
@@ -1041,6 +1052,11 @@ func advance(delta: float) -> int:
 	if controller != null and SimClock.is_wake_delta(delta):
 		handle_wake("delta")
 		return 0
+	if hud != null and hud.gamepad_focus != null:
+		if overlay_state == OVERLAY_NONE and tab == Tab.MARKET and not sleep_trap_active():
+			hud.gamepad_focus.advance_qty_hold(delta)
+		else:
+			hud.gamepad_focus.end_qty_hold()
 	if controller == null or overlay_state != OVERLAY_NONE:
 		return 0
 	return controller.advance(delta)
@@ -1065,6 +1081,8 @@ func handle_wake(source: String = "delta") -> void:
 ## releases any m0_* action that was held when the device slept.
 func reanchor_focus() -> void:
 	_held.clear()
+	if hud != null and hud.gamepad_focus != null:
+		hud.gamepad_focus.end_qty_hold()
 	for a in ALL_ACTIONS:
 		if InputMap.has_action(a) and Input.is_action_pressed(a):
 			Input.action_release(a)
@@ -1120,6 +1138,8 @@ func set_tab(p_tab: Tab) -> void:
 		return
 	tab = p_tab
 	if hud != null:
+		if hud.gamepad_focus != null:
+			hud.gamepad_focus.end_qty_hold()
 		if tab == Tab.MARKET:
 			hud.open_trading_overlay()
 			hud.gamepad_focus.set_zone(GamepadFocus.Zone.ORDER_BOOK)
@@ -1185,14 +1205,19 @@ func buy_selected_upgrade() -> bool:
 		return false
 	if controller.is_in_transit() or controller.docked_at == "" or controller.is_run_over() or controller.pending_bankruptcy:
 		last_upgrade_reason = "IN_TRANSIT" if controller.is_in_transit() else "RUN_OVER"
+		_bump()
 		return false
 	var upg_id: String = selected_upgrade_id()
 	if upg_id == "":
 		last_upgrade_reason = "UNKNOWN_UPGRADE"
+		_bump()
 		return false
 	var res: Dictionary = controller.buy_upgrade(upg_id)
-	last_upgrade_reason = "" if bool(res.get("ok", false)) else str(res.get("reason", ""))
-	return bool(res.get("ok", false))
+	var ok: bool = bool(res.get("ok", false))
+	last_upgrade_reason = "" if ok else str(res.get("reason", ""))
+	if not ok:
+		_bump()
+	return ok
 
 
 # --- Chapter 11 ---
@@ -1220,11 +1245,22 @@ func handle_input(event: InputEvent) -> bool:
 			if event.is_action_pressed(action) and absf(motion.axis_value) >= SettingsMenu.STICK_PRESS:
 				if not _held.get(action, false):
 					_held[action] = true
-					handled = dispatch_action(action) or handled
+					var ok_motion: bool = dispatch_action(action)
+					if ok_motion and (action == ACT_LEFT or action == ACT_RIGHT) and tab == Tab.MARKET and overlay_state == OVERLAY_NONE and not sleep_trap_active() and hud != null and hud.gamepad_focus != null:
+						hud.gamepad_focus.begin_qty_hold(-1 if action == ACT_LEFT else 1)
+					handled = ok_motion or handled
 			elif event.get_action_strength(action) < SettingsMenu.STICK_RELEASE:
 				_held[action] = false
+				if (action == ACT_LEFT or action == ACT_RIGHT) and hud != null and hud.gamepad_focus != null:
+					hud.gamepad_focus.end_qty_hold(-1 if action == ACT_LEFT else 1)
 		elif not event.is_echo() and event.is_action_pressed(action):
-			return dispatch_action(action)
+			var ok_btn: bool = dispatch_action(action)
+			if ok_btn and (action == ACT_LEFT or action == ACT_RIGHT) and tab == Tab.MARKET and overlay_state == OVERLAY_NONE and not sleep_trap_active() and hud != null and hud.gamepad_focus != null:
+				hud.gamepad_focus.begin_qty_hold(-1 if action == ACT_LEFT else 1)
+			return ok_btn
+		elif event.is_action_released(action):
+			if (action == ACT_LEFT or action == ACT_RIGHT) and hud != null and hud.gamepad_focus != null:
+				hud.gamepad_focus.end_qty_hold(-1 if action == ACT_LEFT else 1)
 	return handled
 
 
@@ -1280,18 +1316,24 @@ func dispatch_action(action: String) -> bool:
 				if done:
 					_click()
 					action_handled.emit(action)
+				else:
+					_bump()
 				return done
 			ACT_SOVEREIGN_DEBT_CHOKE:
 				var done: bool = controller.resolve_sovereign_debt_choke()
 				if done:
 					_click()
 					action_handled.emit(action)
+				else:
+					_bump()
 				return done
 			ACT_SOVEREIGN_PRIVATIZE:
 				var done: bool = controller.resolve_sovereign_privatize()
 				if done:
 					_click()
 					action_handled.emit(action)
+				else:
+					_bump()
 				return done
 		return false
 	if SOVEREIGN_ACTIONS.has(action):
@@ -1450,6 +1492,11 @@ func _click() -> void:
 		hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
 
 
+func _bump() -> void:
+	if hud != null and hud.tactile_audio != null:
+		hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
+
+
 # --- Collapse: run summary, Golden Parachutes, restart ---
 
 ## Run-end numbers for the summary screen, from what RunController already tracks.
@@ -1526,11 +1573,15 @@ func perk_rows() -> Array:
 		rows.append({
 			"id": str(id),
 			"name": str(perk["name"]),
+			"description": str(perk.get("description", "")),
 			"branch": str(perk["branch"]),
 			"tier": int(perk["tier"]),
 			"cost": int(perk["cost"]),
+			"requires": (perk.get("requires", []) as Array).duplicate(),
+			"requires_any": (perk.get("requires_any", []) as Array).duplicate(),
 			"owned": controller.profile.has_unlock(str(id)),
 			"can_buy": bool(check["ok"]),
+			"reasons": (check.get("reasons", []) as Array).duplicate(),
 		})
 	rows.sort_custom(func(a, b): return [a["tier"], a["id"]] < [b["tier"], b["id"]])
 	return rows
@@ -1584,7 +1635,10 @@ func _collapsed_action(action: String) -> bool:
 	if collapse_phase == PHASE_SUMMARY:
 		if action != ACT_SUBMIT:
 			return false
-		_open_perk_select()
+		if controller.is_rescued():
+			open_hearing()
+		else:
+			_open_perk_select()
 		return true
 	if collapse_phase == PHASE_HEARING:
 		var c_rows: Array = commission_rows()
@@ -1598,14 +1652,19 @@ func _collapsed_action(action: String) -> bool:
 			ACT_SUBMIT:
 				if hearing_cursor >= c_rows.size() or Commission.dissolution_fails(controller.profile):
 					_hearing_done = true
-					start_next_run()
+					if controller.is_rescued():
+						_open_perk_select()
+					else:
+						start_next_run()
 					return true
 				var res_c: Dictionary = Commission.retain(controller.profile, str(c_rows[hearing_cursor]["id"]))
 				if bool(res_c["ok"]):
 					controller._apply_commission()
+				else:
+					_bump()
 				return bool(res_c["ok"])
 			ACT_CANCEL:
-				_set_phase(PHASE_PERKS)
+				_set_phase(PHASE_SUMMARY if controller.is_rescued() else PHASE_PERKS)
 				return true
 		return false
 	var rows: Array = perk_rows()
@@ -1618,15 +1677,14 @@ func _collapsed_action(action: String) -> bool:
 			return true
 		ACT_SUBMIT:
 			if perk_cursor >= rows.size():
-				if controller.is_rescued() and not _hearing_done:
-					open_hearing()
-					return true
 				start_next_run()
 				return true
 			var res: Dictionary = parachutes.buy(controller.profile, str(rows[perk_cursor]["id"]))
+			if not bool(res["ok"]):
+				_bump()
 			return bool(res["ok"])
 		ACT_CANCEL:
-			_set_phase(PHASE_SUMMARY)
+			_set_phase(PHASE_HEARING if controller.is_rescued() else PHASE_SUMMARY)
 			return true
 	return false
 
@@ -1846,6 +1904,8 @@ func _set_overlay(state: String) -> void:
 	if overlay_state != state:
 		var was: String = overlay_state
 		overlay_state = state
+		if hud != null and hud.gamepad_focus != null:
+			hud.gamepad_focus.end_qty_hold()
 		# The focus trap: a modal opening notes where the gamepad focus was, and the
 		# modal closing puts it back there (UI state only; nothing here reaches the sim).
 		if was == OVERLAY_NONE:
