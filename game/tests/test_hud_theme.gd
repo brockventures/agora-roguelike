@@ -458,3 +458,60 @@ func test_type_roles_match_spec_and_the_theme_default_is_archivo_body() -> Strin
 		if HudTheme.role_size(role) < AccessibilitySettings.MIN_FONT_SIZE:
 			return "%s is under the 12 px floor" % role
 	return "ok"
+
+
+func test_command_deck_dedupes_card_held_and_gates_ch11_prompt() -> String:
+	var scene := _scene()
+	var card_held: Label = scene._card["held"]
+	var card_rule: Control = scene._card["rule"]
+	if card_held.visible or card_rule.visible:
+		scene.free()
+		return "duplicated CardHeld header or rule is still visible"
+	var solvent_prompts: Array = scene.prompts()
+	for p in solvent_prompts:
+		if str(p[1]) == scene.tr("HUD_PROMPT_CH11"):
+			scene.free()
+			return "(X) Ch. 11 prompt leaked while solvent: %s" % str(solvent_prompts)
+	scene.controller.pending_bankruptcy = true
+	var bankrupt_prompts: Array = scene.prompts()
+	var has_ch11: bool = false
+	for p in bankrupt_prompts:
+		if str(p[1]) == scene.tr("HUD_PROMPT_CH11"):
+			has_ch11 = true
+	scene.free()
+	if not has_ch11:
+		return "(X) Ch. 11 prompt missing when pending_bankruptcy is true: %s" % str(bankrupt_prompts)
+	return "ok"
+
+
+func test_modal_art_wires_card_art_texture_with_fallback() -> String:
+	var scene := _scene()
+	var art_plate: HudKit.Plate = scene._res["art"]
+	var art_tex: TextureRect = scene._res["art_tex"]
+	var art_l: Label = scene._res["art_l"]
+	# Real crisis card loads CardArt texture and hides hatched placeholder text.
+	scene.loop.crisis_deck.active = [{"uid": 1, "id": "antitrust_audit", "kind": "audit", "tier": "early", "name": "Audit", "text": "Audit text", "band": "low", "station": "", "commodity": "", "started_round": 1, "expires_round": 5, "rounds": 4, "effects": {"trade_cap_qty": 10, "fee_bps": 100}}]
+	scene.loop.crisis_deck.awaiting_ack = [1]
+	scene.loop.overlay_state = M0Loop.OVERLAY_CRISIS
+	scene._refresh_readouts()
+	var crisis_ok: bool = art_tex.visible and art_tex.texture != null and not art_l.visible and not art_plate.hatch
+	# Summary modal uses cme_flare (loss) or card_earth (win).
+	scene.loop.overlay_state = M0Loop.OVERLAY_COLLAPSED
+	scene.loop.collapse_phase = M0Loop.PHASE_SUMMARY
+	scene._refresh_readouts()
+	var sum_ok: bool = art_tex.visible and art_tex.texture != null and not art_l.visible and not art_plate.hatch
+	# Unknown crisis id falls back cleanly to hatched placeholder + label.
+	scene.loop.crisis_deck.active = [{"uid": 2, "id": "no_such_card_xyz", "kind": "audit", "tier": "early", "name": "Unknown", "text": "Text", "band": "low", "station": "", "commodity": "", "started_round": 1, "expires_round": 5, "rounds": 4, "effects": {"trade_cap_qty": 10, "fee_bps": 100}}]
+	scene.loop.crisis_deck.awaiting_ack = [2]
+	scene.loop.overlay_state = M0Loop.OVERLAY_CRISIS
+	scene.loop.collapse_phase = M0Loop.PHASE_NONE
+	scene._refresh_readouts()
+	var fallback_ok: bool = not art_tex.visible and art_l.visible and art_plate.hatch
+	scene.free()
+	if not crisis_ok:
+		return "crisis ModalArt did not display CardArt texture"
+	if not sum_ok:
+		return "summary ModalArt did not display CardArt texture"
+	if not fallback_ok:
+		return "ModalArt did not fall back to hatched placeholder when art_id has no texture"
+	return "ok"

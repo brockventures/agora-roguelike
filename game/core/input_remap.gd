@@ -25,6 +25,15 @@ const JOY_NAMES: Dictionary = {
 	7: "L3", 8: "R3", 9: "LB", 10: "RB", 11: "D-up", 12: "D-down", 13: "D-left", 14: "D-right",
 }
 
+const AXIS_NAMES: Dictionary = {
+	JOY_AXIS_TRIGGER_LEFT: ["LT", "LT"],
+	JOY_AXIS_TRIGGER_RIGHT: ["RT", "RT"],
+	JOY_AXIS_RIGHT_X: ["R-Stick L", "R-Stick R"],
+	JOY_AXIS_RIGHT_Y: ["R-Stick U", "R-Stick D"],
+	JOY_AXIS_LEFT_X: ["L-Stick L", "L-Stick R"],
+	JOY_AXIS_LEFT_Y: ["L-Stick U", "L-Stick D"],
+}
+
 static var _defaults: Dictionary = {}
 
 
@@ -163,10 +172,31 @@ static func rebind(bindings: Dictionary, action: String, event: InputEvent) -> D
 
 
 static func describe(event: InputEvent) -> String:
+	if event is InputEventJoypadMotion:
+		return axis_label(int(event.axis), float(event.axis_value))
 	var s: Dictionary = slot_of(event)
 	if s.is_empty():
 		return "?"
 	return code_label(s["slot"], s["code"])
+
+
+static func axis_label(axis: int, axis_value: float) -> String:
+	var pair: Array = AXIS_NAMES.get(axis, [])
+	if pair.size() == 2:
+		return str(pair[0] if axis_value < 0.0 else pair[1])
+	return "Axis%d%s" % [axis, "-" if axis_value < 0.0 else "+"]  # i18n-ok: hardware axis fallback
+
+
+static func axis_labels(action: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	if action == "" or not InputMap.has_action(action):
+		return out
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventJoypadMotion:
+			var label: String = axis_label(int(ev.axis), float(ev.axis_value))
+			if not out.has(label):
+				out.append(label)
+	return out
 
 
 static func code_label(slot: String, code: int) -> String:
@@ -181,11 +211,14 @@ static func action_label(action: String) -> String:
 	return Loc.t("SET_ACT_" + action.trim_prefix("m0_").to_upper())
 
 
-## Compact "Pad: LB  Key: Q" text for a row.
-static func binding_text(entry: Dictionary) -> String:
+## Compact "Pad: LB  Key: Q" text for a row. When `action` has no joypad buttons
+## bound, falls back to its live InputMap axis labels (LT, RT, R-Stick, ...).
+static func binding_text(entry: Dictionary, action: String = "") -> String:
 	var joy: PackedStringArray = []
 	for c in entry.get(SLOT_JOY, []):
 		joy.append(code_label(SLOT_JOY, int(c)))
+	if joy.is_empty() and action != "":
+		joy = axis_labels(action)
 	var key: PackedStringArray = []
 	for c in entry.get(SLOT_KEY, []):
 		key.append(code_label(SLOT_KEY, int(c)))

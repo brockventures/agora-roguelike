@@ -553,9 +553,15 @@ func test_the_hud_reads_stakes_last_clear_and_fleet_health() -> String:
 		return "health %s" % str(h)
 	var lp := M0Loop.new(OrbitalHUD.new(rc))
 	rc.world = w
+	# Normal baron visit with no distress auction and no strained rival hides the raw cash/debt line.
+	if not lp.fleet_health_lines("mars").is_empty() or not lp.fleet_health_lines("").is_empty():
+		return "healthy fleet rows leaked without auction or strain: %s" % str(lp.fleet_health_lines("mars"))
+	# Opening a distress lot at mars reveals the rival cash/debt summary there, not elsewhere.
+	w.state(ARES).scratch["distress"] = {"px": 7, "qty": 100, "round": 1}
 	var rows0: Array = lp.fleet_health_lines("mars")
 	if rows0 != ["FLEET CASH/DEBT: BLACKWATER 20000/8000, EMBER 16000/6000, KESSLER 24000/10000"] or not lp.fleet_health_lines("").is_empty():
 		return "fleet rows %s" % str(rows0)
+	w.state(ARES).scratch.erase("distress")
 	w.rival(BLACKWATER).cr = 100
 	Rivals.advance_health(w, 1)
 	h = w.fleet_health(BLACKWATER)
@@ -564,6 +570,9 @@ func test_the_hud_reads_stakes_last_clear_and_fleet_health() -> String:
 	var rows1: Array = lp.fleet_health_lines("")
 	if rows1.size() != 1 or not str(rows1[0]).contains("BLACKWATER LINES INSOLVENT: 100 CR VS 8000 DEBT, 3 RDS LEFT"):
 		return "strained rows %s" % str(rows1)
+	var rows2: Array = lp.fleet_health_lines("mars")
+	if rows2.size() != 2 or not str(rows2[0]).contains("INSOLVENT") or not str(rows2[1]).begins_with("FLEET CASH/DEBT:"):
+		return "strained baron rows %s" % str(rows2)
 	return "ok"
 
 

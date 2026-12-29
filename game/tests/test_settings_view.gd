@@ -217,3 +217,45 @@ func test_view_footer_and_buttons_on_screen() -> String:
 	if reset.end.x > close.position.x or close.end.y > bottom:
 		return "buttons overlap or fall off the view"
 	return "ok"
+
+
+func test_controls_show_readable_axis_labels_for_triggers_and_rstick() -> String:
+	var m := _menu()
+	var want: Dictionary = {
+		"m0_station_prev": "LT",
+		"m0_station_next": "RT",
+		"m0_commodity_prev": "R-Stick L",
+		"m0_commodity_next": "R-Stick R",
+	}
+	var rows: Array = m.rows()
+	var found: Dictionary = {}
+	for i in rows.size():
+		if int(rows[i]["kind"]) != SettingsMenu.Row.ACTION:
+			continue
+		var a: String = str(rows[i]["action"])
+		var val: String = str(m.row_parts(i)["value"])
+		if want.has(a):
+			found[a] = val
+			var pad_prefix: String = "%s %s" % [Loc.t("SET_PAD"), want[a]]
+			if not val.begins_with(pad_prefix):
+				return "%s rendered as '%s', expected prefix '%s'" % [a, val, pad_prefix]
+			if val.contains("%s -" % Loc.t("SET_PAD")):
+				return "%s fell back to 'Pad -': '%s'" % [a, val]
+		elif a == "m0_locale":
+			if not val.begins_with("%s -" % Loc.t("SET_PAD")):
+				return "m0_locale should have no pad binding, got '%s'" % val
+	if found.size() != want.size():
+		return "missing axis actions: %s" % str(found)
+	var lt_ev := InputEventJoypadMotion.new()
+	lt_ev.axis = JOY_AXIS_TRIGGER_LEFT
+	lt_ev.axis_value = 1.0
+	var rx_ev := InputEventJoypadMotion.new()
+	rx_ev.axis = JOY_AXIS_RIGHT_X
+	rx_ev.axis_value = -1.0
+	if InputRemap.describe(lt_ev) != "LT" or InputRemap.describe(rx_ev) != "R-Stick L":
+		return "InputRemap.describe returned '%s' / '%s'" % [InputRemap.describe(lt_ev), InputRemap.describe(rx_ev)]
+	# A rebound joypad button overrides the axis fallback text.
+	var rebound: String = InputRemap.binding_text({"joy": [JOY_BUTTON_LEFT_SHOULDER], "key": [KEY_1]}, "m0_station_prev")
+	if not rebound.begins_with("%s LB" % Loc.t("SET_PAD")):
+		return "rebound joy button should override axis fallback, got '%s'" % rebound
+	return "ok"

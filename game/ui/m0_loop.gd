@@ -1199,19 +1199,27 @@ func takeover_lines(station: String) -> Array:
 	return out
 
 
-## Sidebar rows for the rival fleets' cash health (#134): every fleet still in the run, its CR
-## against its debt, and while it is insolvent the rounds left before it liquidates. Shown at a
-## baron's station (where the auction is) and anywhere a fleet is under strain; else empty.
+## Sidebar rows for the rival fleets' cash health (#134): strained fleets anywhere, and the
+## solvent fleets' cash/debt summary only at a baron's station with an open distress auction
+## or when at least one rival fleet is under strain; else empty.
 func fleet_health_lines(station: String = "") -> Array:
 	var out: Array = []
 	if controller == null or controller.world == null:
 		return out
 	var w: Barons = controller.world
 	var at_baron: bool = station != "" and w.baron_at(station) != ""
+	var at_auction: bool = at_baron and not w.distress_at(station).is_empty()
+	var any_strained: bool = false
+	for fid in w.rival_ids():
+		var h: Dictionary = w.fleet_health(fid)
+		if not h.is_empty() and int(h["strain"]) > 0:
+			any_strained = true
+			break
+	var show_healthy: bool = at_baron and (at_auction or any_strained)
 	var healthy: Array = []
 	for fid in w.rival_ids():
 		var h: Dictionary = w.fleet_health(fid)
-		if h.is_empty() or (int(h["strain"]) <= 0 and not at_baron):
+		if h.is_empty() or (int(h["strain"]) <= 0 and not show_healthy):
 			continue
 		var nm: String = str(w.rival_def(fid).get("name", fid)).to_upper()
 		if int(h["strain"]) > 0:

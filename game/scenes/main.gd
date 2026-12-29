@@ -2109,7 +2109,8 @@ func prompts() -> Array:
 			var can_sub: bool = hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order()
 			out.append([tr("HUD_PAD_A"), tr("HUD_PROMPT_SUBMIT") if can_sub else tr("HUD_ACT_LOCKED")])
 	out.append([tr("HUD_PAD_B"), tr("HUD_PROMPT_BACK")])
-	if not in_transit:
+	var can_ch11: bool = not in_transit and controller != null and (controller.pending_bankruptcy or bool(controller.assess().get("insolvent", false)))
+	if can_ch11:
 		out.append([tr("HUD_PAD_X"), tr("HUD_PROMPT_CH11")])
 	out.append([tr("HUD_PAD_Y"), tr("HUD_PROMPT_SPEED")])
 	return out
@@ -2448,14 +2449,13 @@ func _refresh_card() -> void:
 	var x0: float = HudLayout.BORDER + HudLayout.PAD
 	var y: float = HudLayout.BORDER + 8.0
 	var hl: Label = _card["held"]
-	kit.fit_text(hl, held, w)
-	var lh: float = HudKit.line_height(hl)
-	hl.position = Vector2(x0, y)
-	hl.size = Vector2(w, lh)
+	hl.text = held
+	# Hold/cargo readouts live on the adjacent Order Ticket (TicketTotalValue / TicketHoldValue);
+	# hide the duplicated CardHeld header and divider rule while keeping HUD_HELD reachable in code.
+	hl.visible = false
 	var rule: HudKit.Plate = _card["rule"]
-	rule.position = Vector2(HudLayout.BORDER, y + lh + 4.0)
-	rule.size = Vector2(card_panel.size.x - 2.0 * HudLayout.BORDER, 2.0)
-	var y1: float = y + lh + 4.0 + 2.0 + 8.0
+	rule.visible = false
+	var y1: float = y
 	var bottom: float = card_panel.size.y - HudLayout.BORDER - 8.0
 	var art: HudKit.Plate = _card["art"]
 	var crisis_view: Dictionary = _card["crisis"]
@@ -3028,6 +3028,15 @@ func _build_modals() -> void:
 	art.name = "ModalArt"
 	_res["art_shadow"] = art_shadow
 	_res["art"] = art
+	var art_tex := TextureRect.new()
+	art_tex.name = "ModalArtTexture"
+	art_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	art_tex.focus_mode = Control.FOCUS_NONE
+	art_tex.visible = false
+	art.add_child(art_tex)
+	_res["art_tex"] = art_tex
 	_res["art_l"] = kit.label(art, "ModalArtLabel", HudTheme.ROLE_LABEL, 12, HudTheme.INK, HORIZONTAL_ALIGNMENT_CENTER)
 	var perks: Array = []
 	for i in 12:
@@ -3093,7 +3102,7 @@ func _crisis_model() -> Dictionary:
 	for line in CrisisDeck.describe(c):
 		rows.append({"kind": "text", "text": tr("HUD_BULLET") % str(line)})
 	rows.append({"kind": "muted", "text": tr("HUD_CLOCK_HALTED")})
-	return {"eyebrow": tr("HUD_CRISIS_MODAL_EYEBROW") % tier_label, "title": Loc.crisis_name(c), "band": "alert", "wide": true, "art": tr("HUD_CARD_ART"), "rows": rows,
+	return {"eyebrow": tr("HUD_CRISIS_MODAL_EYEBROW") % tier_label, "title": Loc.crisis_name(c), "band": "alert", "wide": true, "art": tr("HUD_CARD_ART"), "art_id": str(c.get("id", "")), "rows": rows,
 		"actions": [[tr("HUD_PAD_A"), tr("HUD_ACT_ACK")]]}
 
 
@@ -3205,7 +3214,8 @@ func _summary_model() -> Dictionary:
 		rows.append({"kind": "kv", "key": tr("SUM_SEV_SOVEREIGN"), "value": tr("SUM_SEV_VALUE") % int(r["severance_sovereign_pts"])})
 	rows.append({"kind": "kv", "key": tr("SUM_SEVERANCE"), "value": tr("SUM_SEVERANCE_VALUE") % [int(r["severance_awarded"]), int(r["severance_balance"])]})
 	var won: bool = is_win  # a rescued run's summary is a win, not a collapse
-	return {"eyebrow": tr("RESC_SUM_EYEBROW" if won else "SUM_EYEBROW"), "title": tr("RESC_SUM_TITLE" if won else "SUM_TITLE"), "band": "teal" if won else "alert", "wide": true, "art": tr("SUM_ART"),
+	var art_id: String = "card_earth" if won else "cme_flare"
+	return {"eyebrow": tr("RESC_SUM_EYEBROW" if won else "SUM_EYEBROW"), "title": tr("RESC_SUM_TITLE" if won else "SUM_TITLE"), "band": "teal" if won else "alert", "wide": true, "art": tr("SUM_ART"), "art_id": art_id,
 		"rows": rows, "actions": [[tr("HUD_PAD_A"), tr("HUD_ACT_PARACHUTES")]]}
 
 
@@ -3352,6 +3362,7 @@ func _refresh_resolution() -> void:
 	var art_on: bool = model.has("art")
 	var art_plate: HudKit.Plate = _res["art"]
 	var art_shadow: HudKit.Plate = _res["art_shadow"]
+	var art_tex: TextureRect = _res["art_tex"]
 	var art_l: Label = _res["art_l"]
 	art_plate.visible = art_on
 	art_shadow.visible = art_on
@@ -3361,13 +3372,21 @@ func _refresh_resolution() -> void:
 	if art_on:
 		art_plate.position = Vector2(x0, y)
 		art_plate.size = Vector2(MODAL_ART_W, MODAL_ART_W * 3.0 / 4.0)
+		var tex: Texture2D = CardArt.texture(str(model.get("art_id", "")))
+		art_plate.hatch = (tex == null)
 		art_plate.queue_redraw()
 		art_shadow.position = art_plate.position + HudTheme.SHADOW_OFFSET
 		art_shadow.size = art_plate.size
-		kit.fit_text(art_l, str(model["art"]), art_plate.size.x - 24.0)
-		var art_lh: float = HudKit.wrapped_height(art_l, art_l.text, art_plate.size.x - 24.0) if art_l.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(art_l)
-		art_l.position = Vector2(12.0, (art_plate.size.y - art_lh) * 0.5)
-		art_l.size = Vector2(art_plate.size.x - 24.0, art_lh)
+		art_tex.texture = tex
+		art_tex.visible = (tex != null)
+		art_tex.position = Vector2(4.0, 4.0)
+		art_tex.size = Vector2(maxf(0.0, art_plate.size.x - 8.0), maxf(0.0, art_plate.size.y - 8.0))
+		art_l.visible = (tex == null)
+		if tex == null:
+			kit.fit_text(art_l, str(model["art"]), art_plate.size.x - 24.0)
+			var art_lh: float = HudKit.wrapped_height(art_l, art_l.text, art_plate.size.x - 24.0) if art_l.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(art_l)
+			art_l.position = Vector2(12.0, (art_plate.size.y - art_lh) * 0.5)
+			art_l.size = Vector2(art_plate.size.x - 24.0, art_lh)
 		bx = x0 + MODAL_ART_W + 20.0
 		binner = inner - MODAL_ART_W - 20.0
 		art_bottom = y + art_plate.size.y + HudTheme.SHADOW_OFFSET.y

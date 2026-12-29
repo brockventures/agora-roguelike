@@ -112,7 +112,7 @@ func row_text(i: int, row: Dictionary) -> String:
 			return tr_row(mark, "SET_TUTORIAL", "< %s >" % Loc.t("SET_ON" if settings.tutorial_enabled else "SET_OFF"))
 		Row.ACTION:
 			var a: String = str(row["action"])
-			var value: String = Loc.t("SET_LISTENING") if a == listening_action else InputRemap.binding_text(settings.bindings.get(a, {}))
+			var value: String = Loc.t("SET_LISTENING") if a == listening_action else InputRemap.binding_text(settings.bindings.get(a, {}), a)
 			return "%s %s   %s" % [mark, InputRemap.action_label(a), value]
 		Row.RESET:
 			return "%s %s" % [mark, Loc.t("SET_RESET")]
@@ -206,7 +206,7 @@ func row_parts(i: int) -> Dictionary:
 			var a: String = str(row["action"])
 			out["label"] = InputRemap.action_label(a)
 			out["kind"] = "binding"
-			out["value"] = Loc.t("SET_LISTENING") if a == listening_action else InputRemap.binding_text(settings.bindings.get(a, {}))
+			out["value"] = Loc.t("SET_LISTENING") if a == listening_action else InputRemap.binding_text(settings.bindings.get(a, {}), a)
 			out["section"] = "controls"
 		Row.RESET:
 			out["label"] = Loc.t("SET_RESET")
