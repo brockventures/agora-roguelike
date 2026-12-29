@@ -117,8 +117,10 @@ static func answer_overlay(s: Replay.Session, log: Log) -> bool:
 	match s.loop.overlay_state:
 		M0Loop.OVERLAY_CRISIS, M0Loop.OVERLAY_MONOPOLY, M0Loop.OVERLAY_RESCUED:
 			act = M0Loop.ACT_SUBMIT
-		M0Loop.OVERLAY_CONTRACT:
+		M0Loop.OVERLAY_CONTRACT, M0Loop.OVERLAY_SALVAGE:
 			act = M0Loop.ACT_CANCEL
+		M0Loop.OVERLAY_PIRACY:
+			act = _piracy_action(s.loop)
 	if act == "" and s.loop.overlay_state == M0Loop.OVERLAY_NONE and s.controller.sim_clock.paused and not s.controller.pending_bankruptcy and not s.controller.is_run_over():
 		act = M0Loop.ACT_PAUSE  # the clock halted itself on a stage change: press resume
 	if act == "":
@@ -127,6 +129,27 @@ static func answer_overlay(s: Replay.Session, log: Log) -> bool:
 	log.add(s, op)
 	do_op(s, op)
 	return true
+
+
+## Picks the next action for OVERLAY_PIRACY without ever sending ACT_CANCEL (unhandled by M0Loop)
+## or looping on a disabled option (e.g. ransom_only when credits cannot cover the ransom).
+static func _piracy_action(lp: M0Loop) -> String:
+	var opts: Dictionary = lp.piracy_options()
+	if opts.is_empty():
+		return ""
+	var choices: Dictionary = opts.get("choices", {})
+	var target: int = -1
+	for i in Piracy.CHOICES.size():
+		if bool((choices.get(Piracy.CHOICES[i], {}) as Dictionary).get("enabled", false)):
+			target = i
+			break
+	if target < 0:
+		return ""
+	if lp.piracy_cursor < target:
+		return M0Loop.ACT_DOWN
+	if lp.piracy_cursor > target:
+		return M0Loop.ACT_UP
+	return M0Loop.ACT_SUBMIT
 
 
 # --- The hauler -----------------------------------------------------------------------------

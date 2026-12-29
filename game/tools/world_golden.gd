@@ -43,6 +43,16 @@ static func run_quiet(rc: RunController, lp: M0Loop) -> void:
 				lp.acknowledge_monopoly()
 			M0Loop.OVERLAY_CONTRACT:
 				lp.decline_contract()
+			M0Loop.OVERLAY_SALVAGE:
+				lp.resolve_salvage_choice("ignore")
+			M0Loop.OVERLAY_PIRACY:
+				var opts: Dictionary = lp.piracy_options()
+				if not opts.is_empty():
+					var choices: Dictionary = opts.get("choices", {})
+					for choice in Piracy.CHOICES:
+						if bool((choices.get(choice, {}) as Dictionary).get("enabled", false)):
+							lp.resolve_piracy_choice(choice)
+							break
 		lp.advance(Replay.DEFAULT_FRAME_DELTA)
 		frames += 1
 
@@ -67,10 +77,36 @@ static func _answer_overlay(s: Replay.Session) -> bool:
 		M0Loop.OVERLAY_CRISIS, M0Loop.OVERLAY_MONOPOLY:
 			s.dispatch(M0Loop.ACT_SUBMIT)  # A acknowledges
 			return true
-		M0Loop.OVERLAY_CONTRACT:
-			s.dispatch(M0Loop.ACT_CANCEL)  # B declines the baron's offer
+		M0Loop.OVERLAY_CONTRACT, M0Loop.OVERLAY_SALVAGE:
+			s.dispatch(M0Loop.ACT_CANCEL)  # B declines the baron's offer / ignores salvage
 			return true
+		M0Loop.OVERLAY_PIRACY:
+			var act: String = _piracy_action(s.loop)
+			if act != "":
+				s.dispatch(act)  # Never ACT_CANCEL: OVERLAY_PIRACY only handles UP/DOWN/SUBMIT
+				return true
 	return false
+
+
+## Picks the next action for OVERLAY_PIRACY without ever sending ACT_CANCEL (unhandled by M0Loop)
+## or looping on a disabled option (e.g. ransom_only when credits cannot cover the ransom).
+static func _piracy_action(lp: M0Loop) -> String:
+	var opts: Dictionary = lp.piracy_options()
+	if opts.is_empty():
+		return ""
+	var choices: Dictionary = opts.get("choices", {})
+	var target: int = -1
+	for i in Piracy.CHOICES.size():
+		if bool((choices.get(Piracy.CHOICES[i], {}) as Dictionary).get("enabled", false)):
+			target = i
+			break
+	if target < 0:
+		return ""
+	if lp.piracy_cursor < target:
+		return M0Loop.ACT_DOWN
+	if lp.piracy_cursor > target:
+		return M0Loop.ACT_UP
+	return M0Loop.ACT_SUBMIT
 
 
 static func _show(s: Replay.Session, tab: int) -> void:
