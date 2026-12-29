@@ -533,6 +533,8 @@ func _refresh_world_mods() -> void:
 		market.set_world_mods(controller.world_mods())
 
 
+# --- Monopoly / Takeover summary (Epic 3 task 9) ---
+
 ## Turns a world event (Barons.advance_round / accept / deliver) into its GalNet line.
 func _post_baron_event(e: Dictionary) -> void:
 	_post_baron_headline(e)
@@ -588,6 +590,8 @@ func acknowledge_monopoly() -> bool:
 	_raise_next_pending_overlay()
 	return true
 
+
+# --- Sovereign Decree (#33) ---
 
 ## Raises the sovereign decree modal and halts the clock when an expropriation decree
 ## awaits acknowledgement and nothing outranks it.
@@ -645,242 +649,123 @@ func show_sovereign_decree() -> bool:
 	return true
 
 
+# --- GalNet headlines & board tags (delegated to GalnetFeed) ---
+
 func _post_baron_headline(e: Dictionary) -> void:
-	if hud == null:
-		return
-	if str(e.get("kind", "")).begins_with("rival_"):
-		_post_rival_headline(e)
-		return
-	if str(e.get("kind", "")).begins_with("corridor_"):
-		_post_corridor_headline(e)
-		return
-	var who: Dictionary = Loc.maker_arg(str(e.get("baron", "")))
-	var com: Dictionary = Loc.commodity_arg(str(e.get("commodity", "")))
-	match str(e.get("kind", "")):
-		"offer":
-			hud.post_headline_tr("HL_ARES_OFFER", [who, int(e["qty"]), com, Loc.station_arg(str(e["station"])), int(e["rounds"]), int(e["total"])], "MARKET", "WARNING")
-		"accepted":
-			hud.post_headline_tr("HL_ARES_ACCEPTED", [who, int(e["qty"]), com, int(e["due_round"])], "MARKET", "INFO")
-		"delivered":
-			hud.post_headline_tr("HL_ARES_DELIVERED", [who, int(e["qty"]), com, int(e["paid"])], "MARKET", "INFO")
-		"squeeze":
-			hud.post_headline_tr("HL_ARES_SQUEEZE", [who, Loc.station_arg(str(e["station"])), com, int(e["price_bps"]) / 100], "CRISIS", "WARNING")
-		"heat_queued":
-			hud.post_headline_tr("HL_HEAT_QUEUED", [who, int(e["heat"])], "CRISIS", "WARNING")
-		"retaliation":
-			# The deck already posted the event's own headline when it was injected; the
-			# line here is only for the fine that the player's own choices made fatal.
-			if bool(e.get("forced_ch11", false)):
-				hud.post_headline_tr("HL_BARON_RETALIATION_CH11", [who], "INSOLVENCY", "CRITICAL")
-		"hoard":
-			hud.post_headline_tr("HL_TITAN_HOARD", [who, com, Loc.station_arg(str(e["station"]))], "MARKET", "INFO")
-		"corner":
-			hud.post_headline_tr("HL_TITAN_CORNER", [who, com, Loc.station_arg(str(e["station"])), int(e["price_bps"]) / 100], "CRISIS", "WARNING")
-		"release":
-			hud.post_headline_tr("HL_TITAN_RELEASE", [who, com, Loc.station_arg(str(e["station"])), -int(e["price_bps"]) / 100], "MARKET", "INFO")
-		"spoil":
-			hud.post_headline_tr("HL_TITAN_SPOIL", [who, int(e["qty"]), com], "MARKET", "INFO")
-		"auction_open":
-			hud.post_headline_tr("HL_SOL_OPEN", [who, com, Loc.station_arg(str(e["station"])), int(e["ref"]), int(e["close_round"])], "MARKET", "INFO")
-		"auction_clear":
-			hud.post_headline_tr("HL_SOL_CLEAR", [who, com, int(e["price"]), int(e["ref"]), int(e["qty"])], "MARKET", "INFO")
-		"auction_lapse":
-			if int(e["price"]) < 0:
-				hud.post_headline_tr("HL_SOL_NOCROSS", [who, com, int(e["qty"])], "MARKET", "WARNING")
-			else:
-				hud.post_headline_tr("HL_SOL_LAPSE", [who, int(e["qty"]), com, int(e["price"])], "MARKET", "WARNING")
-		"lever_corner":
-			if int(e["round"]) == 1:
-				hud.post_headline_tr("HL_CORNER", [who, com, int(e["from_stock"]), int(e["cost"])], "MARKET", "WARNING")
-			if int(e["unpaid"]) > 0:
-				hud.post_headline_tr("HL_CORNER_UNPAID", [who, int(e["unpaid"])], "INSOLVENCY", "WARNING")
-		"lever_corner_end":
-			hud.post_headline_tr("HL_CORNER_END", [who, com], "MARKET", "INFO")
-		"lever_margin":
-			hud.post_headline_tr("HL_LEVER_MARGIN", [who, int(e["units"]), int(e["proceeds"]), int(e["deficiency"])], "INSOLVENCY", "CRITICAL")
-		"credit_open":
-			hud.post_headline_tr("HL_CREDIT_OPEN", [who, int(e["principal"]), int(e["rate_bps"]) / 100, int(e["due"]), int(e["due_round"])], "DEBT", "INFO")
-		"credit_repaid":
-			hud.post_headline_tr("HL_CREDIT_REPAID", [who, int(e["due"])], "DEBT", "INFO")
-		"credit_default":
-			hud.post_headline_tr("HL_CREDIT_DEFAULT", [who, int(e["due"])], "INSOLVENCY", "WARNING")
-		"distress":
-			hud.post_headline_tr("HL_DISTRESS", [who, int(e["qty"]), int(e["px"]), int(e["cap"])], "INSOLVENCY", "WARNING")
-		"auction":
-			if bool(e.get("forced", false)):
-				hud.post_headline_tr("HL_AUCTION_FORCED", [who, int(e["qty"]), int(e["px"])], "INSOLVENCY", "WARNING")
-			else:
-				hud.post_headline_tr("HL_AUCTION_CLEARED", [who, int(e["qty"]), int(e["px"]), int(e["reserve"])], "INSOLVENCY", "WARNING")
-		"control_lost":
-			hud.post_headline_tr("HL_CONTROL_LOST", [Loc.maker_arg(str(e.get("fleet", ""))), who], "INSOLVENCY", "WARNING")
-		"shares":
-			if str(e.get("buyer", "")) == Takeover.PLAYER and bool(e.get("tender", false)):
-				hud.post_headline_tr("HL_TENDER_BOUGHT", [int(e["qty"]), who, int(e["px"]), int(e["held"]), int(e["threshold"])], "MARKET", "INFO")
-			elif str(e.get("buyer", "")) == Takeover.PLAYER:
-				hud.post_headline_tr("HL_SHARES_BOUGHT", [int(e["qty"]), who, int(e["px"]), int(e["held"]), int(e["threshold"])], "MARKET", "INFO")
-			else:
-				hud.post_headline_tr("HL_SHARES_SOLD", [who, int(e["qty"]), Loc.maker_arg(str(e.get("buyer", ""))), int(e["px"])], "MARKET", "INFO")
-		"takeover":
-			if str(e.get("holder", "")) == Takeover.PLAYER:
-				hud.post_headline_tr("HL_TAKEOVER", [who, int(e["treasury"]), int(e["debt"])], "INSOLVENCY", "CRITICAL")
-				if bool(e.get("forced_ch11", false)):
-					hud.post_headline_tr("HL_TAKEOVER_FORCED", [who], "INSOLVENCY", "CRITICAL")
-			else:
-				hud.post_headline_tr("HL_TAKEOVER_OTHER", [who, Loc.maker_arg(str(e.get("holder", "")))], "INSOLVENCY", "WARNING")
-		"bankrupt":
-			var holder: String = str(e.get("holder", ""))
-			if holder == Takeover.PLAYER:
-				hud.post_headline_tr("HL_BANKRUPT_PLAYER", [who, int(e["liquidation"]), int(e["owed"]), int(e["recovered"])], "INSOLVENCY", "CRITICAL")
-			elif holder != "":
-				hud.post_headline_tr("HL_BANKRUPT_OTHER", [who, int(e["liquidation"]), int(e["owed"]), Loc.maker_arg(holder)], "INSOLVENCY", "CRITICAL")
-			else:
-				hud.post_headline_tr("HL_BANKRUPT_NONE", [who, int(e["liquidation"]), int(e["owed"])], "INSOLVENCY", "CRITICAL")
-		"forfeit":
-			hud.post_headline_tr("HL_FORFEIT", [who], "INSOLVENCY", "WARNING")
-		"missed":
-			hud.post_headline_tr("HL_ARES_MISSED", [who, int(e["penalty"])], "DEBT", "CRITICAL")
-			if bool(e.get("forced_ch11", false)):
-				hud.post_headline_tr("HL_ARES_RETALIATION", [who], "INSOLVENCY", "CRITICAL")
+	GalnetFeed.post_baron_headline(hud, controller, e)
 
 
-## GalNet lines for the rival fleets (Epic 3 task 10). A sailing that answers the
-## player's departure always posts, as one line that leads with what the fleet saw. A
-## spontaneous sailing or sale posts only where the player is docked, so the ticker is not
-## buried by trades the player cannot act on; the map shows every fleet in flight.
 func _post_rival_headline(e: Dictionary) -> void:
-	var fleet: Dictionary = Loc.maker_arg(str(e.get("fleet", "")))
-	var station: Dictionary = Loc.station_arg(str(e.get("station", "")))
-	var com: Dictionary = Loc.commodity_arg(str(e.get("commodity", "")))
-	var here: bool = controller != null and controller.docked_at == str(e.get("station", ""))
-	match str(e.get("kind", "")):
-		"rival_depart":
-			var dest: Dictionary = Loc.station_arg(str(e["destination"]))
-			if bool(e.get("reaction", false)):
-				hud.post_headline_tr("HL_RIVAL_REACT", [fleet, Loc.station_arg(str(e.get("watched", ""))), int(e["qty"]), com, dest], "MARKET", "WARNING")
-			elif here:
-				hud.post_headline_tr("HL_RIVAL_DEPART", [fleet, int(e["qty"]), com, station, dest], "MARKET", "INFO")
-		"rival_frontrun":
-			hud.post_headline_tr("HL_RIVAL_FRONTRUN", [fleet, com, station, (10000 - int(e["depth_bps"])) / 100, int(e["rounds"])], "MARKET", "WARNING")
-		"rival_bankrupt":
-			hud.post_headline_tr("HL_RIVAL_BANKRUPT", [fleet, int(e["shares"])], "INSOLVENCY", "CRITICAL")
-		"rival_bounty_traced":
-			hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, int(e["rounds"])], "CRISIS", "WARNING")
-		"rival_raid":
-			if int(e["ransom"]) > 0:
-				hud.post_headline_tr("HL_RIVAL_RAID_PAID", [fleet, int(e["ransom"])], "CRISIS", "CRITICAL")
-			elif int(e["qty_taken"]) > 0:
-				hud.post_headline_tr("HL_RIVAL_RAID_TAKEN", [fleet, int(e["qty_taken"]), com], "CRISIS", "CRITICAL")
-			else:
-				hud.post_headline_tr("HL_RAID_SPARED", [], "CRISIS", "WARNING")
-		"rival_trade":
-			if here:
-				hud.post_headline_tr("HL_RIVAL_SELL", [fleet, int(e["qty"]), com, station, int(e["price"])], "MARKET", "INFO")
-		"rival_press_tip":
-			hud.post_headline_tr("HL_RIVAL_PRESS_TIP", [fleet, station], "MARKET", "INFO")
+	GalnetFeed.post_rival_headline(hud, controller, e)
 
 
-## GalNet lines for a rated lane (#139): a raid by the lane's own pirates and a storm or hull
-## breach on departure. A raid the guard left nothing to take from posts its own line.
 func _post_corridor_headline(e: Dictionary) -> void:
-	var com: Dictionary = Loc.commodity_arg(str(e.get("commodity", "")))
-	match str(e.get("kind", "")):
-		"corridor_raid":
-			if hud != null and hud.tactile_audio != null:
-				hud.tactile_audio.play_sfx(TactileAudio.PIRATE_RAID)
-			if int(e.get("ransom", 0)) > 0:
-				hud.post_headline_tr("HL_RAID_PAID", [int(e["ransom"])], "CRISIS", "CRITICAL")
-			elif int(e.get("qty_taken", 0)) > 0:
-				hud.post_headline_tr("HL_RAID_TAKEN", [int(e["qty_taken"]), com], "CRISIS", "CRITICAL")
-			else:
-				hud.post_headline_tr("HL_RAID_SPARED", [], "CRISIS", "WARNING")
-		"corridor_hazard":
-			var origin: Dictionary = Loc.station_arg(str(e.get("origin", "")))
-			var dest: Dictionary = Loc.station_arg(str(e.get("destination", "")))
-			if int(e.get("delay", 0)) > 0:
-				hud.post_headline_tr("HL_CORRIDOR_DELAY", [origin, dest, int(e["delay"])], "HAZARD", "WARNING")
-			if int(e.get("lost", 0)) > 0:
-				hud.post_headline_tr("HL_CORRIDOR_LOSS", [int(e["lost"])], "HAZARD", "CRITICAL")
-			elif int(e.get("requested", 0)) > 0:
-				hud.post_headline_tr("HL_CORRIDOR_HELD", [], "HAZARD", "WARNING")
-
-
-## Rival tag for one book ("KESSLER BOUGHT 40", "EMBER SOLD 52"): the first fleet that
-## traded it this round; "" when none did or there is no world.
-func rival_tag(station: String, commodity: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	# A standing front-run is the louder fact about a book than one fleet's last fill.
-	var fr: Dictionary = Rivals.front_on(controller.world, station, commodity)
-	if not fr.is_empty():
-		var fdef: Dictionary = controller.world.rival_def(str(fr["fleet"]))
-		var ftag: String = Loc.maker_tag(str(fr["fleet"]), str(fdef.get("name", "")).split(" ")[0].to_upper())
-		return Loc.t("TAG_RIVAL_FRONT") % [ftag, (10000 - int(fr["depth_bps"])) / 100]
-	var moves: Array = controller.world.rival_moves_on(station, commodity, controller.get_current_round())
-	if moves.is_empty():
-		return ""
-	var m: Dictionary = moves[0]
-	var def: Dictionary = controller.world.rival_def(str(m["fleet"]))
-	var tag: String = Loc.maker_tag(str(m["fleet"]), str(def.get("name", "")).split(" ")[0].to_upper())
-	return Loc.t("TAG_RIVAL_BOUGHT" if str(m["side"]) == "BUY" else "TAG_RIVAL_SOLD") % [tag, int(m["qty"])]
-
-
-## Squeeze tag for one book as the player sees it ("SHORT SQUEEZE +20%"), "" when
-## it is not squeezed or there is no world.
-func squeeze_tag(station: String, commodity: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	var q: Dictionary = controller.world.squeeze_on(station, commodity)
-	if q.is_empty():
-		return ""
-	return Loc.t("TAG_SQUEEZE") % (int(q["price_bps"]) / 100)
+	GalnetFeed.post_corridor_headline(hud, e)
 
 
 ## An order queued into Sol Central's call auction (nothing has traded yet).
 func _on_auction_queued(p: Dictionary) -> void:
-	if hud != null:
-		hud.post_headline_tr("HL_SOL_QUEUED", [Loc.key_arg("ORDER_" + str(p["side"])), int(p["qty"]), Loc.commodity_arg(str(p["commodity"])), Loc.maker_arg(str(p["baron"])), int(p["limit_price"])], "MARKET", "INFO")
-	if hud != null and hud.tactile_audio != null:
-		hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
+	GalnetFeed.post_auction_queued(hud, p)
 
 
-## Auction tag for one book ("AUCTION") while Sol Central is auctioning that
-## commodity at that station, "" otherwise or with no world.
+func _post_rescue_open() -> void:
+	GalnetFeed.post_rescue_open(hud, controller)
+
+
+func _post_rescue_phase(res: Dictionary) -> void:
+	GalnetFeed.post_rescue_phase(hud, controller, res)
+
+
+func rival_tag(station: String, commodity: String) -> String:
+	return GalnetFeed.rival_tag(controller, station, commodity)
+
+
+func squeeze_tag(station: String, commodity: String) -> String:
+	return GalnetFeed.squeeze_tag(controller, station, commodity)
+
+
 func auction_tag(station: String, commodity: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	var au: Dictionary = controller.world.auction_at(station, controller.get_current_round(), controller.run_seed)
-	if au.is_empty() or str(au["commodity"]) != commodity.to_upper():
-		return ""
-	return Loc.t("TAG_AUCTION")
+	return GalnetFeed.auction_tag(controller, station, commodity)
 
 
-## Sidebar rows for the auction on the selected book: when it closes, the
-## indicative price against the printed reference (the rig made legible), and the
-## player's queued orders. Empty when no auction runs on that book.
+func rescue_tag(station: String, commodity: String) -> String:
+	return GalnetFeed.rescue_tag(controller, station, commodity)
+
+
+func lever_tag(station: String, commodity: String) -> String:
+	return GalnetFeed.lever_tag(controller, station, commodity)
+
+
+func hoard_tag(station: String, commodity: String) -> String:
+	return GalnetFeed.hoard_tag(controller, station, commodity)
+
+
+func pipeline_tag(station: String, commodity: String) -> String:
+	return GalnetFeed.pipeline_tag(controller, station, commodity)
+
+
+# --- Desk notes & sidebar rows (delegated to DeskNotesView) ---
+
 func auction_lines(station: String, commodity: String) -> Array:
-	var out: Array = []
-	if controller == null or controller.world == null:
-		return out
-	var rd: int = controller.get_current_round()
-	var ind: Dictionary = controller.world.indicative_at(station, rd, controller.run_seed, market)
-	if ind.is_empty() or str(ind["commodity"]) != commodity.to_upper():
-		return out
-	out.append(Loc.t("SIDE_AUCTION") % [Loc.commodity(commodity), int(ind["close_round"])])
-	if bool(ind["hidden"]):
-		out.append(Loc.t("SIDE_AUCTION_HIDDEN") % int(ind["ref"]))
-	elif int(ind["price"]) < 0:
-		out.append(Loc.t("SIDE_AUCTION_NONE") % int(ind["ref"]))
-	else:
-		var ref: int = int(ind["ref"])
-		out.append(Loc.t("SIDE_AUCTION_IND") % [int(ind["price"]), ref, (int(ind["price"]) - ref) * 100 / maxi(1, ref)])
-	for o in ind["orders"]:
-		# A queued order the printed price walks past is flagged before the close.
-		var misses: bool = int(ind["price"]) >= 0 and int((ind["fills"] as Dictionary).get(int(o["seq"]), 0)) <= 0
-		out.append(Loc.t("SIDE_AUCTION_ORDER_MISS" if misses else "SIDE_AUCTION_ORDER") % [Loc.t("ORDER_" + str(o["side"])), int(o["qty"]), int(o["limit"])])
-	if not (ind["orders"] as Array).is_empty():
-		out.append(Loc.t("SIDE_AUCTION_HINT"))
-	return out
+	return DeskNotesView.auction_lines(controller, market, station, commodity)
 
+
+var _first_site: String = ""
+
+
+## Where phase 1 of the Rescue Project is built (the open project's, else the shipped data's).
+func rescue_first_site() -> String:
+	var site: String = DeskNotesView.rescue_first_site(controller, _first_site)
+	if (controller == null or controller.rescue == null or not controller.rescue.is_open()) and _first_site == "":
+		_first_site = site
+	return site
+
+
+func rescue_need_rows() -> Array:
+	return DeskNotesView.rescue_need_rows(controller)
+
+
+func _rescue_units_text(units: Dictionary) -> String:
+	return DeskNotesView.rescue_units_text(units)
+
+
+func rescue_lines(station: String) -> Array:
+	return DeskNotesView.rescue_lines(controller, station)
+
+
+func rescue_clock_pct() -> int:
+	return DeskNotesView.rescue_clock_pct(controller)
+
+
+func rescue_stats() -> Dictionary:
+	return DeskNotesView.rescue_stats(controller)
+
+
+func takeover_state(station: String) -> String:
+	return DeskNotesView.takeover_state(controller, station)
+
+
+func takeover_lines(station: String) -> Array:
+	return DeskNotesView.takeover_lines(controller, station)
+
+
+func fleet_health_lines(station: String = "") -> Array:
+	return DeskNotesView.fleet_health_lines(controller, station)
+
+
+func lever_notes(station: String) -> Array:
+	return DeskNotesView.lever_notes(controller, station)
+
+
+func bounty_notes() -> Array:
+	return DeskNotesView.bounty_notes(controller)
+
+
+func toll_line(station: String) -> String:
+	return DeskNotesView.toll_line(controller, station)
+
+
+# --- Sol Central call auction ---
 
 ## B on the Market tab takes queued auction orders back before it leaves the tab.
 func withdraw_auction_orders() -> int:
@@ -948,6 +833,8 @@ func buy_shares() -> bool:
 	return true
 
 
+# --- Rescue Project (#32) ---
+
 ## Why the last project delivery was refused ("" when it worked); see deliver_to_project().
 var last_project_reason: String = ""
 
@@ -989,144 +876,7 @@ func deliver_to_project() -> bool:
 	return true
 
 
-# --- The Rescue Project's surfaces (#32 task 4): the Stabiliser card, chips, header, summary ---
-
-var _first_site: String = ""
-
-
-## Where phase 1 of the Rescue Project is built (the open project's, else the shipped data's).
-func rescue_first_site() -> String:
-	if controller != null and controller.rescue != null and controller.rescue.is_open():
-		return str(controller.rescue.current().get("site", ""))
-	if _first_site == "":
-		var ph: Array = RescueProject.new().phases()
-		_first_site = str((ph[0] as Dictionary).get("site", "")) if not ph.is_empty() else ""
-	return _first_site
-
-
-## The open phase's bill as the card prints it, "MACHINERY 40 / 100" a row, sorted by commodity.
-func rescue_need_rows() -> Array:
-	var out: Array = []
-	var rp: RescueProject = controller.rescue if controller != null else null
-	if rp == null or not rp.is_open():
-		return out
-	var needs: Dictionary = rp.current().get("needs", {})
-	var keys: Array = needs.keys()
-	keys.sort()
-	for c in keys:
-		out.append({"commodity": str(c), "have": int(rp.deposits.get(c, 0)), "need": int(needs[c])})
-	return out
-
-
-## "100 MACHINERY + 40 ORE" for a preview's units (sorted), the words of the delivery prompt.
-func _rescue_units_text(units: Dictionary) -> String:
-	var keys: Array = units.keys()
-	keys.sort()
-	var parts: PackedStringArray = []
-	for c in keys:
-		parts.append("%d %s" % [int(units[c]), Loc.commodity(str(c))])
-	return " + ".join(parts)
-
-
-## Sidebar rows for the Stabiliser card, {kind: "chip"|"line", text, tone} with tone "rescue"
-## (teal) or "bad" (a refusal in plain sight). Shown at every station while a phase is open: the
-## phase title and site, one row per need, the fee left, the clock speed once a phase is done,
-## and docked at the site with something the phase wants, what A-equivalent key would deliver.
-## Empty with no project or once it is finished. `station` is the station the card is for.
-func rescue_lines(station: String) -> Array:
-	var out: Array = []
-	var rp: RescueProject = controller.rescue if controller != null else null
-	if rp == null or not rp.is_open():
-		return out
-	var ph: Dictionary = rp.current()
-	var site: String = str(ph.get("site", ""))
-	out.append({"kind": "chip", "text": Loc.t("TAG_RESCUE_PHASE") % [rp.phase + 1, rp.phase_count(), Loc.rescue_phase_name(ph).to_upper(), Loc.station(site).to_upper()], "tone": "rescue"})
-	for r in rescue_need_rows():
-		out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_NEED") % [Loc.commodity(str(r["commodity"])), int(r["have"]), int(r["need"])], "tone": "rescue"})
-	out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_FEE") % rp.fee_left(), "tone": "rescue"})
-	if rp.keep_bps < RescueProject.FULL_SPEED_BPS:
-		out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_CLOCK") % (rp.keep_bps / 100), "tone": "rescue"})
-	var docked: bool = not controller.is_in_transit() and controller.docked_at == station.to_lower() and station.to_lower() == site
-	if docked:
-		var pv: Dictionary = rp.preview(controller, site)
-		if bool(pv["ok"]):
-			out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_DELIVER") % [_rescue_units_text(pv["units"]), int(pv["fee"])], "tone": "rescue"})
-		elif str(pv["reason"]) == RescueProject.R_NO_CARGO:
-			out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_BRING"), "tone": "rescue"})
-		else:
-			out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_BLOCKED") % [Loc.t(RescueProject.reason_key(str(pv["reason"]))).to_upper(), int(pv["fee"])], "tone": "bad"})
-	return out
-
-
-## Delivery chip for one book: "SITE: NO ASK" on an embargoed book at the open phase's site,
-## "NEEDED: ORE" on a book elsewhere whose commodity the phase still wants. "" otherwise.
-func rescue_tag(station: String, commodity: String) -> String:
-	var rp: RescueProject = controller.rescue if controller != null else null
-	if rp == null or not rp.is_open():
-		return ""
-	var c: String = commodity.to_upper()
-	var needs: Dictionary = rp.current().get("needs", {})
-	if not needs.has(c):
-		return ""
-	if station.to_lower() == str(rp.current().get("site", "")):
-		return Loc.t("TAG_RESCUE_NO_ASK")
-	if int(rp.remaining().get(c, 0)) > 0:
-		return Loc.t("TAG_RESCUE_NEEDED") % Loc.commodity(c)
-	return ""
-
-
-## The Stabiliser Field's share of clock speed as a percent while a finished phase slows it, else 100.
-func rescue_clock_pct() -> int:
-	var rp: RescueProject = controller.rescue if controller != null else null
-	return rp.keep_bps / 100 if rp != null else 100
-
-
-## Numbers for the rescued modal and the run summary (the win's own stats). All derived from the
-## saved project and the clock, so nothing new is saved: {} with no project.
-func rescue_stats() -> Dictionary:
-	var rp: RescueProject = controller.rescue if controller != null else null
-	if rp == null:
-		return {}
-	var units: int = rp.units_delivered()
-	var cr_paid: int = rp.fee_paid
-	var by_id: Dictionary = {}
-	for ph in rp.phases():
-		by_id[str(ph.get("id", ""))] = ph
-	for e in rp.completed:
-		var ph: Dictionary = by_id.get(str(e[0]), {})
-		units += RescueProject.phase_units(ph)
-		cr_paid += int(ph.get("cr", 0))
-	var done_round: int = int(rp.completed[rp.completed.size() - 1][1]) if not rp.completed.is_empty() else 0
-	return {
-		"rescued": rp.is_complete(),
-		"round": done_round,
-		"clock_rounds_left": int(controller.doomsday.ticks_remaining / controller.ticks_per_round) if controller.ticks_per_round > 0 else 0,
-		"phases_done": rp.phases_done(),
-		"phases_total": rp.phase_count(),
-		"units": units,
-		"cr_paid": cr_paid,
-		"rescues_completed": controller.profile.rescues_completed,
-	}
-
-
-func _post_rescue_open() -> void:
-	var rp: RescueProject = controller.rescue
-	if hud == null or rp == null or not rp.is_open():
-		return
-	hud.post_headline_tr("HL_RESCUE_OPEN", [rp.phase_count(), Loc.rescue_phase_arg(rp.current()), Loc.station_arg(str(rp.current().get("site", "")))], "CRISIS", "INFO")
-
-
-## The GalNet lines for a phase that just finished: the phase, then the new clock speed or the win.
-func _post_rescue_phase(res: Dictionary) -> void:
-	var rp: RescueProject = controller.rescue
-	if hud == null or rp == null:
-		return
-	if bool(res["won"]):
-		hud.post_headline_tr("HL_RESCUE_DONE", [controller.get_current_round(), controller.doomsday.ticks_remaining / controller.ticks_per_round], "CRISIS", "INFO")
-		return
-	hud.post_headline_tr("HL_RESCUE_PHASE", [rp.phases_done(), rp.phase_count(), Loc.rescue_phase_arg(rp.current()), Loc.station_arg(str(rp.current().get("site", "")))], "CRISIS", "INFO")
-	hud.post_headline_tr("HL_RESCUE_FIELD", [rp.keep_bps / 100], "CRISIS", "INFO")
-
+# --- Levers (Epic 3 task 8): corner, margin, credit line, tender ---
 
 ## Why the last credit line was refused ("" when it was extended); see extend_credit().
 var last_credit_reason: String = ""
@@ -1152,229 +902,6 @@ func extend_credit() -> bool:
 	if hud != null and hud.tactile_audio != null:
 		hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
 	return true
-
-
-## "distress", "held" or "" for the baron anchoring `station`: what the sidebar leads with.
-func takeover_state(station: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	var id: String = controller.world.baron_at(station)
-	var s: BaronState = controller.world.state(id) if id != "" else null
-	if s == null:
-		return ""
-	if s.holder != "":
-		return "held"
-	return "distress" if s.strain > 0 or not controller.world.distress_at(station).is_empty() else ""
-
-
-## Sidebar rows for the baron anchoring `station`; the first is the chip.
-## Distress: the lot on offer, how long it has been insolvent, what the player
-## holds. Held: who holds it, and the rent. Empty for a healthy baron.
-func takeover_lines(station: String) -> Array:
-	var out: Array = []
-	var st: String = takeover_state(station)
-	if st == "":
-		return out
-	var w: Barons = controller.world
-	var id: String = w.baron_at(station)
-	var s: BaronState = w.state(id)
-	var t: Dictionary = Takeover.settings(w)
-	if st == "held":
-		if s.holder == Takeover.PLAYER:
-			out.append(Loc.t("TAG_HELD"))
-			out.append(Loc.t("SIDE_HELD_RENT") % w.rent_of(id))
-		else:
-			out.append(Loc.t("SIDE_HELD_BY") % (str(w.rival_def(s.holder).get("name", s.holder)).to_upper() if w.rival(s.holder) != null else s.holder.to_upper()))
-			if w.rival(s.holder) != null:
-				out.append(Loc.t("SIDE_RECAPTURE") % w.share_value(id, s.holder, controller))
-		return out
-	var o: Dictionary = w.distress_at(station)
-	if o.is_empty():
-		# This round's lot is sold (the next round lists another), or the treasury has none left.
-		out.append(Loc.t("SIDE_DISTRESS_SOLD" if s.treasury_shares > 0 else "SIDE_DISTRESS_NONE"))
-	elif bool(o.get("forced", false)):
-		out.append(Loc.t("SIDE_FORCED") % int(o["qty"]))
-	else:
-		out.append(Loc.t("SIDE_DISTRESS") % [int(o["qty"]), int(o["px"])])
-	if s.strain > 0:
-		out.append(Loc.t("SIDE_INSOLVENT") % [s.strain, int(t["bankrupt_rounds"])])
-	out.append(Loc.t("SIDE_SHARES_HELD") % [Takeover.shares_of(w, id, Takeover.PLAYER), Takeover.threshold_for(w, Takeover.PLAYER, controller)])
-	var info: Dictionary = w.auction_info(id, controller)
-	# One row for value and bid, and the hint only before the player has bid or held a share:
-	# the card is short, and the fleets' cash health rows below must not be pushed off it.
-	var mine: int = Takeover.shares_of(w, id, Takeover.PLAYER)
-	if info["your_bid"].is_empty():
-		out.append(Loc.t("SIDE_YOUR_VALUE") % int(info["your_value"]))
-	else:
-		out.append(Loc.t("SIDE_YOUR_VALUE_BID") % [int(info["your_value"]), int(info["your_bid"]["qty"]), int(info["your_bid"]["px"])])
-	if not info["last_clear"].is_empty():
-		out.append(Loc.t("SIDE_LAST_CLEAR") % [int(info["last_clear"]["px"]), int(info["last_clear"]["qty"])])
-	for row in info["stakes"]:
-		if str(row["bidder"]) != Takeover.PLAYER and int(row["shares"]) > 0:
-			out.append(Loc.t("SIDE_STAKE") % [Loc.maker_tag(str(row["bidder"]), str(row["bidder"]).to_upper()), int(row["shares"]), int(row["stake_bps"]) / 100])
-	if not o.is_empty() and controller.docked_at == station.to_lower() and info["your_bid"].is_empty() and mine == 0:
-		out.append(Loc.t("SIDE_BID_HINT"))
-	return out
-
-
-## Sidebar rows for the rival fleets' cash health (#134): strained fleets anywhere, and the
-## solvent fleets' cash/debt summary only at a baron's station with an open distress auction
-## or when at least one rival fleet is under strain; else empty.
-func fleet_health_lines(station: String = "") -> Array:
-	var out: Array = []
-	if controller == null or controller.world == null:
-		return out
-	var w: Barons = controller.world
-	var at_baron: bool = station != "" and w.baron_at(station) != ""
-	var at_auction: bool = at_baron and not w.distress_at(station).is_empty()
-	var any_strained: bool = false
-	for fid in w.rival_ids():
-		var h: Dictionary = w.fleet_health(fid)
-		if not h.is_empty() and int(h["strain"]) > 0:
-			any_strained = true
-			break
-	var show_healthy: bool = at_baron and (at_auction or any_strained)
-	var healthy: Array = []
-	for fid in w.rival_ids():
-		var h: Dictionary = w.fleet_health(fid)
-		if h.is_empty() or (int(h["strain"]) <= 0 and not show_healthy):
-			continue
-		var nm: String = str(w.rival_def(fid).get("name", fid)).to_upper()
-		if int(h["strain"]) > 0:
-			out.append(Loc.t("SIDE_FLEET_STRAIN") % [nm, int(h["cr"]), int(h["debt"]), int(h["rounds_left"])])
-		else:
-			# Solvent fleets share one row (the card is short): first word of the name, CR / debt.
-			healthy.append("%s %d/%d" % [nm.split(" ")[0], int(h["cr"]), int(h["debt"])])
-	if not healthy.is_empty():
-		out.append(Loc.t("SIDE_FLEET_CASH") % ", ".join(healthy))
-	return out
-
-
-# --- Levers (Epic 3 task 8): corner, margin, credit line, tender ---
-
-## Book tag for a lever leaning on one book ("CORNERED +50%", "FORCED SALE -15%",
-## "SELL PRESSURE -20%"), "" when none is or there is no world.
-func lever_tag(station: String, commodity: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	var w: Barons = controller.world
-	var id: String = w.baron_at(station)
-	var s: BaronState = w.state(id) if id != "" else null
-	if s == null or s.holder != "":
-		return ""
-	var c: String = commodity.to_upper()
-	var cn: Dictionary = w.corner_on(station, c)
-	if not cn.is_empty():
-		return Loc.t("TAG_CORNERED") % (int(cn["price_bps"]) / 100)
-	if Levers.crashes(w, id).has(c):
-		return Loc.t("TAG_FORCED_SALE") % (int(Levers.settings(w)["margin"]["crash_bps"]) / 100)
-	var p: int = int(Levers.pressure(w, id).get(c, 0))
-	if p >= 100:
-		return Loc.t("TAG_SELL_PRESSURE") % (p / 100)
-	return ""
-
-
-## Sidebar notes for the levers on the baron anchoring `station`, as {kind, text, tone}
-## ("chip" or "line"; tone "bad", "credit" or "tender"). Empty for a held baron, a
-## station with no baron, or when no lever is in play.
-func lever_notes(station: String) -> Array:
-	var out: Array = []
-	if controller == null or controller.world == null:
-		return out
-	var w: Barons = controller.world
-	var id: String = w.baron_at(station)
-	var s: BaronState = w.state(id) if id != "" else null
-	if s == null or s.holder != "":
-		return out
-	var docked: bool = controller.docked_at == station.to_lower() and not controller.is_in_transit()
-	var cfg: Dictionary = Levers.settings(w)
-	# a. corner
-	var corners: Dictionary = Levers.corners(w, id)
-	var corner_keys: Array = corners.keys()
-	corner_keys.sort()
-	for c in corner_keys:
-		var cc: Dictionary = Levers.cover_cost(w, id, str(c))
-		out.append({"kind": "chip", "text": Loc.t("TAG_CORNER_NOTE") % Loc.commodity(str(c)), "tone": "bad"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_CORNER_COST") % [int(cc["from_stock"]), int(cc["cost"])], "tone": "bad"})
-	if docked and corner_keys.is_empty():
-		var best: String = ""
-		for c in Levers.float_commodities(w, id):
-			if int(controller.cargo.get(c, 0)) > int(controller.cargo.get(best, 0)):
-				best = c
-		if best != "":
-			out.append({"kind": "line", "text": Loc.t("SIDE_CORNER_HOLD") % [Loc.commodity(best), int(cfg["corner"]["hold_qty"]), int(controller.cargo.get(best, 0))], "tone": "bad"})
-	# b. margin
-	var press: Dictionary = Levers.pressure(w, id)
-	var crash: Dictionary = Levers.crashes(w, id)
-	if s.margin_debt_cr > 0 and (not press.is_empty() or not crash.is_empty()):
-		out.append({"kind": "chip", "text": Loc.t("TAG_MARGIN_FORCED" if not crash.is_empty() else "TAG_MARGIN"), "tone": "bad"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_MARGIN") % [Levers.margin_ratio_pct(w, id), int(cfg["margin"]["maintenance_bps"]) / 100], "tone": "bad"})
-		var pk: Array = press.keys()
-		pk.sort()
-		for c in pk:
-			out.append({"kind": "line", "text": Loc.t("SIDE_PRESSURE") % [Loc.commodity(str(c)), int(press[c]) / 100], "tone": "bad"})
-	# c. credit line
-	var cl: Dictionary = Levers.credit(w, id)
-	if not cl.is_empty():
-		out.append({"kind": "chip", "text": Loc.t("TAG_CREDIT"), "tone": "credit"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_CREDIT_OPEN") % [int(cl["due"]), int(cl["due_round"])], "tone": "credit"})
-	elif docked and Levers.is_pressed(w, id):
-		var rate_bps: int = Levers.credit_rate_bps(w, controller)
-		out.append({"kind": "chip", "text": Loc.t("TAG_CREDIT_OFFER"), "tone": "credit"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_CREDIT_OFFER") % [int(cfg["credit"]["line_cr"]), rate_bps / 100, int(cfg["credit"]["term_rounds"])], "tone": "credit"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_CREDIT_HINT"), "tone": "credit"})
-	# tender (Hostile Buyout Line)
-	var to: Dictionary = Takeover.tender_offer(w, id, controller)
-	if not to.is_empty() and w.distress_at(station).is_empty():
-		out.append({"kind": "chip", "text": Loc.t("TAG_TENDER"), "tone": "tender"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_TENDER") % [int(to["qty"]), int(to["px"])], "tone": "tender"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_SHARES_HELD") % [Takeover.shares_of(w, id, Takeover.PLAYER), Takeover.threshold_for(w, Takeover.PLAYER, controller)], "tone": "tender"})
-		if docked:
-			out.append({"kind": "line", "text": Loc.t("SIDE_SHARES_HINT"), "tone": "tender"})
-	# heat (task 11): what this baron remembers, and the retaliation it has queued
-	var rq: Dictionary = Heat.queued(w, id)
-	if not rq.is_empty():
-		out.append({"kind": "chip", "text": Loc.t("TAG_RETALIATION"), "tone": "bad"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_RETALIATION") % int(rq["due"]), "tone": "bad"})
-	elif s.heat > 0:
-		out.append({"kind": "chip", "text": Loc.t("TAG_HEAT"), "tone": "bad"})
-		out.append({"kind": "line", "text": Loc.t("SIDE_HEAT") % [s.heat, int(Heat.settings(w)["retaliation_at"])], "tone": "bad"})
-	return out
-
-
-## Sidebar notes for a bounty on the player the player has traced (it is secret until
-## then, design doc 6.1): the chip, who hired it and how long it runs. {kind, text, tone}.
-func bounty_notes() -> Array:
-	var out: Array = []
-	if controller == null or controller.world == null:
-		return out
-	var rd: int = controller.get_current_round()
-	var c: Dictionary = controller.world.bounty_on_player(rd)
-	if c.is_empty() or int(c.get("traced", 0)) <= 0:
-		return out
-	var def: Dictionary = controller.world.rival_def(str(c["sponsor"]))
-	var who: String = Loc.maker_tag(str(c["sponsor"]), str(def.get("name", "")).split(" ")[0].to_upper())
-	out.append({"kind": "chip", "text": Loc.t("TAG_BOUNTY"), "tone": "bad"})
-	out.append({"kind": "line", "text": Loc.t("SIDE_BOUNTY") % [who, maxi(0, int(c["expires_round"]) - rd), controller.world.bounty_raid_odds_bps(rd) / 100], "tone": "bad"})
-	return out
-
-
-## Hoard tag for one book as the player sees it ("TITAN HOARDING", "CORNER +25%",
-## "RELEASE -15%"), "" when it is not being hoarded or there is no world.
-func hoard_tag(station: String, commodity: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	var h: Dictionary = controller.world.hoard_on(station, commodity)
-	if h.is_empty():
-		return ""
-	match str(h["phase"]):
-		TitanCryoHydro.PHASE_HOARDING:
-			return Loc.t("TAG_HOARD")
-		TitanCryoHydro.PHASE_CORNERED:
-			return Loc.t("TAG_CORNER") % (int(h["price_bps"]) / 100)
-		TitanCryoHydro.PHASE_RELEASING:
-			return Loc.t("TAG_RELEASE") % (-int(h["price_bps"]) / 100)
-	return ""
 
 
 func _on_margin_call(amount: int) -> void:
@@ -1501,37 +1028,8 @@ func _on_transit_arrived(info: Dictionary) -> void:
 		hud.post_headline_tr("HL_DOCKING_EXEMPT", [Loc.maker_arg(baron), Loc.station_arg(dest)], "TRANSIT", "INFO")
 
 
-# --- Baron privileges (Epic 3 task 3): tag strings for the board and sidebar ---
-
-## Pipeline tag for one book as the player sees it: "PIPELINE +8% ASK" for an
-## outsider, "PIPELINE (YOURS)" once the baron is held, "" when the book has no
-## pipeline (or there is no world).
-func pipeline_tag(station: String, commodity: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	var p: Dictionary = controller.world.pipeline(station, commodity)
-	if p.is_empty():
-		return ""
-	if controller.world.is_insider(StationMarket.PLAYER_ID, str(p["baron"])):
-		return Loc.t("TAG_PIPELINE_YOURS")
-	var bps: int = int(p["outsider_ask_bps"])
-	return Loc.t("TAG_PIPELINE_ASK") % (str(bps / 100) if bps % 100 == 0 else String.num(float(bps) / 100.0))
-
-
-## Docking-toll line for a station ("" when it charges none or there is no world):
-## the toll an outsider pays, or EXEMPT for an insider.
-func toll_line(station: String) -> String:
-	if controller == null or controller.world == null:
-		return ""
-	var id: String = controller.world.baron_at(station)
-	if id == "":
-		return ""
-	var fee: int = int(controller.world.def(id).get("privileges", {}).get("docking_toll_cr", 0))
-	if fee <= 0:
-		return ""
-	if controller.world.is_insider(StationMarket.PLAYER_ID, id):
-		return Loc.t("TAG_TOLL_EXEMPT")
-	return Loc.t("TAG_TOLL") % fee
+# --- Baron privileges (Epic 3 task 3) ---
+# pipeline_tag() and toll_line() are delegated to GalnetFeed and DeskNotesView above.
 
 
 # --- Clock ---
