@@ -351,6 +351,8 @@ var _salvage_claimed_fallback: Dictionary = {}
 var rounds_survived_award: int = 0
 ## Transient: the monopoly signal fired for this corp (derived from holders, not saved).
 var _monopoly_signalled: bool = false
+## Transient: true only for controllers rebuilt by RunSave.restore() (not saved).
+var _restored_from_save: bool = false
 ## Why the run ended ("collapse", "bankruptcy", "manual") and what carries over;
 ## both empty until a corp ends. See _build_carry_over().
 var end_reason: String = ""

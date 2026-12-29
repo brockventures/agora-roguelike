@@ -61,6 +61,7 @@ static func restore(data: Dictionary) -> Dictionary:
 	var bags := Bags.new()
 	bags.from_dict(data["bags"])
 	var rc: RunController = RunController.from_dict(data["controller"])
+	rc._restored_from_save = true
 	var mkt: StationMarket = StationMarket.from_dict(data["market"])
 	var cd = data.get("crisis", null)
 	if cd is Dictionary:

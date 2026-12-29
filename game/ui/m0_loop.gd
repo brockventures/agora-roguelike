@@ -2368,7 +2368,7 @@ func _sync_overlay_from_controller() -> void:
 		_set_overlay(OVERLAY_CHAPTER_11)
 	else:
 		_set_overlay(OVERLAY_NONE)
-		if controller.has_monopoly() and controller.rescue == null:
+		if controller._restored_from_save and controller.has_monopoly() and controller.rescue == null:
 			_raise_monopoly_if_any()
 		_raise_crisis_if_pending()
 		# A save can hold an unanswered contract offer (autosave runs after it was posted).
