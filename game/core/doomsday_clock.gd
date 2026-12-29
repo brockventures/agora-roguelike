@@ -353,11 +353,25 @@ func clear_debt() -> void:
 	_interest_subunits = 0
 	_compounding_base = 0
 
+## Read-only quote for a stabilization tribute of `amount_cr` CR.
+func tribute_quote(amount_cr: int, ticks_per_credit: int = 3) -> Dictionary:
+	var headroom: int = maxi(0, total_ticks - ticks_remaining)
+	if stage == Stage.COLLAPSED:
+		return {"ok": false, "reason": "COLLAPSED", "amount_cr": 0, "ticks_gain": 0, "headroom_ticks": headroom}
+	if headroom <= 0:
+		return {"ok": false, "reason": "AT_FULL_CLOCK", "amount_cr": 0, "ticks_gain": 0, "headroom_ticks": 0}
+	if amount_cr <= 0 or ticks_per_credit <= 0:
+		return {"ok": false, "reason": "INVALID_AMOUNT", "amount_cr": 0, "ticks_gain": 0, "headroom_ticks": headroom}
+	var max_cr: int = (headroom + ticks_per_credit - 1) / ticks_per_credit
+	var spend: int = mini(amount_cr, max_cr)
+	var gain: int = mini(spend * ticks_per_credit, headroom)
+	return {"ok": gain > 0, "reason": "" if gain > 0 else "AT_FULL_CLOCK", "amount_cr": spend, "ticks_gain": gain, "headroom_ticks": headroom}
+
 ## Pay stabilization tribute in credits, extending countdown by discrete ticks.
 ## Default conversion: 3 ticks per credit (at 60 tps, 3 ticks = 0.05 seconds/CR).
 ## Returns the exact count of ticks added.
 func apply_tribute(amount_cr: int, ticks_per_credit: int = 3) -> int:
-	if amount_cr <= 0 or stage == Stage.COLLAPSED:
+	if amount_cr <= 0 or ticks_per_credit <= 0 or stage == Stage.COLLAPSED:
 		return 0
 
 	# Tribute restores the clock but never past its full length, so the

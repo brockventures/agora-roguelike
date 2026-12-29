@@ -704,7 +704,7 @@ COMM_DESC_PRESS,"Tips off GalNet one round early whenever a rival syndicate flee
 COMM_NAME_CHAIR,Chairwoman Merrick
 COMM_PORTFOLIO_CHAIR,The Chair
 COMM_DESC_CHAIR,"Can only be retained after the other four. Flips the final vote to defeat dissolution and pass the Sun Privatization Act ($SOL)."
-PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest and credit line borrowing rates by 50 bps.
+PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest rate by 50 bps.
 PERK_DEFERRED_AUDIT_DESC,"Adds 1,800 ticks of grace period before automatic Chapter 11 filing."
 PERK_SEED_CAPITAL_DESC,"Adds 2,000 CR starting stake to every new corporation."
 PERK_ASSET_PROTECTION_DESC,Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 points).
@@ -784,3 +784,27 @@ SALVAGE_TAG_REWARD,+CR / CARGO
 SALVAGE_ACT_IGNORE,IGNORE BEACON
 SALVAGE_BRANCH_SAFE,SAFE PASS
 SALVAGE_TAG_SAFE,0 CR
+PIRACY_EYEBROW,PIRATE AMBUSH
+PIRACY_TITLE_FALLBACK,CORSAIR DEMAND
+PIRACY_BODY,"Raiders intercept %s to %s carrying %d %s (worth %s CR)."
+PIRACY_ACT_PAY,PAY RANSOM
+PIRACY_BRANCH_PAY,SAFE PASSAGE
+PIRACY_TAG_PAY,-%s CR
+PIRACY_ACT_SURRENDER,SURRENDER CARGO
+PIRACY_BRANCH_SURRENDER,FENCED AT CERES
+PIRACY_TAG_SURRENDER,-%d UNITS
+PIRACY_ACT_FIGHT,FIGHT RAIDERS
+PIRACY_BRANCH_FIGHT,"%d%% ESCAPE, ELSE +%d-%dR"
+PIRACY_TAG_FIGHT,-%d OR 0
+PIRACY_RANSOM_ONLY,RESCUE CARGO: RANSOM ONLY
+MAP_CARD_ESCORT_ON,"ESCORT ON · -%d CR (-%d%% · V)"
+MAP_CARD_ESCORT_OFF,"ESCORT OFF · %d CR (-%d%% · V)"
+MAP_TOW_HINT,"U: Ceres Tow (-%d CR, +%d FUEL)"
+MAP_TRIBUTE_HINT,"T: Sol Tribute (-%d CR, +%d ticks)"
+HL_ESCORT_HIRED,"Security escort hired: -%s CR (-%d%% raid odds)."
+HL_PIRACY_FIGHT_ESCAPED,"EVADED RAIDERS: Ship broke free with cargo intact."
+HL_PIRACY_FIGHT_LOST,"RAIDERS BROKE THROUGH: -%d %s, +%d round delay."
+HL_TRIBUTE_PAID,"SOL TRIBUTE: Paid %s CR (+%s ticks)."
+HL_TRIBUTE_REFUSED,"Tribute refused: %s"
+HL_DISTRESS_TOW,"DISTRESS TOW: Tug docked vessel at %s (-%d CR, +%d FUEL)."
+HL_DISTRESS_TOW_REFUSED,"Distress tow refused: %s"

@@ -265,6 +265,8 @@ func handle_input(event: InputEvent) -> bool:
 	if fleet_panel != null and fleet_panel.visible and event is InputEventMouseButton and event.is_pressed():
 		if handle_fleet_mouse_event(event):
 			return true
+	if event is InputEventMouseButton and event.is_pressed() and handle_route_card_mouse_event(event):
+		return true
 	if _onb_hold != "":
 		_onb_update()  # a modal or Start since the last frame has already ended the hold
 		if _onb_hold != "" and event.is_action_pressed(M0Loop.ACT_SUBMIT) and not event.is_echo():
@@ -1837,6 +1839,7 @@ func _build_route_card() -> void:
 	_route_card["hedge"] = kit.label(c, "RouteCardHedge", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 	# #139: the lane's two risks as one line, then the black_market_corridors perk line and the open alignment window's hazard cut.
 	_route_card["risk"] = kit.label(c, "RouteCardRisk", HudTheme.ROLE_TITLE, 13, PAPER_TEXT_COLOR)
+	_route_card["escort"] = kit.label(c, "RouteCardEscort", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 	_route_card["market"] = kit.label(c, "RouteCardMarket", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 	_route_card["aligned"] = kit.label(c, "RouteCardAligned", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 
@@ -1867,8 +1870,10 @@ func _refresh_route_card() -> void:
 	var dest: String = hud.active_station
 	var toll: int = int(plan["toll"])
 	var fuel_key: Array = [int(plan["fuel_units"]), int(plan["fuel_hold"]), int(plan["fuel_buy"]), int(plan["fuel_cr"]), int(plan["fuel_bps"]), str(plan["reason"])]
-	var risk: Dictionary = Corridors.quote(controller, origin, dest, str(plan.get("lane", "")))
-	if not _changed("route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, Loc.current(), settings.text_scale]):
+	var escort_on: bool = loop != null and loop.escort_enabled
+	var eq: Dictionary = loop.escort_quote(dest) if loop != null else {}
+	var risk: Dictionary = Corridors.quote(controller, origin, dest, str(plan.get("lane", "")), escort_on)
+	if not _changed("route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, Loc.current(), settings.text_scale]):
 		return
 	var pad: float = ROUTE_CARD_PAD
 	var inner_max: float = ROUTE_CARD_MAX_W - 2.0 * pad
@@ -1943,6 +1948,16 @@ func _refresh_route_card() -> void:
 	var market_w: float = 0.0
 	if market_on:
 		market_w = kit.fit_text(market_line, tr("MAP_CARD_BLACK_MARKET") % ((Corridors.BPS - int(risk["perk_bps"])) / 100), inner_max)
+	# Pre-departure security escort toggle (#228, #233, #250, #252).
+	var escort_line: Label = _route_card["escort"]
+	var show_escort: bool = bool(eq.get("eligible", false))
+	escort_line.visible = show_escort
+	var escort_w: float = 0.0
+	if show_escort:
+		var escort_cut_pct: int = int(round(Piracy.ESCORT_CUT * 100.0))
+		var escort_text: String = (tr("MAP_CARD_ESCORT_ON") if escort_on else tr("MAP_CARD_ESCORT_OFF")) % [int(eq.get("fee", 0)), escort_cut_pct]
+		escort_w = kit.fit_text(escort_line, escort_text, inner_max)
+		escort_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if escort_on else (HudTheme.INK if bool(eq.get("affordable", false)) else HudTheme.RUST_DARK))
 	# An open alignment window halves the lane's hazard odds (data: hazard.aligned_bps).
 	var aligned_line: Label = _route_card["aligned"]
 	var aligned_on: bool = bool(risk["aligned"])
@@ -1950,7 +1965,7 @@ func _refresh_route_card() -> void:
 	var aligned_w: float = 0.0
 	if aligned_on:
 		aligned_w = kit.fit_text(aligned_line, tr("MAP_CARD_ALIGNED") % ((Corridors.BPS - int((Corridors.data().get("hazard", {}) as Dictionary).get("aligned_bps", Corridors.BPS))) / 100), inner_max)
-	var inner_w: float = maxf(maxf(maxf(maxf(maxf(maxf(title_w, belt_w), hedge_w), market_w), aligned_w), risk_w), cap_w + ROUTE_CARD_GAP + val_w)
+	var inner_w: float = maxf(maxf(maxf(maxf(maxf(maxf(maxf(title_w, belt_w), hedge_w), market_w), escort_w), aligned_w), risk_w), cap_w + ROUTE_CARD_GAP + val_w)
 	var y: float = pad
 	title.position = Vector2(pad, y)
 	title.size = Vector2(inner_w, HudKit.line_height(title))
@@ -1974,6 +1989,11 @@ func _refresh_route_card() -> void:
 		market_line.position = Vector2(pad, y)
 		market_line.size = Vector2(inner_w, HudKit.line_height(market_line))
 		y += market_line.size.y
+	if show_escort:
+		var eh: float = HudKit.wrapped_height(escort_line, escort_line.text, inner_w) if escort_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(escort_line)
+		escort_line.position = Vector2(pad, y)
+		escort_line.size = Vector2(inner_w, eh)
+		y += eh
 	if aligned_on:
 		aligned_line.position = Vector2(pad, y)
 		aligned_line.size = Vector2(inner_w, HudKit.line_height(aligned_line))
@@ -1985,6 +2005,23 @@ func _refresh_route_card() -> void:
 	c.size = Vector2(inner_w + 2.0 * pad, y + pad)
 	c.queue_redraw()
 	_map_dirty = true
+
+
+## Handles clicking the route card's escort line to toggle pre-departure escort.
+func handle_route_card_mouse_event(event: InputEvent) -> bool:
+	var c: HudKit.Plate = _route_card.get("plate") as HudKit.Plate
+	var escort_line: Label = _route_card.get("escort") as Label
+	if c == null or escort_line == null or not c.visible or not escort_line.visible or loop == null or loop.tab != M0Loop.Tab.MAP or not (event is InputEventMouseButton):
+		return false
+	var mb := event as InputEventMouseButton
+	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	var local_pos: Vector2 = mb.position - c.position - (tactical_map_panel.position if tactical_map_panel != null else Vector2.ZERO)
+	if is_inside_tree():
+		local_pos = c.get_global_transform_with_canvas().affine_inverse() * mb.position
+	if Rect2(escort_line.position, escort_line.size).grow(4.0).has_point(local_pos):
+		return loop.toggle_escort()
+	return false
 
 
 ## A risk in bps as a whole percent; a chance that exists never reads below 1%.
@@ -2081,6 +2118,13 @@ func _map_text() -> String:
 	var open: Dictionary = loop.open_contract()
 	if not open.is_empty():
 		out.append(tr("MAP_CONTRACT") % [int(open["qty"]), Loc.commodity(str(open["commodity"])), Loc.station(str(controller.world.def(str(open["baron"])).get("anchor", ""))), int(open["due_round"])])
+	var tow: Dictionary = loop.distress_tow_state()
+	if bool(tow.get("eligible", false)):
+		out.append(tr("MAP_TOW_HINT") % [int(tow.get("fee_cr", 0)), int(tow.get("fuel_units", 0))])
+	if controller.doomsday != null and controller.doomsday.stage >= DoomsdayClock.Stage.UNSTABLE:
+		var trib: Dictionary = loop.tribute_state()
+		if bool(trib.get("ok", false)):
+			out.append(tr("MAP_TRIBUTE_HINT") % [int(trib.get("amount_cr", 0)), int(trib.get("ticks_gain", 0))])
 	return "\n".join(out)
 
 
@@ -3580,6 +3624,8 @@ func _resolution_model() -> Dictionary:
 		return _demo_complete_model()
 	if loop.overlay_state == M0Loop.OVERLAY_CRISIS:
 		return _crisis_model()
+	if loop.overlay_state == M0Loop.OVERLAY_PIRACY:
+		return _piracy_model()
 	if loop.overlay_state == M0Loop.OVERLAY_SALVAGE:
 		return _salvage_model()
 	if loop.overlay_state == M0Loop.OVERLAY_CONTRACT:
@@ -3659,6 +3705,75 @@ func _crisis_model() -> Dictionary:
 	rows.append({"kind": "muted", "text": tr("HUD_CLOCK_HALTED")})
 	return {"eyebrow": tr("HUD_CRISIS_MODAL_EYEBROW") % tier_label, "title": Loc.crisis_name(c), "band": "alert", "wide": true, "art": tr("HUD_CARD_ART"), "art_id": str(c.get("id", "")), "rows": rows,
 		"actions": actions}
+
+
+func _piracy_model() -> Dictionary:
+	var pending: Dictionary = loop.pending_piracy
+	var raw_demand = pending.get("demand", {})
+	var demand: Dictionary = raw_demand if raw_demand is Dictionary else {}
+	var opts: Dictionary = loop.piracy_options()
+	if demand.is_empty() or opts.is_empty():
+		return {"eyebrow": tr("PIRACY_EYEBROW"), "title": tr("PIRACY_TITLE_FALLBACK"), "band": "alert", "wide": true, "rows": [], "actions": []}
+	var origin: String = Loc.station(str(pending.get("origin", "")))
+	var dest: String = Loc.station(str(pending.get("destination", "")))
+	var com: String = Loc.commodity(str(demand.get("commodity", "")))
+	var qty: int = int(demand.get("cargo_qty", 0))
+	var val: int = int(demand.get("cargo_value", 0))
+	var choices: Dictionary = opts["choices"]
+	var c_pay: Dictionary = choices["pay"]
+	var c_surr: Dictionary = choices["surrender"]
+	var c_fight: Dictionary = choices["fight"]
+	var rows: Array = [
+		{"kind": "text", "text": tr("PIRACY_BODY") % [origin, dest, qty, com, Loc.group_digits(val)]},
+		{
+			"kind": "perk",
+			"cursor": loop.piracy_cursor == 0,
+			"dim": not bool(c_pay.get("enabled", false)),
+			"branch_share": 0.30,
+			"tier": "",
+			"name": tr("PIRACY_ACT_PAY"),
+			"branch": tr("PIRACY_BRANCH_PAY"),
+			"tag": tr("PIRACY_TAG_PAY") % Loc.group_digits(int(c_pay.get("cost_cr", 0))),
+		},
+		{
+			"kind": "perk",
+			"cursor": loop.piracy_cursor == 1,
+			"dim": not bool(c_surr.get("enabled", false)),
+			"branch_share": 0.30,
+			"tier": "",
+			"name": tr("PIRACY_ACT_SURRENDER"),
+			"branch": tr("PIRACY_BRANCH_SURRENDER"),
+			"tag": tr("PIRACY_TAG_SURRENDER") % int(c_surr.get("loss_qty", 0)),
+		},
+		{
+			"kind": "perk",
+			"cursor": loop.piracy_cursor == 2,
+			"dim": not bool(c_fight.get("enabled", false)),
+			"branch_share": 0.30,
+			"tier": "",
+			"name": tr("PIRACY_ACT_FIGHT"),
+			"branch": tr("PIRACY_BRANCH_FIGHT") % [int(c_fight.get("escape_bps", 5000)) / 100, Piracy.FIGHT_DELAY[0], Piracy.FIGHT_DELAY[1]],
+			"tag": tr("PIRACY_TAG_FIGHT") % int(c_fight.get("loss_qty", 0)),
+		},
+	]
+	if bool(pending.get("ransom_only", false)):
+		rows.append({"kind": "muted", "text": tr("PIRACY_RANSOM_ONLY")})
+	rows.append({"kind": "muted", "text": tr("HUD_CLOCK_HALTED")})
+	var sponsor: String = str(pending.get("sponsor", ""))
+	var title: String = Loc.maker_name(sponsor, loop.market.world) if (sponsor != "" and int(demand.get("traced", 0)) > 0) else tr("PIRACY_TITLE_FALLBACK")
+	return {
+		"eyebrow": tr("PIRACY_EYEBROW"),
+		"title": title,
+		"band": "alert",
+		"wide": true,
+		"art": tr("HUD_CARD_ART"),
+		"art_id": "pirate_raid",
+		"rows": rows,
+		"actions": [
+			[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")],
+			[tr("HUD_PAD_A"), tr("HUD_ACT_EXECUTE")],
+		],
+	}
 
 
 func _salvage_model() -> Dictionary:
@@ -4004,6 +4119,9 @@ func handle_resolution_mouse_click(local_pos: Vector2) -> bool:
 			if loop.overlay_state == M0Loop.OVERLAY_SALVAGE:
 				loop.salvage_cursor = idx
 				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+			if loop.overlay_state == M0Loop.OVERLAY_PIRACY:
+				loop.piracy_cursor = idx
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
 	return false
 
 
@@ -4221,7 +4339,7 @@ func _refresh_resolution() -> void:
 	y = maxf(y, art_bottom) + 6.0
 	var h_total: float = _layout_footer(_res, w, y, model["actions"])
 	var foot_h: float = h_total - y
-	var cursor_key: Array = [loop.perk_cursor, loop.hearing_cursor, loop.policy_cursor, loop.sovereign_cursor, loop.crisis_cursor, loop.salvage_cursor]
+	var cursor_key: Array = [loop.perk_cursor, loop.hearing_cursor, loop.policy_cursor, loop.sovereign_cursor, loop.crisis_cursor, loop.salvage_cursor, loop.piracy_cursor]
 	var cursor_moved: bool = cursor_key != _res_last_cursor_key
 	_res_last_cursor_key = cursor_key
 	if h_total > RESOLUTION_MAX_HEIGHT:
@@ -4275,7 +4393,7 @@ func _refresh_resolution() -> void:
 	if _apply_modal_drop(resolution_modal, _res_base_pos, _res_drop_born):
 		_res_drop_born = -1.0
 	_res["cursor_rect"] = cursor_rect
-	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE or loop.overlay_state == M0Loop.OVERLAY_SALVAGE or (loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty())
+	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE or loop.overlay_state == M0Loop.OVERLAY_SALVAGE or loop.overlay_state == M0Loop.OVERLAY_PIRACY or (loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty())
 	resolution_focus_bar.visible = perks_on and cursor_rect.size != Vector2.ZERO
 	if resolution_focus_bar.visible and resolution_focus_bar.size != cursor_rect.size:
 		HudTheme.place_focus_bar(resolution_focus_bar, cursor_rect)

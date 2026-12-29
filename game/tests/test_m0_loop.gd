@@ -1010,3 +1010,99 @@ func test_distinct_trade_auction_overlay_and_release_sfx() -> String:
 		return "action release did not play KEY_CLICK_UP: %s" % str(heard)
 	return "ok"
 
+
+func test_interactive_piracy_overlay_and_escort_toggle() -> String:
+	var rc := RunController.new(null, 84, DoomsdayClock.new(108000, 0, 5, 100, 60))
+	rc.world = Barons.for_new_run()
+	for k in ["bounty_chance_bps", "react_chance_bps", "decide_chance_bps"]:
+		rc.world.data["rivals"][k] = 0
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	lp.dock_at("mars")
+	rc.cr = 10000
+	rc.cargo = {"MACHINERY": 80}
+	hud.set_station("ceres")
+
+	# Escort toggle quotes 4% of 1,696 CR = 67 CR and toggles via KEY_V on Map tab.
+	var eq: Dictionary = lp.escort_quote("ceres")
+	if not bool(eq["eligible"]) or not bool(eq["affordable"]) or int(eq["fee"]) != 67:
+		return "unexpected escort_quote: %s" % str(eq)
+	var ev_v := InputEventKey.new()
+	ev_v.physical_keycode = KEY_V
+	ev_v.pressed = true
+	if not lp.handle_input(ev_v) or not lp.escort_enabled:
+		return "KEY_V did not toggle escort ON on Map tab"
+	# Force raid on departure and verify escort fee is deducted & OVERLAY_PIRACY opens.
+	var saved_corridors: Dictionary = Corridors.data().duplicate(true)
+	Corridors.data()["lanes"]["ceres:mars"]["piracy_bps"] = 1000000
+	Corridors.data()["hazard"]["delay_bps"] = 0
+	Corridors.data()["hazard"]["loss_bps"] = 0
+	var left: bool = lp.depart_to_selected()
+	Corridors._data = saved_corridors
+	if not left:
+		return "departure failed: %s" % lp.last_depart_reason
+	if lp.escort_enabled or lp.last_escort_fee != 67:
+		return "escort fee not applied/reset on depart: enabled=%s fee=%d" % [str(lp.escort_enabled), lp.last_escort_fee]
+	if lp.overlay_state != M0Loop.OVERLAY_PIRACY or not rc.sim_clock.paused:
+		return "expected OVERLAY_PIRACY paused on forced raid, got overlay=%s paused=%s" % [lp.overlay_state, str(rc.sim_clock.paused)]
+	# Resolve by paying ransom via ACT_SUBMIT (cursor starts at 0 = Pay when affordable).
+	var cr_before_pay: int = rc.cr
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT):
+		return "ACT_SUBMIT failed to resolve OVERLAY_PIRACY pay"
+	if lp.overlay_state != M0Loop.OVERLAY_NONE or rc.cr >= cr_before_pay or lp.has_pending_piracy():
+		return "piracy pay did not close overlay/deduct CR: overlay=%s cr=%d->%d" % [lp.overlay_state, cr_before_pay, rc.cr]
+	return "ok"
+
+
+func test_ceres_distress_tow_and_doomsday_tribute_actions() -> String:
+	var dd := DoomsdayClock.new(108000, 0, 0, 0, 60)
+	var rc := RunController.new(null, 17, dd)
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	lp.dock_at("mars")
+	rc.cr = 200
+	rc.cargo = {}
+	# Make Mars FUEL asks empty so the ship is genuinely stranded with 200 CR and 0 debt.
+	lp.market.books[StationMarket.book_key("mars", "FUEL")].asks.clear()
+	var st_ok: Dictionary = lp.distress_tow_state()
+	if not bool(st_ok["eligible"]) or not bool(st_ok["stranded"]):
+		return "expected stranded 200 CR 0-debt ship eligible for Ceres tow: %s" % str(st_ok)
+	# Reject when debt > 0.
+	dd.principal_debt = 100
+	if bool(lp.distress_tow_state()["eligible"]) or str(lp.distress_tow_state()["reason"]) != "HAS_DEBT":
+		return "distress tow should reject when debt > 0"
+	dd.principal_debt = 0
+	# Reject when CR out of [50, 499].
+	rc.cr = 49
+	if bool(lp.distress_tow_state()["eligible"]) or str(lp.distress_tow_state()["reason"]) != "CR_OUT_OF_RANGE":
+		return "distress tow should reject at 49 CR"
+	rc.cr = 500
+	if bool(lp.distress_tow_state()["eligible"]) or str(lp.distress_tow_state()["reason"]) != "CR_OUT_OF_RANGE":
+		return "distress tow should reject at 500 CR"
+	rc.cr = 200
+	var ev_u := InputEventKey.new()
+	ev_u.physical_keycode = KEY_U
+	ev_u.pressed = true
+	if not lp.handle_input(ev_u):
+		return "KEY_U did not execute Ceres distress tow"
+	if rc.docked_at != "ceres" or rc.cr != 150 or int(rc.cargo.get("FUEL", 0)) != M0Loop.TOW_FUEL_UNITS:
+		return "distress tow state wrong: dock=%s cr=%d fuel=%d" % [rc.docked_at, rc.cr, int(rc.cargo.get("FUEL", 0))]
+	# Cooldown blocks immediate re-use.
+	if lp.request_distress_tow() or lp.last_tow_reason != "COOLDOWN":
+		return "distress tow cooldown did not block repeat: %s" % lp.last_tow_reason
+
+	# Stabilization tribute action (KEY_T -> DoomsdayClock.apply_tribute()).
+	rc.cr = 2000
+	if bool(lp.pay_tribute(500)["ok"]) or lp.last_tribute_reason != "AT_FULL_CLOCK":
+		return "tribute should reject at full clock: %s" % lp.last_tribute_reason
+	dd.step_ticks(30000)  # Drop from NORMAL into UNSTABLE (78000 remaining).
+	var ticks_before: int = dd.ticks_remaining
+	var ev_t := InputEventKey.new()
+	ev_t.physical_keycode = KEY_T
+	ev_t.pressed = true
+	if not lp.handle_input(ev_t):
+		return "KEY_T did not execute Sol stabilization tribute"
+	if rc.cr != 1500 or dd.ticks_remaining != ticks_before + 500 * M0Loop.TRIBUTE_TICKS_PER_CR:
+		return "tribute did not deduct 500 CR / extend clock: cr=%d ticks=%d->%d" % [rc.cr, ticks_before, dd.ticks_remaining]
+	return "ok"
+

@@ -27,6 +27,11 @@ const PATH := "res://data/corridors.json"
 const BPS: int = 10000
 
 static var _data: Dictionary = {}
+## When true (set transiently by M0Loop._on_transit_departed for interactive play),
+## Corridors.raid() stores the pending demand in `last_pending_raid` instead of
+## silently auto-settling it. False by default so bots, replays and tests stay deterministic.
+static var interactive_mode: bool = false
+static var last_pending_raid: Dictionary = {}
 
 
 static func data() -> Dictionary:
@@ -113,7 +118,7 @@ static func bags_for(rc: RunController) -> Bags:
 ## `use_persistent_bags` is true for live rolls (`raid()`) and false for read-only `quote()`.
 static func _desk(w: Barons, rc: RunController, round_num: int, use_persistent_bags: bool = false) -> Piracy:
 	var p_bags: Bags = bags_for(rc) if use_persistent_bags else null
-	var desk := Piracy.new(true, null, p_bags, StableHash.hash32("rival-raid-%d-%d" % [rc.run_seed, round_num / Piracy.HOT_EVERY]))
+	var desk := Piracy.new(true, null, p_bags, StableHash.hash32("rival-raid-%d-%d" % [rc.run_seed, round_num / Piracy.HOT_EVERY]), Piracy.CORRIDOR_VALUE_REF)
 	if w != null:
 		desk.load_privateer_contracts(w.desk().privateer_contracts())
 	return desk
@@ -140,7 +145,7 @@ static func hold_value(rc: RunController) -> Dictionary:
 ## {piracy_bps (the raid chance, 0..10000), delay_bps, loss_bps, hazard_bps (a storm delay or a
 ## hull breach, either), aligned, smuggle, toll_free, perk (true when black_market_corridors
 ## lowers the odds), perk_bps}.
-static func quote(rc: RunController, origin: String, dest: String, lane_id: String = "") -> Dictionary:
+static func quote(rc: RunController, origin: String, dest: String, lane_id: String = "", escort: bool = false) -> Dictionary:
 	var round_num: int = rc.get_current_round()
 	var rate: Dictionary = rating(origin, dest, lane_id)
 	var hold: Dictionary = hold_value(rc)
@@ -156,7 +161,7 @@ static func quote(rc: RunController, origin: String, dest: String, lane_id: Stri
 	var priv: bool = not contract.is_empty() and int(contract.get("traced", 0)) > 0 and int(hold["value"]) >= bounty_floor
 	var piracy_bps: int = 0
 	if int(hold["value"]) >= floor_v and int(hold["value"]) > 0:
-		var c: Dictionary = desk.chance(StationMarket.PLAYER_ID, origin, dest, bool(rate["belt"]), str(hold["commodity"]), int(rc.cargo.get(str(hold["commodity"]), 0)), false, round_num,
+		var c: Dictionary = desk.chance(StationMarket.PLAYER_ID, origin, dest, bool(rate["belt"]), str(hold["commodity"]), int(rc.cargo.get(str(hold["commodity"]), 0)), escort, round_num,
 			int(hold["value"]), not priv, 1.0, 0, 1.0, 0, false, "", piracy_odds_bps(rc, origin, dest, lane_id))
 		piracy_bps = int(roundf(float(c["odds"]) * float(BPS)))
 	var hz: Hazards = _hazards(rc, round_num)
@@ -253,8 +258,9 @@ static func raid(w: Barons, rc: RunController, info: Dictionary, round_num: int,
 	var sp: RivalFleet = w.rival(str(bounty_row.get("sponsor", ""))) if apply_bounty else null
 	var desk: Piracy = _desk(w if apply_bounty else null, rc, round_num, true)
 	var com: String = str(hold["commodity"])
+	var escort: bool = bool(info.get("escort", false))
 	var tid: String = "raid-%d-%s-%s" % [round_num, origin, dest]
-	var res = desk.roll_departure(tid, StationMarket.PLAYER_ID, origin, dest, bool(rate["belt"]), com, int(rc.cargo.get(com, 0)), false, round_num,
+	var res = desk.roll_departure(tid, StationMarket.PLAYER_ID, origin, dest, bool(rate["belt"]), com, int(rc.cargo.get(com, 0)), escort, round_num,
 		"", value, rc.get_total_cargo(), 1.0, 0, 1.0, 0, false, sp.cr if sp != null else null, 1.0, "", piracy_odds_bps(rc, origin, dest, lane_id))
 	if apply_bounty:
 		w.desk().load_privateer_contracts(desk.privateer_contracts())
@@ -263,36 +269,112 @@ static func raid(w: Barons, rc: RunController, info: Dictionary, round_num: int,
 	var demand: Dictionary = res["demand"]
 	var head: int = w.lethal_headroom(rc)
 	var ransom: int = int(demand["ransom"])
-	var choice: String = "pay" if rc.cr >= ransom and ransom <= head else "surrender"
 	# Ryan's rule (#32 design 8): a raid on a hold carrying the open Rescue phase's goods is
 	# random, not the player's choice, so it settles as ransom only, never a seizure. The ransom
 	# is floored at the CR held (and at the lethal headroom). A raid after the player earned
 	# heat is a consequence and keeps the full loss.
 	var ransom_only: bool = rc.rescue != null and rc.rescue.hold_carries_project_goods(rc) and Heat.total(w) == 0
 	if ransom_only:
-		choice = "pay"
 		demand["ransom"] = mini(ransom, mini(rc.cr, head))
+	var pending: Dictionary = {
+		"desk": desk,
+		"demand": demand,
+		"transit_id": tid,
+		"origin": origin,
+		"destination": dest,
+		"lane": lane_id,
+		"commodity": com,
+		"value": value,
+		"sponsor": str(demand.get("sponsor", "")) if demand.get("sponsor") != null else "",
+		"apply_bounty": apply_bounty,
+		"was_traced": was_traced,
+		"bounty_expires_round": int(bounty_row.get("expires_round", round_num)) if apply_bounty else round_num,
+		"round_num": round_num,
+		"ransom_only": ransom_only,
+		"escorted": escort,
+	}
+	if interactive_mode:
+		last_pending_raid = pending
+		return
+	# Headless/bot deterministic fallback: pay when solvent & affordable, else surrender.
+	var choice: String = "pay" if (ransom_only or (rc.cr >= ransom and ransom <= head)) else "surrender"
+	settle_pending_raid(w, rc, pending, choice, events)
+
+
+## Settles a pending raid demand (used by both interactive OVERLAY_PIRACY and the headless fallback).
+## Applies the lethal guard to CR payments, cargo seizures, and fight loss delays.
+static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionary, choice_str: String, events: Array = []) -> Dictionary:
+	if rc == null or pending.is_empty():
+		return {"ok": false, "reason": "NO_PENDING_RAID"}
+	var desk: Piracy = pending.get("desk") as Piracy
+	if desk == null:
+		return {"ok": false, "reason": "NO_DESK"}
+	var choice: String = choice_str.strip_edges().to_lower()
+	var demand: Dictionary = pending.get("demand", {})
+	var ransom_only: bool = bool(pending.get("ransom_only", false))
+	if ransom_only and choice != "pay":
+		return {"ok": false, "reason": "RANSOM_ONLY"}
+	var head: int = w.lethal_headroom(rc) if w != null else maxi(0, rc.cr)
+	var ransom: int = int(demand.get("ransom", 0))
+	if choice == "pay" and (rc.cr < ransom or (not ransom_only and ransom > head)):
+		return {"ok": false, "reason": "INSUFFICIENT_CR"}
+	var tid: String = str(pending.get("transit_id", ""))
 	var out: Dictionary = desk.respond(StationMarket.PLAYER_ID, tid, choice, rc.cr)
+	if str(out.get("kind", "")) != "piracy_respond_ok":
+		var payload: Dictionary = out.get("payload", {})
+		return {"ok": false, "reason": str(payload.get("reason", "REJECTED"))}
 	var row: Dictionary = out.get("payload", {})
-	var paid: int = int(row.get("cr_taken", 0))
+	var paid: int = mini(int(row.get("cr_taken", 0)), maxi(0, rc.cr))
 	rc.cr -= paid
 	var want: int = int(row.get("qty_taken", 0))
 	var taken: int = _strip(rc, want, head) if want > 0 else 0
-	var sponsor: String = str(demand.get("sponsor", "")) if demand.get("sponsor") != null else ""
-	if sponsor != "":
+	var delay: int = maxi(0, int(row.get("delay", 0)))
+	if delay > 0 and not rc.transit.is_empty():
+		rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + delay * rc.ticks_per_round
+		rc.transit["delay_rounds"] = int(rc.transit.get("delay_rounds", 0)) + delay
+	var sponsor: String = str(pending.get("sponsor", ""))
+	if sponsor != "" and w != null:
+		if bool(pending.get("apply_bounty", false)):
+			w.desk().load_privateer_contracts(desk.privateer_contracts())
 		var f: RivalFleet = w.rival(sponsor)
 		if f != null and int(demand.get("fine", 0)) > 0:
 			f.cr = maxi(0, f.cr - int(demand["fine"]))
-	var ev: Dictionary = {"kind": "rival_raid" if sponsor != "" else "corridor_raid", "fleet": sponsor, "choice": str(row.get("choice", choice)), "ransom": paid,
-		"qty_taken": taken, "commodity": com, "value": value, "station": origin, "clamped": taken < want}
+	var origin: String = str(pending.get("origin", ""))
+	var com: String = str(pending.get("commodity", ""))
+	var value: int = int(pending.get("value", 0))
+	var was_traced: bool = bool(pending.get("was_traced", false))
+	var round_num: int = int(pending.get("round_num", rc.get_current_round()))
+	var ev: Dictionary = {
+		"kind": "rival_raid" if sponsor != "" else "corridor_raid",
+		"fleet": sponsor,
+		"choice": str(row.get("choice", choice)),
+		"status": str(row.get("status", "")),
+		"ransom": paid,
+		"qty_taken": taken,
+		"delay": delay,
+		"commodity": com,
+		"value": value,
+		"station": origin,
+		"clamped": taken < want,
+	}
 	if sponsor != "":
 		var traced_now: int = int(demand.get("traced", 0))
 		ev["traced"] = 1 if (was_traced or traced_now > 0) else 0
 		if traced_now > 0 and not was_traced:
-			ev["rounds"] = maxi(0, int(bounty_row.get("expires_round", round_num)) - round_num)
+			ev["rounds"] = maxi(0, int(pending.get("bounty_expires_round", round_num)) - round_num)
 	if ransom_only:
 		ev["ransom_only"] = true  # absent otherwise, so a raid with no project reads as before
 	events.append(ev)
+	return {
+		"ok": true,
+		"event": ev,
+		"status": str(row.get("status", "")),
+		"choice": str(row.get("choice", choice)),
+		"cr_taken": paid,
+		"qty_taken": taken,
+		"delay": delay,
+		"clamped": taken < want,
+	}
 
 
 ## The departure's hazards (a storm delay, a hull breach), on this lane's rated odds with an

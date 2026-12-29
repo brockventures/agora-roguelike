@@ -60,6 +60,7 @@ const OVERLAY_RESCUED: String = "rescued"
 const OVERLAY_DEMO_COMPLETE: String = "demo_complete"
 const OVERLAY_SOVEREIGN_DECREE: String = "sovereign_decree"
 const OVERLAY_SALVAGE: String = "salvage"
+const OVERLAY_PIRACY: String = "piracy"
 const SALVAGE_CHANCE_BELT_PCT: int = 25
 const SALVAGE_CHANCE_INNER_PCT: int = 10
 const ACT_SOVEREIGN_BRIBE: String = "sovereign_bribe"
@@ -71,6 +72,17 @@ const ACT_BORROW_CR: String = "fleet_borrow_cr"
 const ACT_SERVICE_DEBT: String = "fleet_service_debt"
 const ACT_ACCEPT_CONTRACT: String = "fleet_accept_contract"
 const DEBT_STEP_CR: int = 5000
+## Economy safety nets & pre-departure actions (#228, #233, #250, #252).
+const ACT_TOGGLE_ESCORT: String = "m0_escort"
+const ACT_TRIBUTE: String = "m0_tribute"
+const ACT_DISTRESS_TOW: String = "m0_distress_tow"
+const TOW_MIN_CR: int = 50
+const TOW_MAX_CR: int = 499
+const TOW_FUEL_UNITS: int = 6
+const TOW_TARGET_STATION: String = "ceres"
+const TOW_COOLDOWN_ROUNDS: int = 5
+const TRIBUTE_STEP_CR: int = 500
+const TRIBUTE_TICKS_PER_CR: int = 3
 
 ## A corporate policy pick has been granted (#160 section 9): the Policy Committee modal halts the
 ## clock until A adopts the policy under the cursor. There is no B: a pick cannot be declined.
@@ -124,6 +136,10 @@ const SOVEREIGN_ACTIONS: Array[String] = [
 
 const CREDIT_DESK_ACTIONS: Array[String] = [
 	ACT_BORROW_CR, ACT_SERVICE_DEBT, ACT_ACCEPT_CONTRACT,
+]
+
+const ECONOMY_ACTIONS: Array[String] = [
+	ACT_TOGGLE_ESCORT, ACT_TRIBUTE, ACT_DISTRESS_TOW,
 ]
 
 ## Actions that stay live while a resolution overlay is up.
@@ -185,6 +201,19 @@ var crisis_cursor: int = 1
 var pending_salvage: Dictionary = {}
 var salvage_cursor: int = 0
 var last_salvage_result: Dictionary = {}
+## Interactive piracy raid encounter & pre-departure escort state (UI state, never saved).
+var interactive_piracy_enabled: bool = true
+var escort_enabled: bool = false
+var pending_piracy: Dictionary = {}
+var piracy_cursor: int = 0
+var last_piracy_result: Dictionary = {}
+var last_escort_fee: int = 0
+var _pending_depart_escort: bool = false
+var _pending_depart_escort_fee: int = 0
+## Stabilization tribute & Ceres low-CR Distress Tow state.
+var last_tribute_reason: String = ""
+var last_tow_reason: String = ""
+var distress_tow_last_round: int = -100
 ## Why the last station contract accept action was refused ("" when it worked).
 var last_contract_reason: String = ""
 ## Cursor over controller.ships on the Fleet tab (Epic 6 #122). UI only: never saved.
@@ -381,6 +410,8 @@ func _raise_next_pending_overlay(include_policy: bool = true) -> void:
 		_raise_policy_if_pending()
 	_raise_crisis_if_pending()
 	_raise_contract_if_pending()
+	if has_pending_piracy() and overlay_state == OVERLAY_NONE:
+		open_piracy_encounter()
 	if has_pending_salvage() and overlay_state == OVERLAY_NONE:
 		open_salvage_encounter()
 	if overlay_state == OVERLAY_NONE:
@@ -1006,12 +1037,67 @@ func sync_hud_to_ship() -> void:
 func depart_to_selected() -> bool:
 	if controller == null or hud == null:
 		return false
+	_pending_depart_escort = false
+	_pending_depart_escort_fee = 0
+	if escort_enabled and not controller.is_in_transit():
+		var eq: Dictionary = escort_quote(hud.active_station)
+		var fee: int = int(eq.get("fee", 0))
+		var plan: Dictionary = controller.can_depart(hud.active_station, market, hud.active_lane)
+		var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+		var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
+		if bool(eq.get("eligible", false)) and fee > 0 and controller.cr >= reserve + fee and head >= reserve + fee:
+			_pending_depart_escort = true
+			_pending_depart_escort_fee = fee
 	var res: Dictionary = controller.depart(hud.active_station, market, hud.active_lane)
+	_pending_depart_escort = false
+	_pending_depart_escort_fee = 0
 	last_depart_reason = "" if bool(res["ok"]) else str(res["reason"])
 	last_depart_check = res
 	if not bool(res["ok"]) and hud.tactile_audio != null:
 		hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
 	return bool(res["ok"])
+
+
+## Pre-departure escort quote for the current hold and target destination.
+func escort_quote(dest: String = "") -> Dictionary:
+	if controller == null:
+		return {"cargo_value": 0, "fee": 0, "cut_bps": int(round(Piracy.ESCORT_CUT * 10000.0)), "affordable": false, "eligible": false}
+	var hold: Dictionary = Corridors.hold_value(controller)
+	var com: String = str(hold["commodity"])
+	var val: int = int(hold["value"])
+	var qty: int = int(controller.cargo.get(com, 0))
+	var reserve: int = 0
+	var target: String = dest if dest != "" else (hud.active_station if hud != null else "")
+	if target != "" and not controller.is_in_transit() and controller.docked_at != "" and target != controller.docked_at:
+		var plan: Dictionary = controller.can_depart(target, market, hud.active_lane if hud != null else "")
+		if int(plan.get("rounds", 0)) > 0:
+			reserve = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	var avail: int = maxi(0, controller.cr - reserve)
+	var eq: Dictionary = Piracy.escort_quote(com, qty, avail, val)
+	var eligible: bool = val >= Corridors.min_hold_value() and int(eq["fee"]) > 0
+	eq["eligible"] = eligible
+	eq["affordable"] = eligible and bool(eq["affordable"])
+	return eq
+
+
+## Toggles pre-departure security escort on/off for the next voyage.
+func toggle_escort() -> bool:
+	if controller == null or controller.is_in_transit() or controller.is_run_over() or controller.pending_bankruptcy:
+		_bump()
+		return false
+	if escort_enabled:
+		escort_enabled = false
+		_click()
+		action_handled.emit(ACT_TOGGLE_ESCORT)
+		return true
+	var eq: Dictionary = escort_quote()
+	if not bool(eq.get("eligible", false)) or not bool(eq.get("affordable", false)):
+		_bump()
+		return false
+	escort_enabled = true
+	_click()
+	action_handled.emit(ACT_TOGGLE_ESCORT)
+	return true
 
 
 ## Player-facing line for the last refused departure ("" when none).
@@ -1035,15 +1121,40 @@ func depart_message() -> String:
 
 func _on_transit_departed(info: Dictionary) -> void:
 	last_depart_reason = ""
+	var hired_escort: bool = false
+	var escort_fee_paid: int = 0
+	if _pending_depart_escort and _pending_depart_escort_fee > 0 and controller != null and not controller.is_run_over():
+		var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
+		if controller.cr >= _pending_depart_escort_fee and head >= _pending_depart_escort_fee:
+			controller.cr -= _pending_depart_escort_fee
+			hired_escort = true
+			escort_fee_paid = _pending_depart_escort_fee
+			last_escort_fee = escort_fee_paid
+			info["escort"] = true
+			info["escort_fee"] = escort_fee_paid
+			if not controller.transit.is_empty():
+				controller.transit["escort"] = true
+	_pending_depart_escort = false
+	_pending_depart_escort_fee = 0
+	escort_enabled = false
 	# Unlock the destination's books now, so its ladder is live while the player browses it.
 	if market != null:
 		market.unlock_station(str(info["destination"]))
 	# Idle rival fleets see the departure (decision 9.5): the world moves them now, their
 	# GalNet lines are posted after the player's own departure line below.
 	var rival_events: Array = []
+	var pending_raid_info: Dictionary = {}
 	if controller != null and controller.world != null and market != null:
+		var prev_interactive: bool = Corridors.interactive_mode
+		Corridors.interactive_mode = interactive_piracy_enabled
+		Corridors.last_pending_raid = {}
 		rival_events = controller.world.react_to_departure(controller, market, info)
+		pending_raid_info = Corridors.last_pending_raid
+		Corridors.last_pending_raid = {}
+		Corridors.interactive_mode = prev_interactive
 	if hud == null:
+		if not pending_raid_info.is_empty():
+			pending_piracy = pending_raid_info
 		return
 	if hud.tactile_audio != null:
 		hud.tactile_audio.play_sfx(TactileAudio.TRANSIT_BURN)
@@ -1056,10 +1167,14 @@ func _on_transit_departed(info: Dictionary) -> void:
 		hud.post_headline_tr("HL_SHIP_DEPART_MANY", [origin, dest, rounds], "TRANSIT", "INFO")
 	if int(info["toll"]) > 0:
 		hud.post_headline_tr("HL_BELT_TOLL", [int(info["toll"]), origin, dest], "TRANSIT", "WARNING")
+	if hired_escort:
+		hud.post_headline_tr("HL_ESCORT_HIRED", [Loc.group_digits(escort_fee_paid), int(round(Piracy.ESCORT_CUT * 100.0))], "TRANSIT", "INFO")
 	if int(info.get("fuel_burned", 0)) > 0:
 		hud.post_headline_tr("HL_FUEL_BURN", [int(info["fuel_burned"]), int(info["fuel_hold"]), int(info["fuel_bought"]), int(info["fuel_cr"])], "TRANSIT", "INFO")
 	for e in rival_events:
 		_post_baron_event(e)
+	if not pending_raid_info.is_empty():
+		open_piracy_encounter(pending_raid_info)
 
 
 func _on_transit_arrived(info: Dictionary) -> void:
@@ -1529,6 +1644,243 @@ func resolve_salvage_choice(choice: String) -> Dictionary:
 	return res
 
 
+## True when an interactive pirate raid demand awaits a player decision.
+func has_pending_piracy() -> bool:
+	return not pending_piracy.is_empty()
+
+
+## Interactive resolution options (Pay / Surrender / Fight) for the pending raid.
+func piracy_options() -> Dictionary:
+	if controller == null or pending_piracy.is_empty():
+		return {}
+	var desk: Piracy = pending_piracy.get("desk") as Piracy
+	var tid: String = str(pending_piracy.get("transit_id", ""))
+	if desk == null or tid == "":
+		return {}
+	var opts: Dictionary = desk.resolution_options(tid, controller.cr)
+	if opts.is_empty():
+		return {}
+	var choices: Dictionary = opts["choices"]
+	var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
+	var ransom_only: bool = bool(pending_piracy.get("ransom_only", false))
+	var ransom: int = int(opts.get("ransom", 0))
+	var pay_ok: bool = controller.cr >= ransom and (ransom_only or ransom <= head)
+	choices["pay"]["enabled"] = pay_ok
+	if not pay_ok:
+		choices["pay"]["reason"] = "insufficient_credits" if controller.cr < ransom else "would_bankrupt"
+	if ransom_only:
+		choices["surrender"]["enabled"] = false
+		choices["surrender"]["reason"] = "ransom_only"
+		choices["fight"]["enabled"] = false
+		choices["fight"]["reason"] = "ransom_only"
+	return opts
+
+
+## Opens the interactive OVERLAY_PIRACY modal (or queues it behind a higher overlay).
+func open_piracy_encounter(pending: Dictionary = {}) -> bool:
+	if not pending.is_empty():
+		pending_piracy = pending
+	if controller == null or pending_piracy.is_empty() or controller.is_run_over() or controller.pending_bankruptcy:
+		return false
+	if overlay_state != OVERLAY_NONE:
+		return false
+	var opts: Dictionary = piracy_options()
+	if opts.is_empty():
+		pending_piracy = {}
+		return false
+	var pay_ok: bool = bool((opts["choices"]["pay"] as Dictionary).get("enabled", false))
+	piracy_cursor = 0 if pay_ok else 1
+	controller.sim_clock.pause()
+	_set_overlay(OVERLAY_PIRACY)
+	return true
+
+
+## D-pad: moves cursor across Pay (0), Surrender (1), Fight (2).
+func move_piracy_cursor(delta: int) -> bool:
+	if overlay_state != OVERLAY_PIRACY:
+		return false
+	var next: int = clampi(piracy_cursor + delta, 0, 2)
+	var moved: bool = next != piracy_cursor
+	piracy_cursor = next
+	return moved
+
+
+## Resolves the pending interactive raid demand with "pay", "surrender", or "fight".
+func resolve_piracy_choice(choice: String) -> Dictionary:
+	if controller == null or pending_piracy.is_empty():
+		return {"ok": false, "reason": "NO_PENDING_RAID"}
+	var norm: String = choice.strip_edges().to_lower()
+	if not (norm in Piracy.CHOICES):
+		return {"ok": false, "reason": "INVALID_CHOICE"}
+	var opts: Dictionary = piracy_options()
+	if opts.is_empty():
+		pending_piracy = {}
+		return {"ok": false, "reason": "NO_PENDING_RAID"}
+	var opt_cfg: Dictionary = (opts["choices"] as Dictionary).get(norm, {})
+	if not bool(opt_cfg.get("enabled", false)):
+		_bump()
+		return {"ok": false, "reason": str(opt_cfg.get("reason", "DISABLED"))}
+	var events: Array = []
+	var res: Dictionary = Corridors.settle_pending_raid(controller.world, controller, pending_piracy, norm, events)
+	last_piracy_result = res
+	if not bool(res.get("ok", false)):
+		_bump()
+		return res
+	pending_piracy = {}
+	var status: String = str(res.get("status", ""))
+	if status == "escaped":
+		if hud != null:
+			hud.post_headline_tr("HL_PIRACY_FIGHT_ESCAPED", [], "CRISIS", "INFO")
+			for ev in events:
+				if str(ev.get("kind", "")) == "rival_raid" and int(ev.get("traced", 0)) > 0 and int(ev.get("rounds", 0)) > 0:
+					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg(str(ev["fleet"])), int(ev["rounds"])], "CRISIS", "WARNING")
+			if hud.tactile_audio != null:
+				hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY)
+	elif status == "lost":
+		if hud != null:
+			var com_arg: Dictionary = Loc.commodity_arg(str((res.get("event", {}) as Dictionary).get("commodity", "")))
+			hud.post_headline_tr("HL_PIRACY_FIGHT_LOST", [int(res.get("qty_taken", 0)), com_arg, int(res.get("delay", 0))], "CRISIS", "CRITICAL")
+			for ev in events:
+				if str(ev.get("kind", "")) == "rival_raid" and int(ev.get("traced", 0)) > 0 and int(ev.get("rounds", 0)) > 0:
+					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [Loc.maker_arg(str(ev["fleet"])), int(ev["rounds"])], "CRISIS", "WARNING")
+			if hud.tactile_audio != null:
+				hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
+	else:
+		for ev in events:
+			_post_baron_event(ev)
+		if hud != null and hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY if status == "paid" else TactileAudio.NAV_BUMP)
+	if overlay_state == OVERLAY_PIRACY:
+		_set_overlay(OVERLAY_NONE)
+		_raise_next_pending_overlay()
+	return res
+
+
+## Read-only eligibility check for the Ceres low-CR Distress Tow safety net (50-499 CR, 0 debt).
+func distress_tow_state() -> Dictionary:
+	var out: Dictionary = {
+		"eligible": false,
+		"reason": "",
+		"cr": controller.cr if controller != null else 0,
+		"debt": controller.doomsday.get_total_debt() if (controller != null and controller.doomsday != null) else 0,
+		"stranded": false,
+		"docked_at": controller.docked_at if controller != null else "",
+		"target": TOW_TARGET_STATION,
+		"fee_cr": TOW_MIN_CR,
+		"fuel_units": 0,
+		"cooldown_round": distress_tow_last_round + TOW_COOLDOWN_ROUNDS,
+	}
+	if controller == null or controller.doomsday == null or controller.is_run_over() or controller.pending_bankruptcy:
+		out["reason"] = "RUN_OVER"
+		return out
+	if controller.is_in_transit() or controller.docked_at == "":
+		out["reason"] = "IN_TRANSIT"
+		return out
+	if controller.cr < TOW_MIN_CR or controller.cr > TOW_MAX_CR:
+		out["reason"] = "CR_OUT_OF_RANGE"
+		return out
+	if controller.doomsday.get_total_debt() != 0:
+		out["reason"] = "HAS_DEBT"
+		return out
+	var rnd: int = controller.get_current_round()
+	if rnd < distress_tow_last_round + TOW_COOLDOWN_ROUNDS:
+		out["reason"] = "COOLDOWN"
+		return out
+	var can_leave_any: bool = false
+	for st in Transit.STATIONS:
+		if st == controller.docked_at:
+			continue
+		if bool(controller.can_depart(st, market).get("ok", false)):
+			can_leave_any = true
+			break
+	out["stranded"] = not can_leave_any
+	if can_leave_any:
+		out["reason"] = "NOT_STRANDED"
+		return out
+	var free_cap: int = controller.get_remaining_cargo_capacity()
+	out["fuel_units"] = mini(TOW_FUEL_UNITS, free_cap)
+	if int(out["fuel_units"]) <= 0 and controller.docked_at == TOW_TARGET_STATION:
+		out["reason"] = "NO_HOLD_SPACE"
+		return out
+	out["eligible"] = true
+	return out
+
+
+## Executes the Ceres low-CR Distress Tow / fuel rescue safety net when stranded.
+func request_distress_tow() -> bool:
+	var st: Dictionary = distress_tow_state()
+	if not bool(st.get("eligible", false)):
+		last_tow_reason = str(st.get("reason", "INVALID"))
+		if hud != null:
+			hud.post_headline_tr("HL_DISTRESS_TOW_REFUSED", [last_tow_reason.to_lower().replace("_", " ")], "TRANSIT", "WARNING")
+		_bump()
+		return false
+	var fee: int = mini(TOW_MIN_CR, maxi(0, controller.cr))
+	var fuel_add: int = int(st.get("fuel_units", 0))
+	controller.cr -= fee
+	if fuel_add > 0:
+		controller.cargo["FUEL"] = int(controller.cargo.get("FUEL", 0)) + fuel_add
+	distress_tow_last_round = controller.get_current_round()
+	last_tow_reason = ""
+	if controller.docked_at != TOW_TARGET_STATION:
+		dock_at(TOW_TARGET_STATION)
+	if hud != null:
+		hud.post_headline_tr("HL_DISTRESS_TOW", [Loc.station_arg(TOW_TARGET_STATION), fee, fuel_add], "TRANSIT", "INFO")
+		if hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.TRANSIT_BURN)
+	action_handled.emit(ACT_DISTRESS_TOW)
+	return true
+
+
+## Read-only quote for paying a Sol stabilization tribute via DoomsdayClock.apply_tribute().
+func tribute_state(amount_cr: int = TRIBUTE_STEP_CR) -> Dictionary:
+	if controller == null or controller.doomsday == null or controller.is_run_over() or controller.pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER", "amount_cr": 0, "ticks_gain": 0, "headroom_ticks": 0, "step_cr": TRIBUTE_STEP_CR}
+	if controller.is_in_transit() or controller.docked_at == "":
+		return {"ok": false, "reason": "IN_TRANSIT", "amount_cr": 0, "ticks_gain": 0, "headroom_ticks": 0, "step_cr": TRIBUTE_STEP_CR}
+	var want: int = mini(maxi(0, amount_cr), maxi(0, controller.cr))
+	if want <= 0:
+		return {"ok": false, "reason": "NO_CR", "amount_cr": 0, "ticks_gain": 0, "headroom_ticks": maxi(0, controller.doomsday.total_ticks - controller.doomsday.ticks_remaining), "step_cr": TRIBUTE_STEP_CR}
+	var q: Dictionary = controller.doomsday.tribute_quote(want, TRIBUTE_TICKS_PER_CR)
+	q["step_cr"] = TRIBUTE_STEP_CR
+	if not bool(q.get("ok", false)):
+		return q
+	var spend: int = int(q["amount_cr"])
+	var snap: Dictionary = controller.snapshot()
+	snap["cr"] = controller.cr - spend
+	if bool(Chapter11.assess(snap, controller.haircut_bps())["insolvent"]):
+		q["ok"] = false
+		q["reason"] = "WOULD_BANKRUPT"
+		q["amount_cr"] = 0
+		q["ticks_gain"] = 0
+	return q
+
+
+## Pays a stabilization tribute to extend the Doomsday countdown via DoomsdayClock.apply_tribute().
+func pay_tribute(amount_cr: int = TRIBUTE_STEP_CR) -> Dictionary:
+	var st: Dictionary = tribute_state(amount_cr)
+	if not bool(st.get("ok", false)):
+		last_tribute_reason = str(st.get("reason", "INVALID"))
+		if hud != null:
+			hud.post_headline_tr("HL_TRIBUTE_REFUSED", [last_tribute_reason.to_lower().replace("_", " ")], "CRISIS", "WARNING")
+		_bump()
+		return {"ok": false, "reason": last_tribute_reason}
+	var spend: int = int(st["amount_cr"])
+	var ticks_added: int = controller.doomsday.apply_tribute(spend, TRIBUTE_TICKS_PER_CR)
+	if ticks_added <= 0:
+		last_tribute_reason = "AT_FULL_CLOCK"
+		_bump()
+		return {"ok": false, "reason": last_tribute_reason}
+	controller.cr -= spend
+	last_tribute_reason = ""
+	if hud != null:
+		hud.post_headline_tr("HL_TRIBUTE_PAID", [Loc.group_digits(spend), Loc.group_digits(ticks_added)], "CRISIS", "INFO")
+		if hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+	action_handled.emit(ACT_TRIBUTE)
+	return {"ok": true, "cr_paid": spend, "ticks_added": ticks_added, "stage": int(controller.doomsday.stage)}
+
+
 ## Accepts a station-to-station delivery contract offer from the Fleet/Station board (#217, #259).
 func accept_station_contract(contract_id: String = "") -> bool:
 	if controller == null or controller.contracts == null or controller.is_run_over() or controller.pending_bankruptcy:
@@ -1598,6 +1950,24 @@ func file_chapter_11() -> Dictionary:
 
 ## Routes a Godot InputEvent through the m0_* actions. Sticks fire once per push.
 func handle_input(event: InputEvent) -> bool:
+	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and not event.is_echo():
+		if event is InputEventAction and event.is_pressed():
+			var act_name: String = str((event as InputEventAction).action)
+			if act_name == ACT_TOGGLE_ESCORT and tab == Tab.MAP:
+				return dispatch_action(ACT_TOGGLE_ESCORT)
+			if act_name == ACT_TRIBUTE:
+				return dispatch_action(ACT_TRIBUTE)
+			if act_name == ACT_DISTRESS_TOW:
+				return dispatch_action(ACT_DISTRESS_TOW)
+		if event is InputEventKey and event.is_pressed():
+			var ekey := event as InputEventKey
+			var code: int = ekey.physical_keycode if ekey.physical_keycode != 0 else ekey.keycode
+			if code == KEY_V and tab == Tab.MAP:
+				return dispatch_action(ACT_TOGGLE_ESCORT)
+			if code == KEY_T:
+				return dispatch_action(ACT_TRIBUTE)
+			if code == KEY_U:
+				return dispatch_action(ACT_DISTRESS_TOW)
 	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and tab == Tab.FLEET and not event.is_echo():
 		if event is InputEventAction and (event as InputEventAction).action == ACT_ACCEPT_CONTRACT and event.is_pressed():
 			return dispatch_action(ACT_ACCEPT_CONTRACT)
@@ -1645,7 +2015,7 @@ func handle_action(action: String) -> bool:
 
 ## Applies one m0_* action. Returns true when it did something.
 func dispatch_action(action: String) -> bool:
-	if hud == null or not (ALL_ACTIONS.has(action) or SOVEREIGN_ACTIONS.has(action) or CREDIT_DESK_ACTIONS.has(action)):
+	if hud == null or not (ALL_ACTIONS.has(action) or SOVEREIGN_ACTIONS.has(action) or CREDIT_DESK_ACTIONS.has(action) or ECONOMY_ACTIONS.has(action)):
 		return false
 	if action == ACT_LOCALE:
 		Loc.cycle_locale()
@@ -1715,6 +2085,20 @@ func dispatch_action(action: String) -> bool:
 		return false
 	if SOVEREIGN_ACTIONS.has(action):
 		return false
+
+	if overlay_state == OVERLAY_PIRACY and action != ACT_CHAPTER_11:
+		var pir_handled: bool = false
+		match action:
+			ACT_UP:
+				pir_handled = move_piracy_cursor(-1)
+			ACT_DOWN:
+				pir_handled = move_piracy_cursor(1)
+			ACT_SUBMIT:
+				pir_handled = bool(resolve_piracy_choice(Piracy.CHOICES[clampi(piracy_cursor, 0, Piracy.CHOICES.size() - 1)]).get("ok", false))
+		if pir_handled:
+			_click()
+			action_handled.emit(action)
+		return pir_handled
 
 	if overlay_state == OVERLAY_SALVAGE and action != ACT_CHAPTER_11:
 		var salv_handled: bool = false
@@ -1841,6 +2225,15 @@ func dispatch_action(action: String) -> bool:
 			_click()
 			action_handled.emit(action)
 		return bought
+	if ECONOMY_ACTIONS.has(action):
+		match action:
+			ACT_TOGGLE_ESCORT:
+				return toggle_escort()
+			ACT_TRIBUTE:
+				return bool(pay_tribute().get("ok", false))
+			ACT_DISTRESS_TOW:
+				return request_distress_tow()
+		return false
 	if MARKET_ONLY_ACTIONS.has(action) and tab != Tab.MARKET:
 		return false
 	var handled: bool = false
@@ -2147,6 +2540,16 @@ func start_next_run() -> RunController:
 	pending_salvage = {}
 	salvage_cursor = 0
 	last_salvage_result = {}
+	escort_enabled = false
+	pending_piracy = {}
+	piracy_cursor = 0
+	last_piracy_result = {}
+	last_escort_fee = 0
+	_pending_depart_escort = false
+	_pending_depart_escort_fee = 0
+	last_tribute_reason = ""
+	last_tow_reason = ""
+	distress_tow_last_round = -100
 	crisis_cursor = 1
 	policy_cursor = 0
 	sovereign_cursor = 0

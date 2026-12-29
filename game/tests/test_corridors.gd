@@ -774,3 +774,45 @@ func test_rival_raid_event_propagates_traced_and_rounds() -> String:
 			return "already-traced contract stacked a second fine: %d -> %d" % [cr_after_first, w1.rival(BLACKWATER).cr]
 		return "")
 	return "ok" if str(problem) == "" else str(problem)
+
+
+func test_interactive_mode_defers_raid_and_escort_cuts_quote() -> String:
+	var sd: int = _cool_seed("mars", "ceres")
+	var c := _ctx(sd, [], "mars", 20000, 0)
+	var rc: RunController = c["rc"]
+	rc.cargo = {"MACHINERY": 80}
+	var q_bare: Dictionary = Corridors.quote(rc, "mars", "ceres", "", false)
+	var q_esc: Dictionary = Corridors.quote(rc, "mars", "ceres", "", true)
+	if int(q_esc["piracy_bps"]) >= int(q_bare["piracy_bps"]):
+		return "escort quote did not cut piracy_bps: bare=%s esc=%s" % [str(q_bare["piracy_bps"]), str(q_esc["piracy_bps"])]
+	if absf(float(q_esc["piracy_bps"]) - float(q_bare["piracy_bps"]) * 0.25) > 2.0:
+		return "escort should cut odds ~75%%: bare=%s esc=%s" % [str(q_bare["piracy_bps"]), str(q_esc["piracy_bps"])]
+
+	var problem: Variant = _with_data(_forced(1000000, 0, 0), func():
+		var ic := _ctx(5, [], "mars", 20000, 0)
+		var irc: RunController = ic["rc"]
+		var iw: Barons = ic["w"]
+		irc.cargo = {"MACHINERY": 80}
+		irc.depart("ceres")
+		var cr_after_depart: int = irc.cr
+		Corridors.interactive_mode = true
+		Corridors.last_pending_raid = {}
+		var evs: Array = []
+		Corridors.raid(iw, irc, irc.transit_info(), 0, 1500, evs)
+		var pending: Dictionary = Corridors.last_pending_raid
+		Corridors.last_pending_raid = {}
+		Corridors.interactive_mode = false
+		if pending.is_empty():
+			return "interactive_mode did not populate last_pending_raid"
+		if not evs.is_empty() or irc.cr != cr_after_depart or irc.get_total_cargo() != 80:
+			return "interactive_mode silently mutated state before settlement: evs=%s cr=%d cargo=%d" % [str(evs), irc.cr, irc.get_total_cargo()]
+		# Settle with fight (forced loss -> cargo strip + arrival delay).
+		var arrive_before: int = int(irc.transit["arrive_tick"])
+		(pending["desk"] as Piracy).bags.force("escape", false)
+		var settled: Dictionary = Corridors.settle_pending_raid(iw, irc, pending, "fight", evs)
+		if not bool(settled["ok"]) or str(settled["status"]) != "lost" or int(settled["qty_taken"]) <= 0 or int(settled["delay"]) <= 0:
+			return "settle_pending_raid fight loss wrong: %s" % str(settled)
+		if int(irc.transit["arrive_tick"]) <= arrive_before or irc.get_total_cargo() >= 80 or evs.size() != 1:
+			return "fight loss did not mutate transit/cargo/events: arrive=%d->%d cargo=%d evs=%s" % [arrive_before, int(irc.transit["arrive_tick"]), irc.get_total_cargo(), str(evs)]
+		return "")
+	return "ok" if str(problem) == "" else str(problem)

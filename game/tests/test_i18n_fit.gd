@@ -1574,3 +1574,54 @@ func test_salvage_modal_fits_at_every_text_scale() -> String:
 	if judged < 30:
 		return "judged only %d salvage modal labels" % judged
 	return "ok" if bad.is_empty() else "salvage modal overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]
+
+
+func test_piracy_modal_fits_at_every_text_scale() -> String:
+	var bad: Array = []
+	var judged: int = 0
+	for locale in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(locale)
+		for scale in AccessibilitySettings.TEXT_SCALES:
+			var scene := _scene()
+			scene.settings.text_scale = scale
+			scene.apply_text_scale()
+			scene.controller.cr = 10000
+			scene.controller.cargo = {"MACHINERY": 80}
+			var desk := Piracy.new([1.0, 1.0], null, null, 7, Piracy.CORRIDOR_VALUE_REF)
+			desk.bags.force("raid", true)
+			var rolled: Dictionary = desk.roll_departure("raid-0-mars-ceres", StationMarket.PLAYER_ID, "mars", "ceres", true, "MACHINERY", 80, false, 0, "", 1696, 80)
+			scene.loop.pending_piracy = {
+				"desk": desk,
+				"demand": rolled["demand"],
+				"transit_id": "raid-0-mars-ceres",
+				"origin": "mars",
+				"destination": "ceres",
+				"lane": "",
+				"commodity": "MACHINERY",
+				"value": 1696,
+				"sponsor": "",
+				"apply_bounty": false,
+				"was_traced": false,
+				"bounty_expires_round": 0,
+				"round_num": 0,
+				"ransom_only": false,
+				"escorted": false,
+			}
+			scene.loop.overlay_state = M0Loop.OVERLAY_PIRACY
+			scene._refresh_readouts()
+			if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+				bad.append("%s %.2fx: OVERLAY_PIRACY spans past 800 px: %.1f" % [locale, scale, scene.resolution_modal.position.y + scene.resolution_modal.size.y])
+			_seen = {}
+			var rows: Array = []
+			_snap(scene, "piracy", rows)
+			for row in rows:
+				if not _node_path(row[1]).contains("ResolutionPanel"):
+					continue
+				judged += 1
+				for f in row[5]:
+					bad.append("%s %.2fx: %s" % [locale, scale, f])
+			scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	if judged < 40:
+		return "judged only %d piracy modal labels" % judged
+	return "ok" if bad.is_empty() else "piracy modal overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]

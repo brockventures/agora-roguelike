@@ -385,3 +385,24 @@ func test_interactive_escort_quote_and_resolution_helpers() -> String:
 	if not bool(app_f["ok"]) or int(app_f["qty_taken"]) != 20 or int(app_f["delay"]) < 1 or int(rc.transit["arrive_tick"]) <= 100:
 		return "fight_raiders/apply_resolution wrong: %s transit=%s" % [str(app_f), str(rc.transit)]
 	return "ok"
+
+
+func test_corridor_value_ref_scales_realistic_holds_without_breaking_parity() -> String:
+	# Default VALUE_REF stays 10000 for Python referee golden parity.
+	if Piracy.VALUE_REF != 10000 or Piracy.CORRIDOR_VALUE_REF != 3000:
+		return "unexpected refs: VALUE_REF=%d CORRIDOR_VALUE_REF=%d" % [Piracy.VALUE_REF, Piracy.CORRIDOR_VALUE_REF]
+	var parity := Piracy.new([0.15, 0.04], null, null, 7)
+	var live := Piracy.new([0.15, 0.04], null, null, 7, Piracy.CORRIDOR_VALUE_REF)
+	# At 3,000 CR hold value: parity clamps to 0.5x, live scales to 1.0x.
+	var cp := parity.chance("p", "mars", "ceres", true, "ORE", 100, false, 1, 3000, false, 1.0, 0, 1.0, 0, false, "earth")
+	var cl := live.chance("p", "mars", "ceres", true, "ORE", 100, false, 1, 3000, false, 1.0, 0, 1.0, 0, false, "earth")
+	if absf(float(cp["value_mult"]) - 0.5) > 1e-6:
+		return "default parity desk shifted value_mult at 3000 CR: %s" % str(cp["value_mult"])
+	if absf(float(cl["value_mult"]) - 1.0) > 1e-6:
+		return "corridor desk should give 1.0x at 3000 CR, got %s" % str(cl["value_mult"])
+	# Full upgraded hold (6,000 CR) reaches 2.0x; 80 MACHINERY (1,696 CR) stays 0.5x.
+	var c_low := live.chance("p", "mars", "ceres", true, "MACHINERY", 80, false, 1, 1696, false, 1.0, 0, 1.0, 0, false, "earth")
+	var c_hi := live.chance("p", "mars", "ceres", true, "MACHINERY", 283, false, 1, 6000, false, 1.0, 0, 1.0, 0, false, "earth")
+	if absf(float(c_low["value_mult"]) - 0.5) > 1e-6 or absf(float(c_hi["value_mult"]) - 2.0) > 1e-6:
+		return "corridor desk scaling wrong: low=%s hi=%s" % [str(c_low["value_mult"]), str(c_hi["value_mult"])]
+	return "ok"

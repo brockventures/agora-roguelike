@@ -23,6 +23,10 @@ const DEFAULT_P_INNER: float = 0.04
 const HOT_EVERY: int = 20
 const HOT_MULT: float = 2.0
 const VALUE_REF: int = 10000
+## Balanced roguelike cargo value reference for live corridor scaling (1,500..6,000+ CR holds
+## span 0.5x..2.0x instead of pegging at 0.5x). VALUE_REF stays 10000 for Python referee parity
+## (tests/golden/transit_hazards/transit_hazards_golden.json).
+const CORRIDOR_VALUE_REF: int = 3000
 const VALUE_MULT: Array[float] = [0.5, 2.0]
 const VALUE_STEP: float = 0.25
 const BAG_ROUND_TOL: float = 0.01
@@ -173,14 +177,16 @@ signal raid_resolved(row: Dictionary)
 
 var odds: Variant = null
 var seed_val: int = 0
+var value_ref: int = VALUE_REF
 var draw_source: DrawSource = null
 var bags: Bags = null
 var _raids: Dictionary = {}          # transit_id -> raid dict
 var _privateers: Dictionary = {}     # contract_id -> contract dict
 
-func _init(p_odds: Variant = null, p_draw_source: DrawSource = null, p_bags: Bags = null, p_seed: int = 0) -> void:
+func _init(p_odds: Variant = null, p_draw_source: DrawSource = null, p_bags: Bags = null, p_seed: int = 0, p_value_ref: int = VALUE_REF) -> void:
 	odds = parse_piracy(p_odds) if (typeof(p_odds) == TYPE_STRING or typeof(p_odds) == TYPE_DICTIONARY or typeof(p_odds) == TYPE_BOOL) else p_odds
 	seed_val = p_seed
+	value_ref = maxi(1, p_value_ref)
 	if p_draw_source != null:
 		draw_source = p_draw_source
 	else:
@@ -285,7 +291,7 @@ func chance(
 	var current_hot: String = hot_station(round_num, hot_override)
 	var hot: bool = (current_hot == origin or current_hot == dest)
 
-	var vm: float = clampf(float(value) / float(VALUE_REF), VALUE_MULT[0], VALUE_MULT[1])
+	var vm: float = clampf(float(value) / float(maxi(1, value_ref)), VALUE_MULT[0], VALUE_MULT[1])
 	var rounded_steps: int = Transit.py_round(vm / VALUE_STEP)
 	vm = clampf(float(rounded_steps) * VALUE_STEP, VALUE_MULT[0], VALUE_MULT[1])
 

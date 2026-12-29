@@ -8,7 +8,7 @@ const SCAN_DIRS := ["res://ui", "res://scenes", "res://core"]
 ## Literal keys the scan recognises (the prefixes the code base uses for tr keys).
 ## Sound ids (ORDER_FILL, TICKER_BLIP) share prefixes with text keys; they are not UI text.
 const NOT_TEXT_FILES := ["tactile_audio.gd"]
-const KEY_PREFIXES := "HUD|HL|REJ|SIDE|BOARD|CH11|CRISIS|SUM|PERKS?|SLEEP|SET|TICKER|FLEET|ORDER|LANG|MAKER|POLICY|UPG|CONTRACT|SALVAGE"
+const KEY_PREFIXES := "HUD|HL|REJ|SIDE|BOARD|CH11|CRISIS|SUM|PERKS?|SLEEP|SET|TICKER|FLEET|ORDER|LANG|MAKER|POLICY|UPG|CONTRACT|SALVAGE|PIRACY"
 
 
 static func csv_rows() -> Dictionary:
@@ -340,8 +340,8 @@ func test_every_policy_desc_takes_the_arguments_its_effects_give() -> String:
 func test_policy_numbers_are_computed_from_the_effects() -> String:
 	var pol: Parachutes = Parachutes.load_policies()
 	var want := {
-		"supply_chain": "15", "risk_transfer": "30", "corridor_access": "40 / 100", "cost_containment": "10",
-		"covenant_relief": "30", "wind_down": "15", "training_module": "2", "prepack_reorg": "3,000",
+		"supply_chain": "15", "risk_transfer": "30", "corridor_access": "50 / 50", "cost_containment": "10",
+		"covenant_relief": "50", "wind_down": "15", "training_module": "2", "prepack_reorg": "3,000",
 		"exit_package": "25", "synergy_review": "20", "lbo_framework": "40", "rollup_mandate": "30"}
 	for id in want:
 		var got: Array = []

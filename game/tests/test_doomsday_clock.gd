@@ -619,3 +619,22 @@ func test_run_controller_service_debt_clears_accrued_burn_and_preserves_clock_co
 	if bool(second.get("ok", false)) or str(second.get("reason", "")) != "NO_DEBT" or rc.cr != 1400:
 		return "expected NO_DEBT after burn cleared, got %s cr=%d" % [str(second), rc.cr]
 	return "ok"
+
+
+func test_tribute_quote_respects_headroom_and_collapse() -> String:
+	var clock := DoomsdayClock.new(10000, 0, 10, 0, 60)
+	var q_full: Dictionary = clock.tribute_quote(500, 3)
+	if bool(q_full["ok"]) or str(q_full["reason"]) != "AT_FULL_CLOCK":
+		return "expected AT_FULL_CLOCK at full clock, got %s" % str(q_full)
+	clock.step_ticks(300)
+	var q_cap: Dictionary = clock.tribute_quote(500, 3)
+	if not bool(q_cap["ok"]) or int(q_cap["amount_cr"]) != 100 or int(q_cap["ticks_gain"]) != 300:
+		return "expected capped quote 100 CR / 300 ticks, got %s" % str(q_cap)
+	var q_bad: Dictionary = clock.tribute_quote(0, 3)
+	if bool(q_bad["ok"]) or str(q_bad["reason"]) != "INVALID_AMOUNT":
+		return "expected INVALID_AMOUNT for 0 CR, got %s" % str(q_bad)
+	clock.step_ticks(10000)
+	var q_end: Dictionary = clock.tribute_quote(500, 3)
+	if bool(q_end["ok"]) or str(q_end["reason"]) != "COLLAPSED":
+		return "expected COLLAPSED quote after end, got %s" % str(q_end)
+	return "ok"
