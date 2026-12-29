@@ -673,3 +673,140 @@ func test_synodic_flash_contracts_on_alignment_window_openings() -> String:
 	if not found_flash:
 		return "RunController did not auto-post earth_mars flash offer at round 4: %s" % str(rc.contracts.available)
 	return "ok"
+
+
+func test_generate_offer_ev_floor_covers_fuel_toll_and_margin() -> String:
+	# Verify route_ev_floor directly on historically negative-EV routes (e.g. ceres -> mars FRAG x25).
+	for case_row in [
+		["ceres", "mars", "FRAG", 25],
+		["ceres", "mars", "ORE", 25],
+		["ceres", "luna", "FRAG", 25],
+		["mars", "earth", "MACHINERY", 25],
+	]:
+		var o: String = str(case_row[0])
+		var d: String = str(case_row[1])
+		var cm: String = str(case_row[2])
+		var q: int = int(case_row[3])
+		var floor_cr: int = Contracts.route_ev_floor(o, d, cm, q)
+		var buy_cost: int = int(ceil(float(Transit.BASE_PRICES[o][cm]) * float(q)))
+		var rt = Transit.get_route(o, d, 0)
+		var fuel_cost: int = int(ceil(float(Transit.BASE_PRICES[o]["FUEL"]) * float(rt["fuel"])))
+		var toll_cr: int = Transit.calculate_toll(o, d)
+		if floor_cr < buy_cost + fuel_cost + toll_cr + Contracts.min_margin_cr():
+			return "route_ev_floor too low for %s->%s %s x%d: %d < %d" % [o, d, cm, q, floor_cr, buy_cost + fuel_cost + toll_cr + Contracts.min_margin_cr()]
+
+	# Sweep generated offers across many seeds/rounds: every single offer must clear route_ev_floor.
+	var checked: int = 0
+	for sd in range(1, 21):
+		var desk := Contracts.new()
+		for rnd in [0, 4, 8, 12]:
+			var off: Dictionary = desk.generate_offer(sd, rnd)
+			var orig: String = str(off["origin"])
+			var dest: String = str(off["destination"])
+			var comm: String = str(off["commodity"])
+			var qty: int = int(off["qty"])
+			var reward: int = int(off["reward_cr"])
+			var ev_floor: int = Contracts.route_ev_floor(orig, dest, comm, qty)
+			if reward < ev_floor:
+				return "seed %d r%d generated below-floor offer %s->%s %s x%d reward=%d floor=%d" % [sd, rnd, orig, dest, comm, qty, reward, ev_floor]
+			var buy_c: float = float(Transit.BASE_PRICES[orig][comm]) * float(qty)
+			var route = Transit.get_route(orig, dest, 0)
+			var fuel_c: float = float(Transit.BASE_PRICES[orig]["FUEL"]) * float(route["fuel"])
+			var toll_c: int = Transit.calculate_toll(orig, dest)
+			if float(reward) <= buy_c + fuel_c + float(toll_c):
+				return "seed %d r%d generated non-positive EV offer: %s" % [sd, rnd, str(off)]
+			if int(off["penalty_cr"]) != Contracts.penalty_for_reward(reward, 0):
+				return "generated offer penalty out of sync with floored reward: %s" % str(off)
+			checked += 1
+	if checked != 80:
+		return "expected 80 generated offers checked, got %d" % checked
+	return "ok"
+
+
+func test_accept_contract_refreshes_deadline_from_accepted_round() -> String:
+	var desk := Contracts.new()
+	var offer: Dictionary = desk.post_offer(
+		Contracts.make_contract("ORE", 40, "ceres", "earth", 1800, 450, 10, "board_r4", 4),
+		4
+	)
+	# Accept at round 9 (5 rounds after posting on round 4; promised lead is 6 rounds).
+	var acc: Dictionary = desk.accept_contract(str(offer["id"]), 9, false, "ceres")
+	if not bool(acc.get("ok", false)):
+		return "failed to accept board offer at round 9: %s" % str(acc)
+	var c_act: Dictionary = acc["contract"]
+	if int(c_act["accepted_round"]) != 9 or int(c_act["deadline_round"]) != 15:
+		return "expected deadline_round refreshed to 15 (9 + 6) at accepted_round 9, got %s" % str(c_act)
+
+	# Direct dict with explicit posted_round > 0 also refreshes lead from accepted_round.
+	var explicit: Dictionary = Contracts.make_contract("FOOD", 30, "earth", "luna", 1200, 300, 8, "exp_r2", 2)
+	var acc2: Dictionary = desk.accept_contract(explicit, 5, false, "earth")
+	if not bool(acc2.get("ok", false)) or int(acc2["contract"]["deadline_round"]) != 11:
+		return "expected explicit posted_round=2 deadline=8 accepted at r5 to refresh to 11, got %s" % str(acc2)
+	return "ok"
+
+
+func test_partial_delivery_enforces_minimum_remaining_penalty_floor() -> String:
+	var desk := Contracts.new()
+	# Oversized contract: 120 units, reward 3600, penalty 900. Delivering 119 leaves 1 unit.
+	var big: Dictionary = Contracts.make_contract("MACHINERY", 120, "mars", "luna", 3600, 900, 15, "p_big", 0, Contracts.LOT_OVERSIZED)
+	desk.accept_contract(big, 0, false, "mars")
+	var hold1: Dictionary = {"MACHINERY": 119}
+	var res1: Dictionary = desk.fulfill_at_station("luna", hold1, 3, true)
+	if (res1["partial"] as Array).size() != 1 or int(desk.active[0]["qty_remaining"]) != 1:
+		return "expected 1 unit remaining after 119/120 partial delivery: %s" % str(desk.active)
+	var rem_pen_big: int = int(desk.active[0]["penalty_cr"])
+	if rem_pen_big != 225:
+		return "expected 25%% penalty floor (225 CR) on 119/120 partial delivery, got %d" % rem_pen_big
+
+	# Small-penalty contract: penalty 100, deliver 99/100 -> clamped to min_partial_penalty_cr (50 CR).
+	var small_pen: Dictionary = Contracts.make_contract("ORE", 100, "ceres", "earth", 2000, 100, 15, "p_small", 0, Contracts.LOT_OVERSIZED)
+	desk.accept_contract(small_pen, 0, false, "ceres")
+	var hold2: Dictionary = {"ORE": 99}
+	desk.fulfill_at_station("earth", hold2, 3, true)
+	var rem_pen_small: int = int(desk.active[1]["penalty_cr"])
+	if rem_pen_small != Contracts.min_partial_penalty_cr():
+		return "expected min_partial_penalty_cr (%d) floor on 99/100 partial delivery, got %d" % [Contracts.min_partial_penalty_cr(), rem_pen_small]
+
+	# Zero-penalty contract stays zero.
+	var desk0 := Contracts.new()
+	desk0.accept_contract(Contracts.make_contract("FUEL", 10, "luna", "mars", 500, 0, 10, "p_zero"), 0, false, "luna")
+	var hold0: Dictionary = {"FUEL": 9}
+	desk0.fulfill_at_station("mars", hold0, 2, true)
+	if int(desk0.active[0]["penalty_cr"]) != 0:
+		return "zero-penalty contract must remain 0 after partial delivery"
+	return "ok"
+
+
+func test_fulfilled_count_streak_reward_bonus() -> String:
+	var expected_bps: Array[int] = [0, 0, 0, 500, 1000, 1500, 2000, 2500, 2500]
+	for i in expected_bps.size():
+		if Contracts.streak_bonus_bps(i) != expected_bps[i]:
+			return "streak_bonus_bps(%d) expected %d, got %d" % [i, expected_bps[i], Contracts.streak_bonus_bps(i)]
+
+	var desk := Contracts.new()
+	var payouts: Array[int] = []
+	var bonuses: Array[int] = []
+	for i in range(1, 5):
+		var cid: String = "streak_%d" % i
+		desk.accept_contract(Contracts.make_contract("ORE", 10, "ceres", "earth", 1000, 250, 10, cid), 0, false, "ceres")
+		var hold: Dictionary = {"ORE": 10}
+		var res: Dictionary = desk.fulfill_at_station("earth", hold, 2)
+		payouts.append(int(res["reward_cr"]))
+		bonuses.append(int(res.get("streak_bonus_cr", -1)))
+	# #1: 1000 (+0), #2: 1000 (+0), #3: 1050 (+50), #4: 1100 (+100).
+	if payouts != [1000, 1000, 1050, 1100] or bonuses != [0, 0, 50, 100]:
+		return "streak payouts/bonuses mismatch: payouts=%s bonuses=%s" % [str(payouts), str(bonuses)]
+
+	# Verify RunController credits the streak bonus on the 3rd fulfillment.
+	var rc := RunController.new(null, 250, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.attach_contracts()
+	rc.contracts.fulfilled_count = 2
+	rc.docked_at = "earth"
+	rc.cargo["ORE"] = 10
+	var cr0: int = rc.cr
+	rc.accept_contract(Contracts.make_contract("ORE", 10, "ceres", "earth", 1000, 250, 10, "rc_s3"))
+	rc.contracts.mark_origin_visited("ceres")
+	var rc_res: Dictionary = rc.fulfill_at_station("earth")
+	if int(rc_res["reward_cr"]) != 1050 or int(rc_res.get("streak_bonus_cr", 0)) != 50 or rc.cr != cr0 + 1050:
+		return "RunController did not credit 3rd-contract streak bonus: %s cr=%d (base %d)" % [str(rc_res), rc.cr, cr0]
+	return "ok"

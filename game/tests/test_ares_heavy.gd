@@ -110,15 +110,35 @@ func test_offer_is_a_pure_function_of_run_seed_and_round() -> String:
 
 func test_price_is_frozen_at_the_base_price_plus_the_bid_premium() -> String:
 	var c := _ctx()
+	var w: Barons = c["world"]
 	var o := _offer(c)
+	var bid_bps: int = int(w.def("ares_heavy").get("params", {}).get("contract_bid_bps", 0))
 	var base: float = float(Transit.BASE_PRICES["mars"][o["commodity"]])
-	var want: int = int(round(base * 1.30))
+	var want: int = int(round(base * float(10000 + bid_bps) / 10000.0))
+	if bid_bps < 4500:
+		return "ares_heavy.contract_bid_bps %d too low; expected >= 4500 for positive Ceres->Mars ORE EV" % bid_bps
 	if int(o["unit_px"]) != want:
-		return "unit price %d, want %d (base %.1f + 30%%)" % [o["unit_px"], want, base]
+		return "unit price %d, want %d (base %.1f + %d bps)" % [o["unit_px"], want, base, bid_bps]
 	if int(o["unit_px"]) <= int(round(base)):
 		return "the contract pays no premium over base"
 	if int(o["total"]) != int(o["unit_px"]) * int(o["qty"]):
 		return "total is not qty x unit price"
+	return "ok"
+
+
+func test_ceres_mars_ore_contract_is_positive_ev_at_all_quantities() -> String:
+	var w: Barons = Barons.for_new_run()
+	var unit_px: int = AresHeavy.unit_price(w, "ares_heavy", "ORE")
+	var rt = Transit.get_route("ceres", "mars", 0)
+	var fuel_cost: float = float(Transit.BASE_PRICES["ceres"]["FUEL"]) * float(rt["fuel"])
+	var toll: int = Transit.calculate_toll("ceres", "mars")
+	var q_range: Array = w.def("ares_heavy").get("params", {}).get("contract_qty", [30, 60])
+	for qty in [int(q_range[0]), (int(q_range[0]) + int(q_range[1])) / 2, int(q_range[1])]:
+		var buy_cost: float = float(Transit.BASE_PRICES["ceres"]["ORE"]) * float(qty)
+		var revenue: float = float(unit_px * qty)
+		var ev: float = revenue - buy_cost - fuel_cost - float(toll)
+		if ev <= 0.0:
+			return "ceres->mars ORE x%d EV %.1f <= 0 (unit_px=%d buy=%.1f fuel=%.1f toll=%d)" % [qty, ev, unit_px, buy_cost, fuel_cost, toll]
 	return "ok"
 
 

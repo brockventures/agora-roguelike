@@ -20,6 +20,13 @@ const DEFAULT_MAX_OFFERS: int = 3
 const DEFAULT_FIRST_PENALTY_BPS: int = 2500
 const DEFAULT_PENALTY_BPS: int = 5000
 const DEFAULT_OVERSIZED_PROB_BPS: int = 3500
+const DEFAULT_MIN_MARGIN_CR: int = 100
+const DEFAULT_MIN_MARGIN_BPS: int = 1000
+const DEFAULT_MIN_PARTIAL_PENALTY_BPS: int = 2500
+const DEFAULT_MIN_PARTIAL_PENALTY_CR: int = 50
+const DEFAULT_STREAK_START_COUNT: int = 3
+const DEFAULT_STREAK_STEP_BPS: int = 500
+const DEFAULT_STREAK_MAX_BPS: int = 2500
 
 const MAX_LOADED_ROUND: int = 1000000
 const MAX_LOADED_QTY: int = 1000000
@@ -92,6 +99,13 @@ static func _fallback() -> Dictionary:
 		"oversized_prob_bps": DEFAULT_OVERSIZED_PROB_BPS,
 		"first_penalty_bps": DEFAULT_FIRST_PENALTY_BPS,
 		"penalty_bps": DEFAULT_PENALTY_BPS,
+		"min_margin_cr": DEFAULT_MIN_MARGIN_CR,
+		"min_margin_bps": DEFAULT_MIN_MARGIN_BPS,
+		"min_partial_penalty_bps": DEFAULT_MIN_PARTIAL_PENALTY_BPS,
+		"min_partial_penalty_cr": DEFAULT_MIN_PARTIAL_PENALTY_CR,
+		"streak_start_count": DEFAULT_STREAK_START_COUNT,
+		"streak_step_bps": DEFAULT_STREAK_STEP_BPS,
+		"streak_max_bps": DEFAULT_STREAK_MAX_BPS,
 		"contracts": [
 			{
 				"id": "ceres_earth_ore",
@@ -295,6 +309,49 @@ static func penalty_for_reward(reward_cr: int, prior_lapses: int = 0) -> int:
 	if rate <= 0:
 		return 0
 	return maxi(1, reward_cr * rate / BPS)
+
+
+static func min_margin_cr() -> int:
+	return maxi(0, CoreUtils.int_or(load_data().get("min_margin_cr", DEFAULT_MIN_MARGIN_CR), DEFAULT_MIN_MARGIN_CR))
+
+
+static func min_margin_bps() -> int:
+	return clampi(CoreUtils.int_or(load_data().get("min_margin_bps", DEFAULT_MIN_MARGIN_BPS), DEFAULT_MIN_MARGIN_BPS), 0, BPS)
+
+
+static func min_partial_penalty_bps() -> int:
+	return clampi(CoreUtils.int_or(load_data().get("min_partial_penalty_bps", DEFAULT_MIN_PARTIAL_PENALTY_BPS), DEFAULT_MIN_PARTIAL_PENALTY_BPS), 0, BPS)
+
+
+static func min_partial_penalty_cr() -> int:
+	return maxi(0, CoreUtils.int_or(load_data().get("min_partial_penalty_cr", DEFAULT_MIN_PARTIAL_PENALTY_CR), DEFAULT_MIN_PARTIAL_PENALTY_CR))
+
+
+## Minimum contract reward guaranteeing positive expected value after origin cargo cost,
+## route fuel burn, Belt Authority toll, and a modest profit margin floor (#228, #250, #252).
+static func route_ev_floor(orig: String, dest: String, comm: String, qty: int) -> int:
+	var canon_comm: String = Transit.normalize_commodity(comm)
+	var base_orig: float = float(Transit.BASE_PRICES.get(orig, {}).get(canon_comm, 10.0))
+	var buy_cost: int = int(ceil(base_orig * float(maxi(0, qty))))
+	var route = Transit.get_route(orig, dest, 0)
+	var fuel_units: int = int(route["fuel"]) if route != null else 0
+	var fuel_px: float = float(Transit.BASE_PRICES.get(orig, {}).get("FUEL", 15.0))
+	var fuel_cost: int = int(ceil(fuel_px * float(fuel_units)))
+	var toll: int = Transit.calculate_toll(orig, dest)
+	var margin: int = maxi(min_margin_cr(), buy_cost * min_margin_bps() / BPS)
+	return buy_cost + fuel_cost + toll + margin
+
+
+## Reward bonus in bps earned on the corporation's `completed_count`-th fulfilled contract.
+## Begins on the 3rd fulfillment (+5%) and climbs +5% per fulfillment up to +25%.
+static func streak_bonus_bps(completed_count: int) -> int:
+	var data: Dictionary = load_data()
+	var start_at: int = maxi(1, CoreUtils.int_or(data.get("streak_start_count", DEFAULT_STREAK_START_COUNT), DEFAULT_STREAK_START_COUNT))
+	if completed_count < start_at:
+		return 0
+	var step_bps: int = maxi(0, CoreUtils.int_or(data.get("streak_step_bps", DEFAULT_STREAK_STEP_BPS), DEFAULT_STREAK_STEP_BPS))
+	var max_bps: int = clampi(CoreUtils.int_or(data.get("streak_max_bps", DEFAULT_STREAK_MAX_BPS), DEFAULT_STREAK_MAX_BPS), 0, BPS)
+	return mini(max_bps, (completed_count - start_at + 1) * step_bps)
 
 
 static func ids() -> Array[String]:
@@ -649,7 +706,7 @@ func generate_offer(run_seed: int, current_round: int = 0) -> Dictionary:
 	var prem_bps: int = draw.randint(prem_bounds.x, prem_bounds.y)
 	var base_px: float = float(Transit.BASE_PRICES.get(dest, {}).get(comm, 10.0))
 	var unit_px: int = maxi(1, Transit.py_round(base_px * float(prem_bps) / float(BPS)))
-	var reward: int = qty * unit_px
+	var reward: int = maxi(qty * unit_px, route_ev_floor(orig, dest, comm, qty))
 	var pen: int = penalty_for_reward(reward, expired_count)
 	var cid: String = _alloc_id("k_r%d_%s" % [rnd, dest.substr(0, 2)])
 
@@ -817,6 +874,7 @@ func accept_contract(contract_or_id, current_round: int = 0, run_over: bool = fa
 		return check
 	var entry_dict: Dictionary = (check["contract"] as Dictionary).duplicate(true)
 	var cid: String = str(entry_dict.get("id", ""))
+	var from_board: bool = false
 	if cid == "":
 		cid = _alloc_id("c")
 		entry_dict["id"] = cid
@@ -824,11 +882,20 @@ func accept_contract(contract_or_id, current_round: int = 0, run_over: bool = fa
 		for i in range(available.size() - 1, -1, -1):
 			if str(available[i].get("id", "")) == cid:
 				available.remove_at(i)
+				from_board = true
 				break
 	var rnd: int = clampi(current_round, 0, MAX_LOADED_ROUND)
 	entry_dict["accepted_round"] = rnd
-	if int(entry_dict.get("posted_round", 0)) > int(entry_dict["deadline_round"]):
-		entry_dict["posted_round"] = int(entry_dict["deadline_round"])
+	var orig_posted: int = int(entry_dict.get("posted_round", 0))
+	var orig_deadline: int = int(entry_dict["deadline_round"])
+	if orig_posted > orig_deadline:
+		orig_posted = orig_deadline
+		entry_dict["posted_round"] = orig_posted
+	# Refresh board/explicitly-posted offer deadlines relative to accepted_round so offers
+	# sitting on the board still grant their full delivery window upon acceptance.
+	if rnd > orig_posted and (from_board or orig_posted > 0):
+		var lead_rounds: int = maxi(1, orig_deadline - orig_posted)
+		entry_dict["deadline_round"] = mini(MAX_LOADED_ROUND, rnd + lead_rounds)
 	var st: String = current_station.strip_edges().to_lower()
 	if st != "":
 		entry_dict["origin_visited"] = (st == str(entry_dict["origin"]))
@@ -870,12 +937,14 @@ func fulfill_at_station(
 	var fulfilled_list: Array[Dictionary] = []
 	var partial_list: Array[Dictionary] = []
 	var total_reward: int = 0
+	var total_streak_bonus: int = 0
 	var st: String = station.strip_edges().to_lower()
 	if st == "" or not Transit.STATIONS.has(st) or active.is_empty():
 		return {
 			"fulfilled": fulfilled_list,
 			"partial": partial_list,
 			"reward_cr": 0,
+			"streak_bonus_cr": 0,
 			"count": 0,
 		}
 
@@ -896,24 +965,35 @@ func fulfill_at_station(
 				cargo[comm] = left_hold
 			else:
 				cargo.erase(comm)
-			var paid: int = maxi(0, int(c["reward_cr"]))
-			total_reward += paid
+			var base_paid: int = maxi(0, int(c["reward_cr"]))
 			fulfilled_count += 1
+			var s_bps: int = streak_bonus_bps(fulfilled_count)
+			var streak_bonus: int = (base_paid * s_bps / BPS) if (base_paid > 0 and s_bps > 0) else 0
+			var paid: int = base_paid + streak_bonus
+			total_reward += paid
+			total_streak_bonus += streak_bonus
 			var done_copy: Dictionary = c.duplicate(true)
 			done_copy["qty_delivered"] = int(c["qty"])
 			done_copy["qty_remaining"] = 0
 			done_copy["status"] = STATUS_FULFILLED
 			done_copy["fulfilled_round"] = rnd
+			done_copy["streak_bonus_cr"] = streak_bonus
 			done_copy["reward_paid"] = paid
 			fulfilled_list.append(done_copy)
 		elif allow_partial and have > 0:
 			cargo.erase(comm)
-			var paid_part: int = maxi(0, int(c["reward_cr"])) * have / rem
-			var pen_part: int = maxi(0, int(c["penalty_cr"])) * have / rem
+			var cur_reward: int = maxi(0, int(c["reward_cr"]))
+			var cur_pen: int = maxi(0, int(c["penalty_cr"]))
+			var paid_part: int = cur_reward * have / rem
+			var pen_part: int = cur_pen * have / rem
+			var rem_pen: int = maxi(0, cur_pen - pen_part)
+			if cur_pen > 0:
+				var pen_floor: int = maxi(1, mini(cur_pen, maxi(min_partial_penalty_cr(), cur_pen * min_partial_penalty_bps() / BPS)))
+				rem_pen = maxi(rem_pen, pen_floor)
 			c["qty_delivered"] = int(c["qty_delivered"]) + have
 			c["qty_remaining"] = rem - have
-			c["reward_cr"] = maxi(0, int(c["reward_cr"]) - paid_part)
-			c["penalty_cr"] = maxi(0, int(c["penalty_cr"]) - pen_part)
+			c["reward_cr"] = maxi(0, cur_reward - paid_part)
+			c["penalty_cr"] = rem_pen
 			total_reward += paid_part
 			var part_copy: Dictionary = c.duplicate(true)
 			part_copy["delivered_now"] = have
@@ -928,6 +1008,7 @@ func fulfill_at_station(
 		"fulfilled": fulfilled_list,
 		"partial": partial_list,
 		"reward_cr": total_reward,
+		"streak_bonus_cr": total_streak_bonus,
 		"count": fulfilled_list.size(),
 	}
 

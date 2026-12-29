@@ -9,7 +9,7 @@
       "desc": "Expands cargo hold capacity for larger freight runs.",
       "desc_key": "UPG_CARGO_HOLD_DESC",
       "prices": [2500, 5500, 10000],
-      "unlock_rounds": [0, 30, 65],
+      "unlock_rounds": [0, 22, 48],
       "tier_names": [
         "Modular Cargo Pods",
         "Pressurized Freight Bays",
@@ -28,8 +28,8 @@
       "name_key": "UPG_BULKHEADS_NAME",
       "desc": "Cuts storm-delay odds, hull-breach odds, and cargo loss size (30% at T2, 50% at T3).",
       "desc_key": "UPG_BULKHEADS_DESC",
-      "prices": [3000, 7000, 14000],
-      "unlock_rounds": [0, 35, 75],
+      "prices": [1500, 3500, 6500],
+      "unlock_rounds": [0, 25, 55],
       "tier_names": [
         "Double-Wall Frames",
         "Segmented Bulkheads",
@@ -51,7 +51,7 @@
       "desc": "Cuts voyage time across Sol lanes, trims 3-round trips, and lowers fuel burn at higher tiers.",
       "desc_key": "UPG_THRUSTERS_DESC",
       "prices": [4000, 9000, 16000],
-      "unlock_rounds": [10, 45, 85],
+      "unlock_rounds": [10, 28, 52],
       "tier_names": [
         "Turnaround Thrusters",
         "High-Impulse Burn Loops",
@@ -72,8 +72,8 @@
       "name_key": "UPG_TRANSPONDERS_NAME",
       "desc": "Masks ship transponders to evade corridor piracy and privateer raids.",
       "desc_key": "UPG_TRANSPONDERS_DESC",
-      "prices": [3500, 8000, 15000],
-      "unlock_rounds": [0, 40, 80],
+      "prices": [1800, 4000, 7500],
+      "unlock_rounds": [0, 26, 56],
       "tier_names": [
         "Baffle Plating",
         "False-ID Beacons",
@@ -84,7 +84,9 @@
         "UPG_TRANSPONDERS_T2",
         "UPG_TRANSPONDERS_T3"
       ],
-      "piracy_odds_bps": [7000, 4500, 2500]
+      "piracy_odds_bps": [7000, 4500, 2500],
+      "toll_discount_bps": [2000, 4000, 6500],
+      "heat_gain_bps": [8500, 7000, 5000]
     }
   ],
   "aliases": {

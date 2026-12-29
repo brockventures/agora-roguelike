@@ -15,7 +15,8 @@ extends RefCounted
 ##                     cuts hull-breach cargo loss size by 30% at T2 and 50% at T3)
 ##   3. thrusters    - Thruster Overdrive (x0.85 / x0.70 / x0.55 voyage time; engine_tier
 ##                     [1, 2, 3] trims 1 round off 3+ round routes and cuts fuel burn 40% at T2+)
-##   4. transponders - Decoy Transponders (x0.70 / x0.45 / x0.25 piracy raid odds)
+##   4. transponders - Decoy Transponders (x0.70 / x0.45 / x0.25 piracy raid odds;
+##                     20% / 40% / 65% toll discount; x0.85 / x0.70 / x0.50 heat gain)
 
 const DATA_PATH: String = "res://data/upgrades.json"
 const BPS: int = 10000
@@ -67,7 +68,7 @@ static func _fallback() -> Dictionary:
 				"desc": "Expands cargo hold capacity for larger freight runs.",
 				"desc_key": "UPG_CARGO_HOLD_DESC",
 				"prices": [2500, 5500, 10000],
-				"unlock_rounds": [0, 30, 65],
+				"unlock_rounds": [0, 22, 48],
 				"tier_names": ["Modular Cargo Pods", "Pressurized Freight Bays", "Orbital Bulk Hold"],
 				"tier_name_keys": ["UPG_CARGO_HOLD_T1", "UPG_CARGO_HOLD_T2", "UPG_CARGO_HOLD_T3"],
 				"cargo_bonus": [50, 125, 250],
@@ -78,8 +79,8 @@ static func _fallback() -> Dictionary:
 				"name_key": "UPG_BULKHEADS_NAME",
 				"desc": "Cuts storm-delay odds, hull-breach odds, and cargo loss size (30% at T2, 50% at T3).",
 				"desc_key": "UPG_BULKHEADS_DESC",
-				"prices": [3000, 7000, 14000],
-				"unlock_rounds": [0, 35, 75],
+				"prices": [1500, 3500, 6500],
+				"unlock_rounds": [0, 25, 55],
 				"tier_names": ["Double-Wall Frames", "Segmented Bulkheads", "Reinforced Hull Vault"],
 				"tier_name_keys": ["UPG_BULKHEADS_T1", "UPG_BULKHEADS_T2", "UPG_BULKHEADS_T3"],
 				"hazard_odds_bps": [7500, 4500, 2500],
@@ -93,7 +94,7 @@ static func _fallback() -> Dictionary:
 				"desc": "Cuts voyage time across Sol lanes, trims 3-round trips, and lowers fuel burn at higher tiers.",
 				"desc_key": "UPG_THRUSTERS_DESC",
 				"prices": [4000, 9000, 16000],
-				"unlock_rounds": [10, 45, 85],
+				"unlock_rounds": [10, 28, 52],
 				"tier_names": ["Turnaround Thrusters", "High-Impulse Burn Loops", "Overdrive Fusion Torch"],
 				"tier_name_keys": ["UPG_THRUSTERS_T1", "UPG_THRUSTERS_T2", "UPG_THRUSTERS_T3"],
 				"transit_ticks_bps": [8500, 7000, 5500],
@@ -105,11 +106,13 @@ static func _fallback() -> Dictionary:
 				"name_key": "UPG_TRANSPONDERS_NAME",
 				"desc": "Masks ship transponders to evade corridor piracy and privateer raids.",
 				"desc_key": "UPG_TRANSPONDERS_DESC",
-				"prices": [3500, 8000, 15000],
-				"unlock_rounds": [0, 40, 80],
+				"prices": [1800, 4000, 7500],
+				"unlock_rounds": [0, 26, 56],
 				"tier_names": ["Baffle Plating", "False-ID Beacons", "Ghost-Signal Transponder Array"],
 				"tier_name_keys": ["UPG_TRANSPONDERS_T1", "UPG_TRANSPONDERS_T2", "UPG_TRANSPONDERS_T3"],
 				"piracy_odds_bps": [7000, 4500, 2500],
+				"toll_discount_bps": [2000, 4000, 6500],
+				"heat_gain_bps": [8500, 7000, 5000],
 			},
 		],
 		"aliases": {
@@ -432,6 +435,32 @@ func engine_fuel(base_fuel: int) -> int:
 ## Piracy raid odds multiplier in bps (10000 = x1.0) from Decoy Transponders.
 func piracy_odds_bps() -> int:
 	return _tier_int(_raw_entry(ID_TRANSPONDERS), "piracy_odds_bps", tier(ID_TRANSPONDERS), BPS)
+
+
+## Progressive toll discount in bps (0..10000) from Decoy Transponders.
+func toll_discount_bps() -> int:
+	return clampi(_tier_int(_raw_entry(ID_TRANSPONDERS), "toll_discount_bps", tier(ID_TRANSPONDERS), 0), 0, BPS)
+
+
+## Progressive baron heat gain multiplier in bps (10000 = x1.0) from Decoy Transponders.
+func heat_gain_bps() -> int:
+	return clampi(_tier_int(_raw_entry(ID_TRANSPONDERS), "heat_gain_bps", tier(ID_TRANSPONDERS), BPS), 0, BPS)
+
+
+## Applies Decoy Transponders toll mitigation to `base_toll`.
+func apply_toll_discount(base_toll: int) -> int:
+	if base_toll <= 0:
+		return base_toll
+	var disc: int = toll_discount_bps()
+	return base_toll if disc <= 0 else maxi(0, base_toll * (BPS - disc) / BPS)
+
+
+## Applies Decoy Transponders heat mitigation to a positive heat increase `base_heat`.
+func apply_heat_gain(base_heat: int) -> int:
+	if base_heat <= 0:
+		return base_heat
+	var mult: int = heat_gain_bps()
+	return base_heat if mult >= BPS else maxi(1, base_heat * mult / BPS)
 
 
 ## Python agora/upgrades.py UpgradeDesk.factor() parity helper.

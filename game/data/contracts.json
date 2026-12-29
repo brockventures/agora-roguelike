@@ -12,6 +12,13 @@
   "oversized_prob_bps": 3500,
   "first_penalty_bps": 2500,
   "penalty_bps": 5000,
+  "min_margin_cr": 100,
+  "min_margin_bps": 1000,
+  "min_partial_penalty_bps": 2500,
+  "min_partial_penalty_cr": 50,
+  "streak_start_count": 3,
+  "streak_step_bps": 500,
+  "streak_max_bps": 2500,
   "contracts": [
     {
       "id": "ceres_earth_ore",

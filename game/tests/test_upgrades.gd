@@ -113,7 +113,7 @@ func test_m0_loop_buy_selected_upgrade_docked_via_handle_action() -> String:
 		return "upgrade_purchased signal mismatch: %s" % str(purchased_events)
 	if not handled_actions.has(M0Loop.ACT_SUBMIT):
 		return "ACT_SUBMIT was not emitted on action_handled"
-	# Tier 2 of cargo_hold unlocks at round 30: immediate second press at round 0 must refuse.
+	# Tier 2 of cargo_hold unlocks at round 22: immediate second press at round 0 must refuse.
 	if lp.handle_action(M0Loop.ACT_SUBMIT) or rc.cr != 20000 - expected_price:
 		return "locked tier 2 must not be purchasable at round 0"
 	var cat: Array[Dictionary] = FleetView.upgrade_catalog(rc)
@@ -134,7 +134,7 @@ func test_m0_loop_upgrade_purchase_guards_locked_funds_transit_and_bankruptcy() 
 		return "expected thrusters at cursor 2, got %s" % lp.selected_upgrade_id()
 	if lp.handle_action(M0Loop.ACT_SUBMIT) or rc.upgrades != null:
 		return "locked thrusters must be refused at round 0 without allocating upgrades"
-	# Move back to bulkheads (index 1, price 3000) with insufficient CR.
+	# Move back to bulkheads (index 1, price 1500) with insufficient CR.
 	lp.handle_action(M0Loop.ACT_LEFT)
 	rc.cr = 500
 	if lp.handle_action(M0Loop.ACT_SUBMIT) or rc.upgrades != null:
@@ -324,7 +324,7 @@ func test_tier3_differentiation_and_fallback_parity() -> String:
 	for i in data_rows.size():
 		var dr: Dictionary = data_rows[i]
 		var fr: Dictionary = fb_rows[i]
-		for k in ["id", "name", "desc", "tier_names", "loss_size_bps", "delay_odds_bps", "engine_tier"]:
+		for k in ["id", "name", "desc", "tier_names", "prices", "unlock_rounds", "loss_size_bps", "delay_odds_bps", "engine_tier", "toll_discount_bps", "heat_gain_bps"]:
 			if not dr.has(k):
 				continue
 			if dr[k] is Array and fr.get(k) is Array:
@@ -337,4 +337,52 @@ func test_tier3_differentiation_and_fallback_parity() -> String:
 						return "upgrades fallback mismatch at %s.%s[%d]: %s vs %s" % [str(dr["id"]), k, j, str(da[j]), str(fa[j])]
 			elif dr[k] != fr.get(k):
 				return "upgrades fallback mismatch at %s.%s: %s vs %s" % [str(dr["id"]), k, str(dr[k]), str(fr.get(k))]
+	return "ok"
+
+
+func test_midgame_unlocks_roi_repricing_and_transponder_mitigation() -> String:
+	# T3 unlock rounds for cargo_hold and thrusters sit inside the playable midgame arc (<= 55).
+	if Upgrades.unlock_round(Upgrades.ID_CARGO_HOLD, 3) > 55 or Upgrades.unlock_round(Upgrades.ID_THRUSTERS, 3) > 55:
+		return "T3 unlocks too late: cargo_hold=%d thrusters=%d" % [
+			Upgrades.unlock_round(Upgrades.ID_CARGO_HOLD, 3),
+			Upgrades.unlock_round(Upgrades.ID_THRUSTERS, 3),
+		]
+	# Bulkheads & Transponders repriced strictly below legacy [3000,7000,14000] / [3500,8000,15000].
+	var old_bulk: Array[int] = [3000, 7000, 14000]
+	var old_trans: Array[int] = [3500, 8000, 15000]
+	for t in [1, 2, 3]:
+		if Upgrades.price_for_tier(Upgrades.ID_BULKHEADS, t) >= old_bulk[t - 1]:
+			return "bulkheads T%d price not lowered for ROI: %d" % [t, Upgrades.price_for_tier(Upgrades.ID_BULKHEADS, t)]
+		if Upgrades.price_for_tier(Upgrades.ID_TRANSPONDERS, t) >= old_trans[t - 1]:
+			return "transponders T%d price not lowered for ROI: %d" % [t, Upgrades.price_for_tier(Upgrades.ID_TRANSPONDERS, t)]
+	# Progressive T2/T3 unlock schedule stays strictly increasing and distinct across lines.
+	var seen_mid: Dictionary = {}
+	for uid in Upgrades.ids():
+		var u1: int = Upgrades.unlock_round(uid, 1)
+		var u2: int = Upgrades.unlock_round(uid, 2)
+		var u3: int = Upgrades.unlock_round(uid, 3)
+		if not (u1 < u2 and u2 < u3):
+			return "unlock rounds not strictly increasing for %s: %d, %d, %d" % [uid, u1, u2, u3]
+		for u in [u2, u3]:
+			if seen_mid.has(u):
+				return "duplicate midgame unlock round %d for %s and %s" % [u, uid, str(seen_mid[u])]
+			seen_mid[u] = uid
+	# Decoy Transponders progressive toll and heat mitigation.
+	var tr := Upgrades.new()
+	if tr.toll_discount_bps() != 0 or tr.heat_gain_bps() != 10000:
+		return "unowned transponders should have 0 toll discount / 10000 heat_gain_bps"
+	if tr.apply_toll_discount(25) != 25 or tr.apply_heat_gain(4) != 4:
+		return "unowned transponders must leave toll and heat unchanged"
+	var want_toll_bps: Array[int] = [2000, 4000, 6500]
+	var want_toll_25: Array[int] = [20, 15, 8]
+	var want_heat_bps: Array[int] = [8500, 7000, 5000]
+	var want_heat_4: Array[int] = [3, 2, 2]
+	for t in [1, 2, 3]:
+		tr.record_purchase(Upgrades.ID_TRANSPONDERS, Upgrades.unlock_round(Upgrades.ID_TRANSPONDERS, t))
+		if tr.toll_discount_bps() != want_toll_bps[t - 1] or tr.apply_toll_discount(25) != want_toll_25[t - 1]:
+			return "transponders T%d toll mismatch: bps=%d toll(25)=%d" % [t, tr.toll_discount_bps(), tr.apply_toll_discount(25)]
+		if tr.heat_gain_bps() != want_heat_bps[t - 1] or tr.apply_heat_gain(4) != want_heat_4[t - 1]:
+			return "transponders T%d heat mismatch: bps=%d heat(4)=%d" % [t, tr.heat_gain_bps(), tr.apply_heat_gain(4)]
+	if tr.apply_toll_discount(0) != 0 or tr.apply_heat_gain(0) != 0:
+		return "zero toll/heat must stay zero with transponders"
 	return "ok"
