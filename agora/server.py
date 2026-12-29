@@ -2158,7 +2158,7 @@ class AgoraHTTPHandler(BaseHTTPRequestHandler):
                     'aerial': 'Zenith Drift Overwatch'
                 },
                 'markdown': raw_markdown,
-                'docs_url': 'https://github.com/brockventures/market-sandbox/blob/main/docs/rules-of-engagement.md'
+                'docs_url': 'https://github.com/brockventures/agora-roguelike/blob/main/docs/rules-of-engagement.md'
             })
         elif path == '/galnet/feed':
             engine = self.galnet_engine or (self.referee.galnet if self.referee else None)

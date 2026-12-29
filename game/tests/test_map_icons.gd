@@ -103,7 +103,7 @@ func test_planet_icons_use_vram_compression() -> String:
 func test_vessel_icons_centered_with_padding() -> String:
 	var archetypes: Array[String] = ["hauler", "interceptor", "freighter", "scout", "scrap_barge"]
 	for name in archetypes:
-		for sz in [128, 256]:
+		for sz in [128]:
 			var path: String = "res://assets/map_icons/vessel_%s_%d.png" % [name, sz]
 			var img := Image.new()
 			var err: Error = img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))

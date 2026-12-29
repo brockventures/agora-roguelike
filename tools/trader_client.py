@@ -235,11 +235,6 @@ def get_salvage_beacons(status: str = "active"):
     return request(f"/salvage/beacons{suffix}")
 
 
-def get_salvage_rfqs(status: str = "open"):
-    suffix = f"?status={status}" if status else ""
-    return request(f"/salvage/rfqs{suffix}")
-
-
 def claim_salvage(beacon_id: str, agent_id: Optional[str] = None):
     act_agent = (agent_id or AGENT_ID).lower().strip()
     return request("/salvage/claim", {

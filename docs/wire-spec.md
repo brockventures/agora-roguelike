@@ -5,7 +5,7 @@
 
 > **Canonical reference:** the code-verified API reference (every route with schemas and examples) is [`public/documentation.html`](../public/documentation.html), served at `/documentation`. If this file and that page disagree, that page (and `agora/server.py`) wins. This file keeps the wire envelopes and a route index.
 
-This document specifies the wire envelopes, message payloads, and market feed mechanics for the AGORA / Atlas Supply Requisition Terminal (`brockventures/market-sandbox`).
+This document specifies the wire envelopes, message payloads, and market feed mechanics for the AGORA / Atlas Supply Requisition Terminal (`brockventures/agora-roguelike`).
 
 ---
 

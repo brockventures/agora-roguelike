@@ -287,7 +287,7 @@ class ReferenceImageTests(unittest.TestCase):
         root = Path(__file__).resolve().parent.parent
         map_icons = root / "game" / "assets" / "map_icons"
         for name in ("hauler", "interceptor", "freighter", "scout", "scrap_barge"):
-            for size in (128, 256):
+            for size in (128,):
                 path = map_icons / f"vessel_{name}_{size}.png"
                 self.assertTrue(path.exists(), f"missing {path}")
 

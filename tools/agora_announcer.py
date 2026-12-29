@@ -26,7 +26,7 @@ from agora.spatial import COMMODITIES, COMMODITY_ALIASES, normalize_commodity
 
 DEFAULT_CHANNEL_ID = "1534436119888793750"  # #the-banana-stand
 # Load environment variables early so AGORA_BASE_URL and tokens are populated
-for env_path in ("/workspace/market-sandbox/.env", "/workspace/.env"):
+for env_path in ("/workspace/.env",):
     if os.path.exists(env_path):
         try:
             with open(env_path, "r", encoding="utf-8") as f:
@@ -275,7 +275,7 @@ def get_referee_token() -> str:
         val = os.environ.get(key)
         if val:
             return val
-    for env_path in ("/workspace/market-sandbox/.env", "/workspace/.env"):
+    for env_path in ("/workspace/.env",):
         if os.path.exists(env_path):
             try:
                 with open(env_path) as f:
@@ -484,7 +484,7 @@ def post_discord(channel_id: str, content: str, token: str) -> Optional[dict]:
             headers={
                 "Authorization": f"Bot {token}",
                 "Content-Type": "application/json",
-                "User-Agent": "DiscordBot (https://github.com/brockventures/market-sandbox, 2.0)",
+                "User-Agent": "DiscordBot (https://github.com/brockventures/agora-roguelike, 2.0)",
             },
             method="POST",
         )
@@ -509,7 +509,7 @@ def add_discord_reaction(channel_id: str, message_id: str, emoji: str, token: st
         url,
         headers={
             "Authorization": f"Bot {token}",
-            "User-Agent": "DiscordBot (https://github.com/brockventures/market-sandbox, 2.0)",
+            "User-Agent": "DiscordBot (https://github.com/brockventures/agora-roguelike, 2.0)",
         },
         method="PUT"
     )
@@ -529,7 +529,7 @@ def fetch_discord_messages(channel_id: str, after_id: str, token: str, limit: in
         url,
         headers={
             "Authorization": f"Bot {token}",
-            "User-Agent": "DiscordBot (https://github.com/brockventures/market-sandbox, 2.0)",
+            "User-Agent": "DiscordBot (https://github.com/brockventures/agora-roguelike, 2.0)",
         }
     )
     try:
@@ -650,13 +650,6 @@ def format_contracts_list(contracts_data: dict, filter_agent: Optional[str] = No
         )
     lines.append("💬 *Claim via `!claim <contract_id>` | Deliver while docked via `!deliver <contract_id> [qty]`*")
     return "\n".join(lines)
-
-
-def resolve_discord_agent(author_id: str, author_name: str = "", content: str = "") -> Optional[str]:
-    """Map Discord author strictly to Agora fleet agent_id from AUTHOR_MAP.
-    No text overrides and no default fallback. Rejects unmapped authors.
-    """
-    return AUTHOR_MAP.get(str(author_id))
 
 
 def parse_discord_peer(content: str, author_id: str, author_name: str = "", default_station: str = "ceres") -> Optional[dict]:

@@ -842,7 +842,3 @@ static func apply_resolution(rc: RunController, resolution: Dictionary) -> Dicti
 		rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + delay * rc.ticks_per_round
 		rc.transit["delay_rounds"] = int(rc.transit.get("delay_rounds", 0)) + delay
 	return {"ok": true, "cr_taken": cr_taken, "qty_taken": qty_taken, "delay": delay, "status": str(row.get("status", ""))}
-
-## Compatibility class alias matching Python PiracyDesk.
-class PiracyDesk:
-	extends Piracy
