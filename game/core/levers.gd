@@ -42,6 +42,8 @@ extends RefCounted
 ## outright before it can leave the corp insolvent.
 
 const PLAYER: String = "player"
+## Rounds a corner stays on the book after the player departs or sells below hold_qty.
+const CORNER_PERSIST_ROUNDS: int = 2
 
 const DEFAULTS: Dictionary = {
 	"corner": {"hold_qty": 60, "cover_qty": 100, "squeeze_bps": 5000, "ask_depth_bps": 4000},
@@ -194,17 +196,29 @@ static func mods(w: Barons, id: String) -> Array:
 	var anchor: String = _anchor(w, id)
 	var cfg: Dictionary = settings(w)
 	var press: Dictionary = pressure(w, id)
-	var keys: Array = press.keys()
-	keys.sort()
-	for c in keys:
-		if int(press[c]) > 0:
-			out.append({"station": anchor, "commodity": str(c), "price_bps": -int(press[c])})
 	var cr: Dictionary = crashes(w, id)
-	keys = cr.keys()
+	# Apply sell pressure and margin-call crash asymmetrically to the bid side by
+	# offsetting ask_price_bps back up to >= normal (preventing self-crash ask arbitrage).
+	var drops: Dictionary = {}
+	for c in press:
+		if int(press[c]) > 0:
+			drops[str(c)] = int(drops.get(str(c), 0)) + int(press[c])
+	var crash_bps: int = int(cfg["margin"]["crash_bps"])
+	for c in cr:
+		if int(cr[c]) > 0:
+			drops[str(c)] = int(drops.get(str(c), 0)) + crash_bps
+	var keys: Array = drops.keys()
 	keys.sort()
 	for c in keys:
-		if int(cr[c]) > 0:
-			out.append({"station": anchor, "commodity": str(c), "price_bps": -int(cfg["margin"]["crash_bps"])})
+		var drop_bps: int = int(drops[c])
+		if drop_bps > 0:
+			var eff_mult: int = maxi(1000, 10000 - drop_bps)
+			var ask_offset_bps: int = (10000 * (10000 - eff_mult) + eff_mult - 1) / eff_mult
+			out.append({
+				"station": anchor, "commodity": str(c),
+				"price_bps": -drop_bps,
+				"ask_price_bps": ask_offset_bps,
+			})
 	if s.holder == "":
 		var co: Dictionary = corners(w, id)
 		keys = co.keys()
@@ -255,6 +269,7 @@ static func advance(w: Barons, id: String, round_num: int, rc: RunController) ->
 		events.append_array(_margin_step(w, id))
 	else:
 		s.scratch.erase("corner")
+		s.scratch.erase("corner_decay")
 		s.scratch.erase("credit")
 	_decay_pressure(s)
 	return events
@@ -294,12 +309,16 @@ static func _corner_step(w: Barons, id: String, rc: RunController) -> Array:
 	var s: BaronState = _s(w, id)
 	var cfg: Dictionary = settings(w)["corner"]
 	var before: Dictionary = corners(w, id)
+	var decay_before: Dictionary = BaronState.int_map(s.scratch.get("corner_decay", {}))
+	var active: Dictionary = {}
 	var now: Dictionary = {}
+	var decay_now: Dictionary = {}
 	if rc != null and rc.docked_at == _anchor(w, id) and not rc.is_in_transit():
 		for c in float_commodities(w, id):
 			if int(rc.cargo.get(c, 0)) >= int(cfg["hold_qty"]):
+				active[c] = true
 				now[c] = int(before.get(c, 0)) + 1
-	for c in now:
+	for c in active:
 		var cc: Dictionary = cover_cost(w, id, c)
 		s.inventory[c] = int(s.inventory.get(c, 0)) - int(cc["from_stock"])
 		var cost: int = int(cc["cost"])
@@ -312,13 +331,25 @@ static func _corner_step(w: Barons, id: String, rc: RunController) -> Array:
 			"from_stock": int(cc["from_stock"]), "cost": cost, "unpaid": cost - paid,
 		})
 		Heat.raise(w, id, int(Heat.settings(w)["corner_round"]))  # a corner round charged hurts it
-	for c in before:
-		if not now.has(c):
+	var bkeys: Array = before.keys()
+	bkeys.sort()
+	for c in bkeys:
+		if active.has(c):
+			continue
+		var left: int = int(decay_before[c]) - 1 if decay_before.has(c) else CORNER_PERSIST_ROUNDS
+		if left > 0:
+			now[c] = int(before[c])
+			decay_now[c] = left
+		else:
 			events.append({"kind": "lever_corner_end", "baron": id, "commodity": c})
 	if now.is_empty():
 		s.scratch.erase("corner")
 	else:
 		s.scratch["corner"] = now
+	if decay_now.is_empty():
+		s.scratch.erase("corner_decay")
+	else:
+		s.scratch["corner_decay"] = decay_now
 	return events
 
 
@@ -499,6 +530,7 @@ static func cancel_baron(w: Barons, id: String) -> void:
 	if s == null:
 		return
 	s.scratch.erase("corner")
+	s.scratch.erase("corner_decay")
 	s.scratch.erase("credit")
 
 

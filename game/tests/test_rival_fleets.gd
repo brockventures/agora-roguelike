@@ -35,8 +35,13 @@ const EMBER: String = "ember_haulage"
 ## -> 6717ad12eddd82f50d67441e4b7e605c3ad91910cdd91db9a93feffde8c41507, seed 7
 ## 3b5e2aeac7f6859a1a2f7ffd3c025a9958b278e788352bac5a0c43b91d64b711
 ## -> 39fe568966edf560d32ce51f88f1cb59aec1b031af1e3bc6d3569e046b3eeb5d.
-const RIVAL_WORLD_HASH_SEED_84 := "6717ad12eddd82f50d67441e4b7e605c3ad91910cdd91db9a93feffde8c41507"
-const RIVAL_WORLD_HASH_SEED_7 := "39fe568966edf560d32ce51f88f1cb59aec1b031af1e3bc6d3569e046b3eeb5d"
+## Economy audit Part A (#228, #233, #238, #252: rival corridor piracy + hauler trait + fair fill tie-break):
+## seed 84 6717ad12eddd82f50d67441e4b7e605c3ad91910cdd91db9a93feffde8c41507
+## -> 6d2694723ebf80a248cec48f8b7220d15eefe2fbcba2d9bfd61fa30d107ec28a, seed 7
+## 39fe568966edf560d32ce51f88f1cb59aec1b031af1e3bc6d3569e046b3eeb5d
+## -> a2ece0eb8576f5a60bed1fb47843dd92512c12426bbf2357e5d4e440cfcec41b.
+const RIVAL_WORLD_HASH_SEED_84 := "6d2694723ebf80a248cec48f8b7220d15eefe2fbcba2d9bfd61fa30d107ec28a"
+const RIVAL_WORLD_HASH_SEED_7 := "a2ece0eb8576f5a60bed1fb47843dd92512c12426bbf2357e5d4e440cfcec41b"
 
 
 func _json(d: Dictionary) -> Dictionary:
@@ -798,4 +803,86 @@ func test_plan_skips_spread_negative_route_even_when_mid_is_positive() -> String
 	m.books["mars:ORE"] = thin_ob
 	if not Rivals.plan(w, f, m, 0).is_empty():
 		return "expected fleet to skip thin-bid trap where 60 units cannot profitably sell into 1 bid"
+	return "ok"
+
+
+func test_hauler_trait_has_bonus_capacity_and_decide_chance() -> String:
+	var c := _world(84)
+	var w: Barons = c["w"]
+	var hauler_cap: int = Rivals.capacity_for(w, w.rival(EMBER))
+	var other_cap: int = Rivals.capacity_for(w, w.rival(BLACKWATER))
+	if hauler_cap != 90 or other_cap != 60:
+		return "expected hauler=90 vs other=60 capacity, got %d vs %d" % [hauler_cap, other_cap]
+	if Rivals.decide_chance_for(w, EMBER) <= Rivals.decide_chance_for(w, BLACKWATER):
+		return "expected hauler decide chance > non-hauler: %d vs %d" % [Rivals.decide_chance_for(w, EMBER), Rivals.decide_chance_for(w, BLACKWATER)]
+	return "ok"
+
+
+func test_sponsor_bounty_wires_piracy_roll_and_can_reach_rival_bankrupt() -> String:
+	var c := _world(84, {"decide_chance_bps": 10000})
+	var rc: RunController = c["rc"]
+	var w: Barons = c["w"]
+	var m: StationMarket = c["m"]
+	rc.cr = 50000
+	var f: RivalFleet = w.rival(EMBER)
+	f.at = "mars"
+	f.cr = 5000
+	var sp: Dictionary = w.sponsor_bounty(rc, EMBER)
+	if not bool(sp.get("ok", false)):
+		return "sponsor_bounty failed: %s" % str(sp)
+	var contract_before: Dictionary = w.bounty_on_fleet(EMBER, 1)
+	if contract_before.is_empty():
+		return "missing bounty contract on ember_haulage"
+	var saw_pirated: bool = false
+	var saw_bankrupt: bool = false
+	f.cr = 6000  # solvent with 60 MACHINERY cargo (liq ~6636 >= debt 6000)
+	var start_cr: int = f.cr
+	for r in range(1, 60):
+		f.at = "mars"
+		f.route = {}
+		f.cargo = {"MACHINERY": 60}
+		var evs: Array = []
+		Rivals._sail(w, f, {"destination": "ceres", "commodity": "MACHINERY", "qty": 1, "limit": 999, "score": 100, "fuel_cr": 0, "fuel_units": 0, "toll_cr": 0, "rounds": 1}, m, r, evs, rc)
+		for e in evs:
+			if str(e.get("kind", "")) == "rival_pirated" and str(e.get("fleet", "")) == EMBER:
+				saw_pirated = true
+		for he in Rivals.advance_health(w, r):
+			if str(he.get("kind", "")) == "rival_bankrupt" and str(he.get("fleet", "")) == EMBER:
+				saw_bankrupt = true
+				break
+		if saw_bankrupt:
+			break
+	if not saw_pirated:
+		return "expected rival_pirated event when bounty-sponsored fleet sailed"
+	if f.cr >= start_cr:
+		return "expected piracy ransoms to drain fleet CR from %d, got %d" % [start_cr, f.cr]
+	if not saw_bankrupt:
+		return "expected sustained piracy to push fleet to rival_bankrupt"
+	return "ok"
+
+
+func test_press_tips_include_destination_commodity_and_crisis_preview() -> String:
+	var p := MetaProfile.new()
+	p.consultants = ["press"] as Array[String]
+	var rc := RunController.new(p, 84, null, {}, TPR)
+	rc.world = Barons.for_new_run()
+	rc.crisis_deck = CrisisDeck.new(rc.run_seed)
+	var m := StationMarket.new()
+	m.set_world(rc.world)
+	m.set_world_mods(rc.world.market_mods())
+	var found: Dictionary = {}
+	for rd in range(1, 30):
+		var tips: Array = Rivals.press_tips(rc.world, rd, rc, m)
+		if not tips.is_empty():
+			found = tips[0]
+			break
+	if found.is_empty():
+		return "no press tips generated across 30 rounds"
+	for key in ["destination", "commodity", "crisis_preview"]:
+		if not found.has(key):
+			return "press tip missing '%s': %s" % [key, str(found)]
+	if not (found["crisis_preview"] is Dictionary) or not (found["crisis_preview"] as Dictionary).has("odds_bps"):
+		return "press tip crisis_preview malformed: %s" % str(found["crisis_preview"])
+	if str(found["destination"]) == "" or str(found["commodity"]) == "":
+		return "expected non-empty destination and commodity with market passed: %s" % str(found)
 	return "ok"

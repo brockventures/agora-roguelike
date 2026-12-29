@@ -255,9 +255,14 @@ func desk() -> Piracy:
 
 ## The privateer contract standing against the player at `round_num` as a copy, {} when none.
 func bounty_on_player(round_num: int) -> Dictionary:
+	return bounty_on_fleet(StationMarket.PLAYER_ID, round_num)
+
+
+## The privateer contract standing against `target_id` at `round_num` as a copy, {} when none.
+func bounty_on_fleet(target_id: String, round_num: int) -> Dictionary:
 	if _desk == null:
 		return {}
-	var c = _desk.active_contract(StationMarket.PLAYER_ID, round_num)
+	var c = _desk.active_contract(target_id, round_num)
 	return (c as Dictionary).duplicate() if c is Dictionary else {}
 
 

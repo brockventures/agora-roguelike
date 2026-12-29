@@ -1012,3 +1012,110 @@ func test_sol_central_call_auction_sell_respects_treasury_floor() -> String:
 	if _kinds(ev2, SOL).has("auction_clear") or rc.cr != cr1 or int(rc.cargo.get(com2, 0)) != 10:
 		return "insolvent call auction paid SELL proceeds: ev=%s cr=%d->%d cargo=%s" % [str(_kinds(ev2, SOL)), cr1, rc.cr, str(rc.cargo)]
 	return "ok"
+
+
+# --- Chunk 1 (#228, #233, #238, #252): rent gating, bankrupt parity, fair fill tie-break ---
+
+func test_rescue_phase3_gates_baron_rent_payouts_to_stabiliser_rate() -> String:
+	var c := _ctx(21, 1000)
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	for id in [ARES, TITAN, SOL]:
+		w.state(id).holder = Takeover.PLAYER
+	rc.rescue = RescueProject.open_new(1)
+	# Advance to Phase 3 (Containment Shell done -> keep_bps = 1500 = 15%).
+	rc.rescue.phase = 3
+	rc.rescue.keep_bps = 1500
+	rc.sync_rent_bonus()
+	var per_round_rent: int = 0
+	for id in [ARES, TITAN, SOL]:
+		per_round_rent += Takeover.rent(w, id)
+	var cr0: int = rc.cr
+	for r in range(1, 21):
+		_boundary(c, r)
+	# Across 20 rounds at 15% keep_bps, exactly 3 rounds pay out (rounds 7, 14, 20).
+	var paid_rounds: int = (rc.cr - cr0) / maxi(1, per_round_rent)
+	if paid_rounds != 3 or rc.cr != cr0 + 3 * per_round_rent:
+		return "expected 3 rent payouts in 20 rounds at keep_bps=1500, got %d (delta %d vs %d)" % [paid_rounds, rc.cr - cr0, 3 * per_round_rent]
+	# With no rescue project attached, every round pays rent.
+	rc.rescue = null
+	rc.sync_rent_bonus()
+	var plain_rent_total: int = 0
+	for id in [ARES, TITAN, SOL]:
+		plain_rent_total += Takeover.rent(w, id)
+	var cr1: int = rc.cr
+	for r in range(21, 26):
+		_boundary(c, r)
+	if rc.cr != cr1 + 5 * plain_rent_total:
+		return "expected full rent every round without rescue: got %d want %d" % [rc.cr - cr1, 5 * plain_rent_total]
+	return "ok"
+
+
+func test_bankrupt_settlement_grants_policy_monopoly_and_assumes_unpaid_debt() -> String:
+	var c := _ctx(21, 100000)
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	rc.attach_policies()
+	# Player holds 2 of 3 barons already; Ares goes bankrupt to player's claim.
+	w.state(TITAN).holder = Takeover.PLAYER
+	w.state(SOL).holder = Takeover.PLAYER
+	var s: BaronState = w.state(ARES)
+	s.treasury_cr = 0
+	s.treasury_shares = 0
+	s.inventory = {}
+	s.strain = 6
+	w.add_debt(ARES, 30000, Takeover.PLAYER)
+	w.add_debt(ARES, 20000, "rival_a")
+	var pr0: int = rc.doomsday.principal_debt
+	var evs: Array = _boundary(c, 1)
+	var bank: Dictionary = {}
+	var tk: Dictionary = {}
+	for e in evs:
+		if str(e.get("kind", "")) == "bankrupt" and str(e.get("baron", "")) == ARES:
+			bank = e
+		elif str(e.get("kind", "")) == "takeover" and str(e.get("baron", "")) == ARES:
+			tk = e
+	if bank.is_empty() or str(bank.get("holder", "")) != Takeover.PLAYER:
+		return "expected player bankruptcy takeover: %s" % str(evs)
+	# Unpaid rival debt (20000) + round-1 upkeep shortfall (400) = 20400; 50% assumed = 10200.
+	if int(bank.get("debt", 0)) != 10200 or rc.doomsday.principal_debt != pr0 + 10200:
+		return "expected 10200 assumed debt on bankrupt takeover: bank=%s principal=%d" % [str(bank), rc.doomsday.principal_debt]
+	if tk.is_empty() or int(tk.get("debt", 0)) != 10200:
+		return "expected companion takeover event from advance(): %s" % str(evs)
+	if not rc.has_monopoly():
+		return "expected monopoly achieved after bankrupt settlement of 3rd baron"
+	if rc.policies.pending() <= 0:
+		return "expected takeover policy pick granted on bankrupt settlement"
+	return "ok"
+
+
+func test_fill_with_round_uses_fair_pro_rata_tie_break_without_player_bias() -> String:
+	var bids := [
+		{"buyer": "blackwater_lines", "qty": 60, "max_price": 10},
+		{"buyer": "player", "qty": 60, "max_price": 10},
+	]
+	var r: Dictionary = Takeover.fill(bids, 100, 5, 1)
+	if int(r["sold"]) != 100 or int(r["price"]) != 10:
+		return "unexpected sold/price: %s" % str(r)
+	var by_buyer: Dictionary = {}
+	for f in r["fills"]:
+		by_buyer[str(f["buyer"])] = int(f["qty"])
+	if int(by_buyer.get("player", 0)) != 50 or int(by_buyer.get("blackwater_lines", 0)) != 50:
+		return "expected fair 50/50 split on tied bids, got %s" % str(by_buyer)
+	# Odd lot (101): extra 1 share rotates deterministically across rounds instead of always going to blackwater_lines.
+	var player_won_extra: bool = false
+	var rival_won_extra: bool = false
+	for rd in range(1, 25):
+		var r2: Dictionary = Takeover.fill(bids, 101, 5, rd)
+		var bb: Dictionary = {}
+		for f in r2["fills"]:
+			bb[str(f["buyer"])] = int(f["qty"])
+		if int(bb.get("player", 0)) + int(bb.get("blackwater_lines", 0)) != 101:
+			return "round %d lost a share: %s" % [rd, str(bb)]
+		if int(bb.get("player", 0)) == 51:
+			player_won_extra = true
+		elif int(bb.get("blackwater_lines", 0)) == 51:
+			rival_won_extra = true
+	if not player_won_extra or not rival_won_extra:
+		return "remainder tie-break is still biased: player_won=%s rival_won=%s" % [str(player_won_extra), str(rival_won_extra)]
+	return "ok"

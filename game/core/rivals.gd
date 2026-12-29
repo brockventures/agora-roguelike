@@ -45,6 +45,9 @@ const STANCES: Array[String] = ["bold", "cautious"]
 const DEFAULTS: Dictionary = {
 	# Units a fleet can carry.
 	"capacity": 60,
+	# Bulk hauler trait bonus: extra cargo units and higher route-search cadence.
+	"hauler_capacity_bonus": 30,
+	"hauler_decide_bonus_bps": 1500,
 	# Chance an idle fleet looks for a route on a given round, in bps.
 	"decide_chance_bps": 3500,
 	# Chance an idle fleet reacts to the player's departure, in bps.
@@ -98,6 +101,24 @@ static func _draw(prefix: String, id: String, run_seed: int, round_num: int) -> 
 	return NativeDrawSource.new(StableHash.hash32("%s-%s-%d-%d" % [prefix, id, run_seed, round_num]))
 
 
+## Cargo capacity for `f`: bulk haulers carry `hauler_capacity_bonus` extra units.
+static func capacity_for(w: Barons, f: RivalFleet) -> int:
+	var cfg: Dictionary = settings(w)
+	var base: int = int(cfg["capacity"])
+	if f != null and str(w.rival_def(f.id).get("trait", "")) == "hauler":
+		return base + int(cfg["hauler_capacity_bonus"])
+	return base
+
+
+## Per-round route decision odds in bps: haulers sail more aggressively.
+static func decide_chance_for(w: Barons, fleet_id: String) -> int:
+	var cfg: Dictionary = settings(w)
+	var chance_bps: int = int(cfg["decide_chance_bps"])
+	if str(w.rival_def(fleet_id).get("trait", "")) == "hauler":
+		chance_bps = mini(10000, chance_bps + int(cfg["hauler_decide_bonus_bps"]))
+	return chance_bps
+
+
 # --- Reading the books ---
 
 static func _best(market: StationMarket, station: String, commodity: String, side: String) -> int:
@@ -118,7 +139,7 @@ static func _mid(market: StationMarket, station: String, commodity: String) -> i
 ## {destination, commodity, qty, limit, score, fuel_cr, fuel_units, toll_cr, rounds}.
 static func plan(w: Barons, f: RivalFleet, market: StationMarket, round_num: int) -> Dictionary:
 	var cfg: Dictionary = settings(w)
-	var space: int = int(cfg["capacity"]) - f.cargo_units()
+	var space: int = capacity_for(w, f) - f.cargo_units()
 	if space <= 0 or not Transit.STATIONS.has(f.at):
 		return {}
 	var best: Dictionary = {}
@@ -193,21 +214,44 @@ static func advance(w: Barons, round_num: int, rc: RunController, market: Statio
 		if f.cargo_units() > 0:
 			_sell_cargo(f, market, round_num, events)
 		var roll: int = _draw("rival", id, rc.run_seed, round_num).randint(0, 9999)
-		if roll < int(cfg["decide_chance_bps"]):
-			_try_depart(w, f, market, round_num, events)
+		if roll < decide_chance_for(w, id):
+			_try_depart(w, f, market, round_num, events, rc)
 	if rc != null and Commission.has_favour(rc.profile, "press"):
-		events.append_array(press_tips(w, round_num, rc))
+		events.append_array(press_tips(w, round_num, rc, market))
 	return events
 
 
+static func _crisis_preview(rc: RunController, next_round: int) -> Dictionary:
+	if rc == null or rc.crisis_deck == null:
+		return {}
+	var deck: CrisisDeck = rc.crisis_deck
+	var active_ids: Array = []
+	for c in deck.active:
+		if int(c.get("expires_round", 0)) > next_round:
+			active_ids.append(str(c.get("id", "")))
+	active_ids.sort()
+	var tier: String = deck.tier_for_stage(int(rc.doomsday.stage))
+	var band: String = deck.band_for(rc.net_worth())
+	var odds_bps: int = 0
+	if next_round > int(deck.data.get("grace_rounds", 0)) and active_ids.size() < int(deck.data.get("max_active", 1)) and not tier.is_empty():
+		odds_bps = int(roundf(deck.odds(tier, band) * 10000.0))
+	return {
+		"tier": tier,
+		"band": band,
+		"odds_bps": odds_bps,
+		"active": active_ids,
+	}
+
+
 ## Press favour (#149): pure look-ahead at next round's sail roll for fleets docked next round.
-## Never mutates RNG state or books; returns [{kind: "rival_press_tip", fleet, station, next_round}].
-static func press_tips(w: Barons, round_num: int, rc: RunController) -> Array:
+## Never mutates RNG state or books; returns [{kind: "rival_press_tip", fleet, station,
+## next_round, destination, commodity, crisis_preview}].
+static func press_tips(w: Barons, round_num: int, rc: RunController, market: StationMarket = null) -> Array:
 	var tips: Array = []
 	if w == null or rc == null or not Commission.has_favour(rc.profile, "press"):
 		return tips
-	var cfg: Dictionary = settings(w)
 	var next_round: int = round_num + 1
+	var crisis: Dictionary = _crisis_preview(rc, next_round)
 	for id in w.rival_ids():
 		var f: RivalFleet = w.rival(id)
 		if f == null or f.gone:
@@ -218,8 +262,28 @@ static func press_tips(w: Barons, round_num: int, rc: RunController) -> Array:
 				continue
 			dock = str(f.route.get("destination", f.at))
 		var roll: int = _draw("rival", id, rc.run_seed, next_round).randint(0, 9999)
-		if roll < int(cfg["decide_chance_bps"]):
-			tips.append({"kind": "rival_press_tip", "fleet": f.id, "station": dock, "next_round": next_round})
+		if roll < decide_chance_for(w, id):
+			var dest: String = ""
+			var com: String = ""
+			if market != null:
+				var probe: RivalFleet = f
+				if f.in_flight():
+					probe = RivalFleet.new(f.id)
+					probe.cr = f.cr
+					probe.at = dock
+					probe.cargo = {}
+				var p: Dictionary = plan(w, probe, market, next_round)
+				dest = str(p.get("destination", ""))
+				com = str(p.get("commodity", ""))
+			tips.append({
+				"kind": "rival_press_tip",
+				"fleet": f.id,
+				"station": dock,
+				"next_round": next_round,
+				"destination": dest,
+				"commodity": com,
+				"crisis_preview": crisis,
+			})
 	return tips
 
 
@@ -249,7 +313,7 @@ static func react(w: Barons, rc: RunController, market: StationMarket, info: Dic
 		if p.is_empty():
 			continue
 		var n0: int = events.size()
-		_sail(w, f, p, market, round_num, events)
+		_sail(w, f, p, market, round_num, events, rc)
 		if events.size() > n0:
 			events[n0]["reaction"] = true
 			events[n0]["watched"] = str(info.get("origin", ""))
@@ -270,10 +334,10 @@ static func _buy_fuel(f: RivalFleet, market: StationMarket, units: int, mid_cr: 
 	return int(res["cost"]) + (units - filled) * (mid_cr / units)
 
 
-static func _try_depart(w: Barons, f: RivalFleet, market: StationMarket, round_num: int, events: Array) -> void:
+static func _try_depart(w: Barons, f: RivalFleet, market: StationMarket, round_num: int, events: Array, rc: RunController = null) -> void:
 	var p: Dictionary = plan(w, f, market, round_num)
 	if not p.is_empty():
-		_sail(w, f, p, market, round_num, events)
+		_sail(w, f, p, market, round_num, events, rc)
 
 
 static func _quote_fuel(market: StationMarket, station: String, units: int, mid_cr: int) -> int:
@@ -300,7 +364,7 @@ static func _has_fuel_cargo_after_reserve(market: StationMarket, station: String
 	return false
 
 
-static func _sail(w: Barons, f: RivalFleet, p: Dictionary, market: StationMarket, round_num: int, events: Array) -> void:
+static func _sail(w: Barons, f: RivalFleet, p: Dictionary, market: StationMarket, round_num: int, events: Array, rc: RunController = null) -> void:
 	var c: String = str(p["commodity"])
 	var fuel_units: int = int(p.get("fuel_units", 0))
 	var fuel_cr: int = int(p["fuel_cr"])
@@ -357,6 +421,78 @@ static func _sail(w: Barons, f: RivalFleet, p: Dictionary, market: StationMarket
 	f.route = {"origin": origin, "destination": str(p["destination"]), "depart_round": round_num, "arrival_round": round_num + int(p["rounds"]), "commodity": c, "qty": filled}
 	f.last = {"round": round_num, "station": origin, "commodity": c, "side": "BUY", "qty": filled, "price": price}
 	events.append({"kind": "rival_depart", "fleet": f.id, "station": origin, "destination": str(p["destination"]), "commodity": c, "qty": filled, "price": price, "rounds": int(p["rounds"])})
+	if rc != null:
+		_roll_rival_piracy(w, f, origin, str(p["destination"]), c, filled, round_num, rc, events)
+
+
+## Rolls corridor piracy (and any player-sponsored bounty from Barons.sponsor_bounty) when
+## a rival fleet departs. Auto-settles ransom vs cargo surrender on the fleet's own books
+## so sustained piracy or bounties can push a fleet into rival_bankrupt.
+static func _roll_rival_piracy(w: Barons, f: RivalFleet, origin: String, dest: String, commodity: String, qty: int, round_num: int, rc: RunController, events: Array) -> void:
+	var hold_val: int = 0
+	var ckeys: Array = f.cargo.keys()
+	ckeys.sort()
+	for ck in ckeys:
+		hold_val += Piracy.cargo_value(str(ck), int(f.cargo[ck]))
+	if hold_val <= 0:
+		return
+	var rate: Dictionary = Corridors.rating(origin, dest)
+	var contract: Dictionary = w.bounty_on_fleet(f.id, round_num)
+	var has_bounty: bool = not contract.is_empty()
+	var seed_v: int = StableHash.hash32("rival-piracy-%s-%d-%d" % [f.id, rc.run_seed, round_num])
+	var desk := Piracy.new(true, null, null, seed_v)
+	if has_bounty:
+		desk.load_privateer_contracts(w.desk().privateer_contracts())
+	var tid: String = "rival-raid-%s-%d-%s-%s" % [f.id, round_num, origin, dest]
+	var sponsor_cr: Variant = rc.cr if (has_bounty and str(contract.get("sponsor", "")) == StationMarket.PLAYER_ID) else null
+	var res = desk.roll_departure(
+		tid, f.id, origin, dest, bool(rate["belt"]), commodity, qty, false, round_num,
+		"%s/1" % f.id, hold_val, f.cargo_units(), 1.0, 0, 1.0, 0, false,
+		sponsor_cr, 1.0, "", int(rate["piracy_bps"])
+	)
+	if has_bounty:
+		w.desk().load_privateer_contracts(desk.privateer_contracts())
+	if not (res is Dictionary) or not bool(res.get("raided", false)):
+		return
+	var demand: Dictionary = res["demand"]
+	var ransom: int = int(demand["ransom"])
+	var choice: String = "pay" if f.cr >= ransom else "surrender"
+	var out: Dictionary = desk.respond(f.id, tid, choice, f.cr)
+	var row: Dictionary = out.get("payload", {})
+	var paid: int = mini(f.cr, maxi(0, int(row.get("cr_taken", 0))))
+	f.cr -= paid
+	var want_take: int = maxi(0, int(row.get("qty_taken", 0)))
+	var taken: int = 0
+	if want_take > 0:
+		var order: Array = f.cargo.keys()
+		order.sort()
+		if order.has(commodity):
+			order.erase(commodity)
+			order.push_front(commodity)
+		for ck in order:
+			if taken >= want_take:
+				break
+			var have: int = int(f.cargo.get(ck, 0))
+			var take: int = mini(have, want_take - taken)
+			if take <= 0:
+				continue
+			if have - take <= 0:
+				f.cargo.erase(ck)
+			else:
+				f.cargo[ck] = have - take
+			taken += take
+		if f.cargo.has(commodity):
+			f.route["qty"] = int(f.cargo[commodity])
+		else:
+			f.route["qty"] = 0
+	var fine: int = int(demand.get("fine", 0))
+	if has_bounty and int(demand.get("traced", 0)) > 0 and str(demand.get("sponsor", "")) == StationMarket.PLAYER_ID and fine > 0:
+		rc.cr -= mini(fine, mini(maxi(0, rc.cr), w.lethal_headroom(rc)))
+	events.append({
+		"kind": "rival_pirated", "fleet": f.id, "station": origin, "destination": dest,
+		"commodity": commodity, "choice": str(row.get("choice", choice)),
+		"ransom": paid, "qty_taken": taken, "sponsored": has_bounty,
+	})
 
 
 ## A fleet pays the docking toll on arrival; at a baron the player holds the player collects it.

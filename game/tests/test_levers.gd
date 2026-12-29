@@ -132,14 +132,20 @@ func test_holding_the_pipeline_stock_at_the_anchor_corners_it() -> String:
 		return "no squeeze mod: %s" % str(mods)
 	if (c["loop"] as M0Loop).lever_tag("mars", "ORE") != "CORNERED +50%":
 		return "tag '%s'" % (c["loop"] as M0Loop).lever_tag("mars", "ORE")
-	# Away from the dock, or after selling the stock, the corner ends.
+	# Selling below hold_qty persists the corner pressure for 2 rounds after departure/release.
 	rc.cargo = {"ORE": 10}
 	ev = _boundary(c, 3)
-	if not _kinds(ev, ARES).has("lever_corner_end") or s.scratch.has("corner"):
-		return "the corner did not end: %s" % str(s.scratch)
+	if _kinds(ev, ARES).has("lever_corner_end") or not s.scratch.has("corner"):
+		return "the corner wiped immediately instead of persisting round 1 of 2: %s" % str(s.scratch)
+	ev = _boundary(c, 4)
+	if _kinds(ev, ARES).has("lever_corner_end") or not s.scratch.has("corner"):
+		return "the corner ended early instead of persisting round 2 of 2: %s" % str(s.scratch)
+	ev = _boundary(c, 5)
+	if not _kinds(ev, ARES).has("lever_corner_end") or s.scratch.has("corner") or s.scratch.has("corner_decay"):
+		return "the corner did not expire after 2 rounds: %s" % str(s.scratch)
 	rc.cargo = {"ORE": 100}
 	rc.docked_at = "earth"
-	_boundary(c, 4)
+	_boundary(c, 6)
 	if s.scratch.has("corner"):
 		return "a corner held from the wrong station"
 	return "ok"
@@ -998,4 +1004,31 @@ func test_adopt_policy_records_and_emits_threshold_takeover_event() -> String:
 		return "expected policy_takeover signal for ares_heavy, got %s" % str(fired)
 	if rc.last_policy_takeover_events.size() != 1 or rc.last_policy_takeover_events[0] != fired[0]:
 		return "last_policy_takeover_events mismatch: %s" % str(rc.last_policy_takeover_events)
+	return "ok"
+
+
+func test_self_crash_pressure_and_crash_hit_bids_without_discounting_asks() -> String:
+	var c := _ctx()
+	var w: Barons = c["world"]
+	var m: StationMarket = c["market"]
+	var base_bid: int = int(m.get_book("mars", "ORE").bids[0].limit_price)
+	var base_ask: int = int(m.get_book("mars", "ORE").asks[0].limit_price)
+	# Dump ORE to max pressure (6000 bps) AND add active crash (2 rounds = 1500 bps).
+	w.state(ARES).pressure_bps["ORE"] = 6000
+	w.state(ARES).scratch["crash"] = {"ORE": 2}
+	m.set_world_mods(w.market_mods())
+	var crashed_bid: int = int(m.get_book("mars", "ORE").bids[0].limit_price)
+	var crashed_ask: int = int(m.get_book("mars", "ORE").asks[0].limit_price)
+	if crashed_bid >= base_bid:
+		return "expected self-crash to depress bids: base=%d crashed=%d" % [base_bid, crashed_bid]
+	if crashed_ask < base_ask:
+		return "self-crash granted discounted ask arbitrage: base_ask=%d crashed_ask=%d" % [base_ask, crashed_ask]
+	# Also verify pressure alone (no crash) keeps ask >= base_ask.
+	w.state(ARES).scratch.erase("crash")
+	w.state(ARES).pressure_bps["ORE"] = 2000
+	m.set_world_mods(w.market_mods())
+	var press_bid: int = int(m.get_book("mars", "ORE").bids[0].limit_price)
+	var press_ask: int = int(m.get_book("mars", "ORE").asks[0].limit_price)
+	if press_bid >= base_bid or press_ask < base_ask:
+		return "pressure-only mod should lower bid without discounting ask: base=%d/%d got=%d/%d" % [base_bid, base_ask, press_bid, press_ask]
 	return "ok"

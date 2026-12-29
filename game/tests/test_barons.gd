@@ -253,3 +253,21 @@ func test_world_survives_the_save_store() -> String:
 	if r["controller"].world == null or RunSave.state_hash(r["controller"], r["market"], r["bags"]) != before:
 		return "world did not survive the save store"
 	return "ok"
+
+
+func test_bounty_on_fleet_exposes_active_sponsored_contract() -> String:
+	var rc := RunController.new(null, 21, null, {}, 30)
+	rc.world = Barons.for_new_run()
+	rc.cr = 10000
+	var w: Barons = rc.world
+	if not w.bounty_on_fleet("ember_haulage", 1).is_empty():
+		return "unexpected bounty before sponsor_bounty"
+	var res: Dictionary = w.sponsor_bounty(rc, "ember_haulage")
+	if not bool(res.get("ok", false)):
+		return "sponsor_bounty failed: %s" % str(res)
+	var active: Dictionary = w.bounty_on_fleet("ember_haulage", 1)
+	if active.is_empty() or str(active.get("target", "")) != "ember_haulage" or str(active.get("sponsor", "")) != StationMarket.PLAYER_ID:
+		return "bounty_on_fleet missing sponsored contract: %s" % str(active)
+	if not w.bounty_on_fleet("ember_haulage", 1 + Piracy.PRIV_ROUNDS).is_empty():
+		return "expired bounty still active"
+	return "ok"

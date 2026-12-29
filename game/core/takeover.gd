@@ -287,9 +287,10 @@ static func advance(w: Barons, id: String, round_num: int, rc: RunController) ->
 		return events  # taken at this clearing: the rent starts next boundary
 	if s.holder != "":
 		if s.holder == PLAYER and rc != null:
-			var r: int = rent(w, id)
-			if r > 0:
-				rc.cr += r
+			if rc.rescue == null or rc.rescue.counts_tick(round_num):
+				var r: int = rent(w, id)
+				if r > 0:
+					rc.cr += r
 		return events
 	var cfg: Dictionary = settings(w)
 	var upkeep: int = maxi(0, int(w.def(id).get("upkeep_cr_per_round", 0)))
@@ -320,7 +321,13 @@ static func advance(w: Barons, id: String, round_num: int, rc: RunController) ->
 	if int(s.scratch.get("forced", 0)) > 0:
 		s.scratch["distress"] = {"px": 0, "qty": int(s.scratch["forced"]), "round": round_num, "forced": 1}
 	if bool(a["insolvent"]) and s.strain >= int(cfg["bankrupt_rounds"]) and s.treasury_shares == 0:
-		events.append(settle(w, id, rc))
+		var ev: Dictionary = settle(w, id, rc)
+		events.append(ev)
+		if str(ev["holder"]) == PLAYER:
+			events.append({
+				"kind": "takeover", "baron": id, "holder": PLAYER,
+				"treasury": 0, "debt": int(ev["debt"]), "forced_ch11": bool(ev["forced_ch11"]),
+			})
 	return events
 
 
@@ -340,10 +347,15 @@ static func player_bid(w: Barons, id: String) -> Dictionary:
 
 
 ## Fills `bids` ({buyer, qty, max_price}) against a lot of `lot` shares with reserve `reserve`:
-## highest price first, ties by sorted buyer id, bids under the reserve (or under 1 CR) ignored.
+## highest price first, bids under the reserve (or under 1 CR) ignored.
+## When `round_num >= 0` (every live auction clearing passes `round_num`), tied price tiers
+## allocate pro rata with largest-remainder rounding and a deterministic hash-seeded tie-break
+## (`StableHash.hash32("fill-<round>-<buyer>")`) so `"player"` carries no alphabetical handicap
+## against rival fleet ids (`blackwater_lines`, `ember_haulage`, `kessler_freight`).
+## With `round_num < 0` (legacy 3-arg callers), ties break by sorted buyer id.
 ## Every winner pays one price: the lowest winning bid when the lot is oversubscribed, else the
 ## reserve (at least 1). Returns {price, fills: [{buyer, qty}], sold}.
-static func fill(bids: Array, lot: int, reserve: int) -> Dictionary:
+static func fill(bids: Array, lot: int, reserve: int, round_num: int = -1) -> Dictionary:
 	var floor_px: int = maxi(1, reserve)
 	var eligible: Array = []
 	var demand: int = 0
@@ -351,20 +363,78 @@ static func fill(bids: Array, lot: int, reserve: int) -> Dictionary:
 		if int(b["qty"]) > 0 and int(b["max_price"]) >= floor_px:
 			eligible.append(b)
 			demand += int(b["qty"])
-	eligible.sort_custom(func(x, y) -> bool:
-		if int(x["max_price"]) != int(y["max_price"]):
-			return int(x["max_price"]) > int(y["max_price"])
-		return str(x["buyer"]) < str(y["buyer"]))
 	var fills: Array = []
 	var left: int = lot
 	var lowest: int = floor_px
+	if round_num < 0:
+		eligible.sort_custom(func(x, y) -> bool:
+			if int(x["max_price"]) != int(y["max_price"]):
+				return int(x["max_price"]) > int(y["max_price"])
+			return str(x["buyer"]) < str(y["buyer"]))
+		for b in eligible:
+			if left <= 0:
+				break
+			var n: int = mini(int(b["qty"]), left)
+			fills.append({"buyer": str(b["buyer"]), "qty": n})
+			lowest = int(b["max_price"])
+			left -= n
+		return {"price": lowest if demand > lot else floor_px, "fills": fills, "sold": lot - left}
+	# Group by max_price descending so each tied tier allocates fairly pro rata.
+	var tiers: Dictionary = {}
 	for b in eligible:
+		var px: int = int(b["max_price"])
+		if not tiers.has(px):
+			tiers[px] = []
+		(tiers[px] as Array).append(b)
+	var prices: Array = tiers.keys()
+	prices.sort_custom(func(x, y) -> bool: return int(x) > int(y))
+	for px in prices:
 		if left <= 0:
 			break
-		var n: int = mini(int(b["qty"]), left)
-		fills.append({"buyer": str(b["buyer"]), "qty": n})
-		lowest = int(b["max_price"])
-		left -= n
+		var tier: Array = tiers[px]
+		tier.sort_custom(func(x, y) -> bool:
+			var hx: int = StableHash.hash32("fill-%d-%s" % [round_num, str(x["buyer"])])
+			var hy: int = StableHash.hash32("fill-%d-%s" % [round_num, str(y["buyer"])])
+			if hx != hy:
+				return hx < hy
+			return str(x["buyer"]) < str(y["buyer"]))
+		var tier_demand: int = 0
+		for b in tier:
+			tier_demand += int(b["qty"])
+		lowest = int(px)
+		if tier_demand <= left:
+			for b in tier:
+				var n: int = int(b["qty"])
+				fills.append({"buyer": str(b["buyer"]), "qty": n})
+				left -= n
+		else:
+			var alloc: Array = []
+			var given: int = 0
+			for b in tier:
+				var q: int = int(b["qty"])
+				var num: int = left * q
+				var share: int = num / tier_demand
+				var rem: int = num % tier_demand
+				alloc.append({"buyer": str(b["buyer"]), "qty": share, "rem": rem})
+				given += share
+			var extra: int = left - given
+			if extra > 0:
+				var idx_order: Array = []
+				for i in alloc.size():
+					idx_order.append(i)
+				idx_order.sort_custom(func(i, j) -> bool:
+					var ri: int = int(alloc[i]["rem"])
+					var rj: int = int(alloc[j]["rem"])
+					if ri != rj:
+						return ri > rj
+					return i < j)
+				for k in mini(extra, idx_order.size()):
+					alloc[int(idx_order[k])]["qty"] = int(alloc[int(idx_order[k])]["qty"]) + 1
+			for a in alloc:
+				var n: int = int(a["qty"])
+				if n > 0:
+					fills.append({"buyer": str(a["buyer"]), "qty": n})
+			left = 0
 	return {"price": lowest if demand > lot else floor_px, "fills": fills, "sold": lot - left}
 
 
@@ -395,7 +465,7 @@ static func clear_lot(w: Barons, id: String, round_num: int, rc: RunController) 
 		var all: Array = bids.duplicate()
 		if pq > 0:
 			all.append({"buyer": PLAYER, "qty": pq, "max_price": int(pb["px"])})
-		res = fill(all, lot, reserve)
+		res = fill(all, lot, reserve, round_num)
 		var won: int = 0
 		for f in res["fills"]:
 			if str(f["buyer"]) == PLAYER:
@@ -746,6 +816,9 @@ static func settle(w: Barons, id: String, rc: RunController) -> Dictionary:
 	s.scratch.erase("tender")
 	s.scratch.erase("tendered")
 	s.scratch.erase("corner")
+	Levers.cancel_baron(w, id)
+	var debt_assumed: int = 0
+	var forced_ch11: bool = false
 	if holder == "":
 		# No creditor of its own took it: it reorganises under NPC management.
 		var d: Dictionary = w.def(id)
@@ -754,9 +827,22 @@ static func settle(w: Barons, id: String, rc: RunController) -> Dictionary:
 	else:
 		s.holder = holder
 		_cancel_archetype(w, id)
+		if holder == PLAYER and rc != null:
+			var other_owed: int = maxi(0, owed - int(cl.get(PLAYER, 0)))
+			var other_paid: int = maxi(0, payout - int(paid.get(PLAYER, 0)))
+			var other_debt: int = maxi(0, other_owed - other_paid)
+			var pre: Dictionary = rc.assess()
+			var assumed: int = other_debt * Parachutes.apply_stat(rc.modifiers, "assumed_debt_bps", int(cfg["player_assumed_debt_bps"])) / 10000
+			if assumed > 0:
+				debt_assumed = rc.doomsday.add_principal(assumed)
+			forced_ch11 = not bool(pre["insolvent"]) and bool(rc.assess()["insolvent"])
+			rc.grant_takeover_policy()
+			if rc.rescue != null and rc.has_monopoly():
+				rc.sync_rent_bonus()
 	return {
 		"kind": "bankrupt", "baron": id, "liquidation": liquidation, "owed": owed,
 		"holder": holder, "recovered": recovered, "paid": paid,
+		"debt": debt_assumed, "forced_ch11": forced_ch11,
 	}
 
 
