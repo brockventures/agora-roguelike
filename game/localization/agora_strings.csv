@@ -51,7 +51,7 @@ CRISIS_SIDEBAR,CRISIS %s  %d rd left
 CRISIS_FX_ALL_BOOKS,ALL BOOKS
 CRISIS_FX_BOOK,"%s: depth x%.2f, spread x%.2f%s"
 CRISIS_FX_PRICE,", price %+.0f%%"
-CRISIS_FX_PRICE_COMPACT, px %+.0f%%
+CRISIS_FX_PRICE_COMPACT, price %+.0f%%
 CRISIS_FX_MARGIN,Margin calls: %.2f%% of cargo value per round
 CRISIS_FX_CAP,Orders capped at %d units
 CRISIS_FX_FEE,Trade fee %.2f%%
@@ -77,7 +77,7 @@ PERKS_TITLE,GOLDEN PARACHUTES
 PERK_OWNED,OWNED
 PERK_LOCKED,%d  locked
 PERK_START,START NEW RUN
-SLEEP_NOTICE,PAUSED — resumed from sleep
+SLEEP_NOTICE,PAUSED · resumed from sleep
 SLEEP_PRESS_START,Press Start to resume.
 CAT_MARKET,MARKET
 CAT_REGULATION,REGULATION
@@ -173,7 +173,7 @@ HL_TAKEOVER_FORCED,"%s: the debt you assumed sinks your corp, Chapter 11 follows
 HL_TAKEOVER_OTHER,"%s is taken over by %s"
 HL_BANKRUPT_PLAYER,"%s is bankrupt: assets sold for %d CR against %d CR owed, you recover %d CR and take the company"
 HL_BANKRUPT_OTHER,"%s is bankrupt: assets sold for %d CR against %d CR owed, %s takes the company"
-HL_BANKRUPT_NONE,"%s is bankrupt: assets sold for %d CR against %d CR owed, reorganised under new management"
+HL_BANKRUPT_NONE,"%s is bankrupt: assets sold for %d CR against %d CR owed, reorganized under new management"
 HL_FORFEIT,"Chapter 11: %s reverts to its own management"
 SHARES_REASON_NO_OFFER,no shares on offer
 SHARES_REASON_NO_CR,not enough CR
@@ -200,7 +200,7 @@ SIDE_YOUR_VALUE_BID,"YOUR VALUE %d CR. BID %d SHARES UP TO %d CR"
 SIDE_LAST_CLEAR,LAST CLEAR %d CR (%d SHARES)
 SIDE_STAKE,%s HOLDS %d SHARES (%d%%)
 SIDE_RECAPTURE,"BUY BACK AT %d CR A SHARE"
-SIDE_BID_HINT,F / L3 BIDS AT YOUR VALUE. PRESS AGAIN TO RAISE
+SIDE_BID_HINT,L3 / F: BID VALUE (PRESS AGAIN)
 SIDE_FLEET_CASH,FLEET CASH/DEBT: %s
 SIDE_FLEET_STRAIN,"%s INSOLVENT: %d CR VS %d DEBT, %d RDS LEFT"
 SIDE_DISTRESS_NONE,DISTRESS: NO SHARES LEFT
@@ -260,7 +260,7 @@ CRISIS_TIER_EARLY,LOCALIZED
 CRISIS_TIER_MID,REGULATORY
 CRISIS_TIER_ENDGAME,SYSTEMIC
 CRISIS_LOCALIZED_SHORTAGE_NAME,Localized Shortage
-CRISIS_LOCALIZED_SHORTAGE_HEADLINE,"SHORTAGE: {commodity} supply at {station} has dried up, Ares Heavy book thin for {rounds} rounds"
+CRISIS_LOCALIZED_SHORTAGE_HEADLINE,"SHORTAGE: {commodity} supply at {station} has dried up, book thin for {rounds} rounds"
 CRISIS_SUPPLY_CHAIN_SHORTAGE_NAME,Supply Chain Shortage
 CRISIS_SUPPLY_CHAIN_SHORTAGE_HEADLINE,"SHORTAGE: {commodity} convoys to {station} are stalled, book near empty for {rounds} rounds"
 CRISIS_ANTITRUST_AUDIT_NAME,Antitrust Audit
@@ -484,12 +484,12 @@ TOAST_NOTICE,NOTICE
 SUM_ART,RUN-END ART 4:3
 SUM_SEV_FILINGS,FILINGS x%d @ %d
 SUM_SEV_PEAK,PEAK NET WORTH @ %s%%
-SUM_SEV_ROUNDS,ROUNDS x%d @ %d
+SUM_SEV_ROUNDS,FINAL CORP ROUNDS x%d @ %d
 SUM_SEV_BARON,BROKEN: %s @ %d
 SUM_SEV_BARONS,BARONS BROKEN x%d @ %d
 SUM_SEV_VALUE,+%d
 SUM_SEV_RESCUE,SOL RESCUED BONUS
-SUM_SEV_CONSOLATION,STABILISER PHASES x%d OF %d
+SUM_SEV_CONSOLATION,STABILIZER PHASES x%d OF %d
 TOAST_FILL,%s %d %s @ %.1f at %s
 MAP_SOL_TAG,SOL
 MAP_CARD_TITLE,ROUTE PREVIEW
@@ -504,7 +504,7 @@ MAP_CARD_FUEL_HEDGED,FUEL HEDGE: -%d%% burn
 HL_RAID_PAID,RAID: pirates board your ship and take a %d CR ransom
 HL_RAID_TAKEN,RAID: pirates board your ship and seize %d %s
 HL_RAID_SPARED,RAID: pirates board your ship but find nothing left worth taking
-HL_CORRIDOR_DELAY,"STORM on the %s -> %s lane: arrival pushed back %d round(s)"
+HL_CORRIDOR_DELAY,"STORM on the %s -> %s lane: arrival pushed back %d rounds"
 HL_CORRIDOR_LOSS,HULL BREACH: %d units of cargo lost
 HL_CORRIDOR_HELD,HULL BREACH: the hold was sealed in time
 MAP_CARD_RISK,PIRACY %d%% · HAZARD %d%%
@@ -529,7 +529,7 @@ TAG_RESCUE_PHASE,PHASE %d OF %d  %s  %s
 SIDE_RESCUE_NEED,%s %d / %d
 SIDE_RESCUE_FEE,FEE %d CR LEFT
 SIDE_RESCUE_CLOCK,CLOCK %d%%
-SIDE_RESCUE_DELIVER,H / PADDLE 1 DELIVERS %s  -%d CR
+SIDE_RESCUE_DELIVER,PADDLE 1 / H: %s  -%d CR
 SIDE_RESCUE_BRING,BRING WHAT THE PHASE NEEDS
 SIDE_RESCUE_BLOCKED,CANNOT DELIVER: %s (FEE %d CR)
 TAG_RESCUE_NO_ASK,SITE: NO ASK
@@ -541,7 +541,7 @@ RESCUE_PHASE_COIL_FOUNDRY_NAME,Coil Foundry
 RESCUE_PHASE_CONTAINMENT_SHELL_NAME,Containment Shell
 RESCUE_PHASE_IGNITION_ARRAY_NAME,Ignition Array
 RESC_EYEBROW,SOL SYSTEM RESCUED
-RESC_TITLE,THE STABILISER IS LIT
+RESC_TITLE,THE STABILIZER IS LIT
 RESC_SUM_EYEBROW,RUN COMPLETE
 RESC_SUM_TITLE,SOL SAVED
 RESC_BODY,"The last phase is built. The flare cycle holds, the Doomsday Clock stops, and Sol is saved."
@@ -553,7 +553,7 @@ SUM_RESC_UNITS,UNITS HAULED
 SUM_RESC_CR,PROJECT CR PAID
 SUM_RESC_COUNT,SOL RESCUED
 SUM_RESC_COUNT_VALUE,x %d
-SUM_STAB_PHASE,STABILISER
+SUM_STAB_PHASE,STABILIZER
 SUM_STAB_PHASE_VALUE,PHASE %d OF %d
 ONB_HELD,HELD
 ONB_CHIP,ORIENTATION %d/%d
@@ -601,8 +601,8 @@ POLICY_BRANCH_LOGISTICS,Logistics & Supply Chain
 POLICY_BRANCH_TREASURY,Treasury & Finance
 POLICY_BRANCH_COMPLIANCE,Compliance & Risk
 POLICY_BRANCH_MERGERS,Mergers & Acquisitions
-POLICY_SUPPLY_CHAIN,Synergized Supply Chain
-POLICY_SUPPLY_CHAIN_DESC,Cross-functional alignment cuts fuel burn %d%% on every departure.
+POLICY_SUPPLY_CHAIN,Shared Supply Lines
+POLICY_SUPPLY_CHAIN_DESC,Pooled fleet logistics cuts fuel burn %d%% on every departure.
 POLICY_RISK_TRANSFER,Risk Transfer Framework
 POLICY_RISK_TRANSFER_DESC,Raid exposure is transferred to a third party. Piracy odds down %d%%.
 POLICY_CORRIDOR_ACCESS,Expedited Corridor Access
@@ -619,7 +619,7 @@ POLICY_PREPACK_REORG,Pre-Packaged Reorganization
 POLICY_PREPACK_REORG_DESC,The next corp launches funded. Fresh-start stake +%s CR.
 POLICY_EXIT_PACKAGE,Exit Package Optimization
 POLICY_EXIT_PACKAGE_DESC,Departing executives negotiate better terms. Severance +%d%%.
-POLICY_SYNERGY_REVIEW,Strategic Synergy Review
+POLICY_SYNERGY_REVIEW,Merger Due Diligence
 POLICY_SYNERGY_REVIEW_DESC,Due diligence trims the control stake by %d shares.
 POLICY_LBO_FRAMEWORK,Leveraged Buyout Framework
 POLICY_LBO_FRAMEWORK_DESC,Acquired debt is largely written off. You assume %d%% less of it.
@@ -627,8 +627,8 @@ POLICY_ROLLUP_MANDATE,Aggressive Roll-Up Mandate
 POLICY_ROLLUP_MANDATE_DESC,Board pre-approves the deal. Control stake trimmed by %d more shares.
 SUM_CAUSE_DEMO_LIMIT,Next Fest demo run limit reached (3 Quarters / 90 Rounds)
 DEMO_SUM_EYEBROW,STEAM NEXT FEST DEMO
-DEMO_SUM_TITLE,DEMO COMPLETE // 3 QUARTERS SURVIVED
-DEMO_COMPLETE_BODY,"You have reached the end of the 3-quarter Steam Next Fest demo window. The Sol System stands on the brink of corporate consolidation."
+DEMO_SUM_TITLE,DEMO COMPLETE · 3 QUARTERS SURVIVED
+DEMO_COMPLETE_BODY,"You have reached the end of the 3-quarter Steam Next Fest demo window. One corp is close to owning the entire Sol System."
 DEMO_WISHLIST_PROMPT,Wishlist Short the Sun on Steam to unlock the full 120-round campaign and Sol Rescue.
 SUM_CAUSE_NATIONALIZED,Nationalized by Sol System Government
 SUM_CAUSE_SOVEREIGN_BUYOUT,Sovereign Buyout: Sol State Privatized
@@ -638,8 +638,7 @@ SOVEREIGN_SEIZURE_TIMER,SEIZURE COUNTDOWN
 SOVEREIGN_ROUNDS_LEFT,%d ROUNDS REMAINING
 SUM_SEV_SOVEREIGN,Sovereign Buyout Bonus
 HL_SOVEREIGN_DECREE,"EMERGENCY DECREE: Sol System Government orders expropriation of all corporate assets!"
-
-SOVEREIGN_DECREE_EYEBROW,SOL SYSTEM CRISIS // EMERGENCY ASSET SEIZURE
+SOVEREIGN_DECREE_EYEBROW,SOL SYSTEM CRISIS · EMERGENCY ASSET SEIZURE
 SOVEREIGN_ACT_BRIBE,CABINET BRIBE
 SOVEREIGN_ACT_DEBT_CHOKE,SOVEREIGN DEBT CHOKE
 SOVEREIGN_ACT_PRIVATIZE,HOSTILE STATE BUYOUT
@@ -648,12 +647,12 @@ SOVEREIGN_BRANCH_CORRUPT,MINISTERIAL
 SOVEREIGN_BRANCH_LEVERAGE,LEVERAGE
 SOVEREIGN_BRANCH_BUYOUT,PRIVATIZATION
 SOVEREIGN_BRANCH_STAND_DOWN,CLOCK
-SOVEREIGN_TAG_DEBT,%s DEBT // %s CR
+SOVEREIGN_TAG_DEBT,%s DEBT · %s CR
 SOVEREIGN_TAG_RESUME,RESUME CLOCK
 SOVEREIGN_DESC_BRIBE,"Pay off corrupt Sol Cabinet ministers (%s CR) to withdraw the nationalization decree."
-SOVEREIGN_DESC_DEBT_CHOKE,"Leverage %s CR in corporate debt with %s CR restructuring capital to force Sol Treasury capitulation."
+SOVEREIGN_DESC_DEBT_CHOKE,"Use %s CR in corporate debt with %s CR restructuring capital to force Sol Treasury capitulation."
 SOVEREIGN_DESC_PRIVATIZE,"Execute an outright hostile buyout (%s CR) of the Sol System Government to privatize the state."
-SOVEREIGN_DESC_DISMISS,"Temporarily close the decree overlay to gather credits and leverage. Seizure timer continues ticking down."
+SOVEREIGN_DESC_DISMISS,"Close the decree overlay temporarily to raise credits and debt. Seizure timer keeps ticking."
 HUD_ACT_EXECUTE,EXECUTE
 HUD_ACT_LOCKED,LOCKED
 HUD_ACT_DISMISS,DISMISS
@@ -666,7 +665,7 @@ TITLE_NEW,New Run
 TITLE_CONTINUE,Continue
 TITLE_SETTINGS,Settings
 TITLE_QUIT,Quit
-TITLE_FOOTER,Short the Sun — Sol Registry. All filings are final.
+TITLE_FOOTER,Short the Sun · Sol Registry. All filings are final.
 ONB_CHK_CHIP,FLIGHT CHECKLIST %d/%d
 ONB_CHK_DONE,[x] %d. %s
 ONB_CHK_TODO,[ ] %d. %s
@@ -675,33 +674,79 @@ ONB_CHK_2,Plot orbital burn to Luna
 ONB_CHK_3,Execute profitable trade fill
 HL_RIVAL_PRESS_TIP,"Press tip: %s is clearing manifests at %s to sail next round"
 TITLE_CAPTURE,"REGULATORY CAPTURE: %d%% (%d/%d CONSULTANTS ON RETAINER)"
-COMM_HEARING_EYEBROW,"MINISTRY OF COMMERCE // SKELETONS: %d · CAPTURE: %d%%"
+COMM_HEARING_EYEBROW,"MINISTRY OF COMMERCE · SKELETONS: %d · CAPTURE: %d%%"
 COMM_HEARING_TITLE,EMERGENCY DISSOLUTION HEARING
-COMM_HEARING_BODY,"The Sol System Commerce Commission commends your rescue of the sun and hereby dissolves your corporation. Spend a Skeleton to place a Commissioner on private retainer."
-COMM_TRUE_EYEBROW,"SUN PRIVATIZATION ACT // REGULATORY CAPTURE 100%"
-COMM_TRUE_TITLE,DISSOLUTION VOTE DEFEATED — $SOL LISTED
-COMM_TRUE_BODY,"All five Commissioners vote in block as retained consultants. Sol's sovereign debt is swapped for equity in the Sun itself, now trading exclusively as $SOL."
+COMM_HEARING_BODY,"The Sol System Commerce Commission commends your rescue of the sun and dissolves your corporation. Spend a Skeleton to put a Commissioner on private retainer."
+COMM_TRUE_EYEBROW,"SUN PRIVATIZATION ACT · REGULATORY CAPTURE 100%"
+COMM_TRUE_TITLE,DISSOLUTION VOTE DEFEATED: $SOL LISTED
+COMM_TRUE_BODY,"All five Commissioners vote as a bloc as retained consultants. Sol's sovereign debt is swapped for equity in the Sun itself, now trading exclusively as $SOL."
 COMM_CAPTURE_KEY,REGULATORY CAPTURE
 COMM_CAPTURE_VALUE,%d%% (%d / %d CONSULTANTS)
 COMM_TRUE_TICKER_KEY,SOVEREIGN LISTING
-COMM_TRUE_TICKER_VAL,$SOL // THE SUN PRIVATIZED
+COMM_TRUE_TICKER_VAL,$SOL · THE SUN PRIVATIZED
 COMM_TAG_RETAINED,ON RETAINER
 COMM_TAG_COST,%d SKELETON
 COMM_TAG_CHAIR_LAST,CHAIR LAST
 COMM_TAG_LOCKED,NEED %d SKELETON
 COMM_ACT_RETAIN,Retain
-COMM_NAME_ENFORCEMENT,Commissioner Vance
+COMM_NAME_ENFORCEMENT,Commissioner Okafor
 COMM_PORTFOLIO_ENFORCEMENT,Enforcement
 COMM_DESC_ENFORCEMENT,"Delays Doomsday Stage 1 (UNSTABLE) threshold from 75% to 70% of clock."
-COMM_NAME_CUSTOMS,Commissioner Kael
+COMM_NAME_CUSTOMS,Commissioner Halvorsen
 COMM_PORTFOLIO_CUSTOMS,Customs & Transit
 COMM_DESC_CUSTOMS,"Waives the first toll each corporation pays, belt or docking, whichever comes first."
-COMM_NAME_TREASURY,Commissioner Morozov
+COMM_NAME_TREASURY,Commissioner Del Toro
 COMM_PORTFOLIO_TREASURY,Treasury
 COMM_DESC_TREASURY,"Grants a Deferred Prosecution Agreement: waives the first Baron retaliation fine each corp."
-COMM_NAME_PRESS,Commissioner Lin
+COMM_NAME_PRESS,Commissioner Sato
 COMM_PORTFOLIO_PRESS,GalNet Press
 COMM_DESC_PRESS,"Tips off GalNet one round early whenever a rival syndicate fleet will roll to sail."
-COMM_NAME_CHAIR,Chairwoman Sterling
+COMM_NAME_CHAIR,Chairwoman Merrick
 COMM_PORTFOLIO_CHAIR,The Chair
 COMM_DESC_CHAIR,"Can only be retained after the other four. Flips the final vote to defeat dissolution and pass the Sun Privatization Act ($SOL)."
+PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest and credit line borrowing rates by 50 bps.
+PERK_DEFERRED_AUDIT_DESC,"Adds 1,800 ticks of grace period before automatic Chapter 11 filing."
+PERK_SEED_CAPITAL_DESC,"Adds 2,000 CR starting stake to every new corporation."
+PERK_ASSET_PROTECTION_DESC,Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 points).
+PERK_FUEL_HEDGE_DESC,"Cuts departure fuel burn by 10%. Uses hold FUEL first, then buys from the station's FUEL asks."
+PERK_BLACK_MARKET_CORRIDORS_DESC,"Cuts raid odds by 20% on every lane and opens the Dark Run smuggling lane (no belt toll, higher raid risk)."
+PERK_CORPORATE_SHIELDING_DESC,Reduces doomsday clock debt burn rate by 15%.
+PERK_HOSTILE_BUYOUT_LINE_DESC,Lowers takeover threshold from 501 to 451 shares (-50) and unlocks tender offers.
+UPG_CARGO_HOLD_NAME,Cargo Hold Expansion
+UPG_CARGO_HOLD_DESC,Expands cargo hold capacity for larger freight runs.
+UPG_CARGO_HOLD_T1,Modular Cargo Pods
+UPG_CARGO_HOLD_T2,Pressurized Freight Bays
+UPG_CARGO_HOLD_T3,Orbital Bulk Hold
+UPG_BULKHEADS_NAME,Reinforced Bulkheads
+UPG_BULKHEADS_DESC,"Cuts storm-delay odds, hull-breach odds, and cargo loss size (30% at T2, 50% at T3)."
+UPG_BULKHEADS_T1,Double-Wall Frames
+UPG_BULKHEADS_T2,Segmented Bulkheads
+UPG_BULKHEADS_T3,Reinforced Hull Vault
+UPG_THRUSTERS_NAME,Thruster Overdrive
+UPG_THRUSTERS_DESC,"Cuts voyage time across Sol lanes, trims 3-round trips, and lowers fuel burn at higher tiers."
+UPG_THRUSTERS_T1,Turnaround Thrusters
+UPG_THRUSTERS_T2,High-Impulse Burn Loops
+UPG_THRUSTERS_T3,Overdrive Fusion Torch
+UPG_TRANSPONDERS_NAME,Decoy Transponders
+UPG_TRANSPONDERS_DESC,Masks ship transponders to evade corridor piracy and privateer raids.
+UPG_TRANSPONDERS_T1,Baffle Plating
+UPG_TRANSPONDERS_T2,False-ID Beacons
+UPG_TRANSPONDERS_T3,Ghost-Signal Transponder Array
+CONTRACT_CERES_EARTH_ORE_NAME,Bulk Ore Charter
+CONTRACT_CERES_EARTH_ORE_DESC,Haul raw asteroid ore from Ceres extraction yards to Earth orbital foundries.
+CONTRACT_EARTH_CERES_FOOD_NAME,Belt Ration Run
+CONTRACT_EARTH_CERES_FOOD_DESC,Deliver sealed hydroponic rations from Earth to Ceres before belt spoilage mounts.
+CONTRACT_LUNA_CERES_FUEL_NAME,Deep-Belt Propellant Tender
+CONTRACT_LUNA_CERES_FUEL_DESC,Ferry refined He-3 propellant from Lunar cracking domes out to Ceres.
+CONTRACT_MARS_CERES_MACHINERY_NAME,Belt Tooling Shipment
+CONTRACT_MARS_CERES_MACHINERY_DESC,Ship heavy drilling assemblies from Mars manufactories to Ceres.
+CONTRACT_CERES_EARTH_FRAG_NAME,Inner-System Salvage Haul
+CONTRACT_CERES_EARTH_FRAG_DESC,Move recovered belt hull fragments from Ceres breakers to Earth recyclers.
+CONTRACT_LUNA_MARS_FUEL_NAME,Ares Corridor Tanker
+CONTRACT_LUNA_MARS_FUEL_DESC,Supply Lunar propellant to Mars orbital staging depots.
+CONTRACT_EARTH_LUNA_FOOD_NAME,Cislunar Commissary Lift
+CONTRACT_EARTH_LUNA_FOOD_DESC,Short-hop agricultural freight from Earth spaceports to Luna.
+CONTRACT_MARS_LUNA_MACHINERY_NAME,Lunar Yard Heavy Freight
+CONTRACT_MARS_LUNA_MACHINERY_DESC,Oversized multi-bay machinery charter from Mars to Lunar shipyards.
+CONTRACT_CERES_LUNA_ORE_NAME,Orbital Smelter Convoy
+CONTRACT_CERES_LUNA_ORE_DESC,Oversized bulk ore convoy from Ceres to Lunar zero-g smelters.

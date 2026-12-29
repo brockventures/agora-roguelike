@@ -16,7 +16,7 @@
           "value": -50
         }
       ],
-      "description": "Reduces doomsday debt interest by 50 bps and lowers credit line borrowing rates by 50 bps (#137)."
+      "description": "Reduces doomsday debt interest and credit line borrowing rates by 50 bps."
     },
     {
       "id": "deferred_audit",
@@ -34,7 +34,7 @@
           "value": 1800
         }
       ],
-      "description": "Extends insolvency grace ticks before automatic Chapter 11 filing by 1,800 ticks."
+      "description": "Adds 1,800 ticks of grace period before automatic Chapter 11 filing."
     },
     {
       "id": "seed_capital",
@@ -68,7 +68,7 @@
           "value": 1000
         }
       ],
-      "description": "Recovers 1,000 bps (10%) of liquidated asset value on Chapter 11 filing."
+      "description": "Raises Chapter 11 liquidation recovery from 50% to 60% of asset value (+10 points)."
     },
     {
       "id": "fuel_hedge",
@@ -84,7 +84,7 @@
           "value": 1000
         }
       ],
-      "description": "Reduces the fuel every departure burns by 1,000 bps (10%). Fuel comes from your hold first, then the station's FUEL asks (#138)."
+      "description": "Cuts departure fuel burn by 10%. Uses hold FUEL first, then buys from the station's FUEL asks."
     },
     {
       "id": "black_market_corridors",
@@ -102,7 +102,7 @@
           "value": 8000
         }
       ],
-      "description": "Multiplies the raid odds on every lane by 0.8 (20% reduction), and makes the Dark Run smuggling lane (no belt toll, higher piracy) worth taking (#139)."
+      "description": "Cuts raid odds by 20% on every lane and opens the Dark Run smuggling lane (no belt toll, higher raid risk)."
     },
     {
       "id": "corporate_shielding",
@@ -123,7 +123,7 @@
           "value": 8500
         }
       ],
-      "description": "Reduces doomsday clock debt burn rate to 85%."
+      "description": "Reduces doomsday clock debt burn rate by 15%."
     },
     {
       "id": "hostile_buyout_line",
@@ -144,7 +144,7 @@
           "value": -50
         }
       ],
-      "description": "Lowers hostile takeover threshold by 50 shares and unlocks tender offers."
+      "description": "Lowers takeover threshold from 501 to 451 shares (-50) and unlocks tender offers."
     }
   ]
 }

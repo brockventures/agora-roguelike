@@ -46,7 +46,7 @@
       "kind": "shortage",
       "tier": "early",
       "name": "Localized Shortage",
-      "headline": "SHORTAGE: {commodity} supply at {station} has dried up, Ares Heavy book thin for {rounds} rounds",
+      "headline": "SHORTAGE: {commodity} supply at {station} has dried up, book thin for {rounds} rounds",
       "min_band": "low",
       "weight": 1,
       "duration_rounds": [3, 5],

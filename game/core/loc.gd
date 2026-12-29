@@ -19,7 +19,8 @@ extends RefCounted
 ## +30% length, [brackets]) so truncation shows up without a real translation.
 const LOCALE_EN: String = "en"
 const LOCALE_PSEUDO: String = "pseudo"
-const CHOICES: Array[String] = [LOCALE_EN, LOCALE_PSEUDO]
+## Release locale selector choices; LOCALE_PSEUDO stays QA-only (env/tests).
+const CHOICES: Array[String] = [LOCALE_EN]
 ## Environment overrides for the first locale: AGORA_PSEUDO=1, or AGORA_LOCALE=<code>.
 const PSEUDO_ENV: String = "AGORA_PSEUDO"
 const LOCALE_ENV: String = "AGORA_LOCALE"
@@ -223,7 +224,7 @@ static func current() -> String:
 ## Switches the whole UI: the readouts re-read tr() every frame (Main._process), so
 ## the next frame is fully in the new language. False for an unknown code.
 static func set_locale(code: String) -> bool:
-	if not CHOICES.has(code):
+	if not CHOICES.has(code) and code != LOCALE_PSEUDO:
 		return false
 	_current = code
 	if code == LOCALE_PSEUDO:

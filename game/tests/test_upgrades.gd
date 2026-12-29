@@ -293,3 +293,39 @@ func test_buy_upgrade_would_bankrupt_guard() -> String:
 	if bought_events.size() != 1 or bought_events[0] != [Upgrades.ID_CARGO_HOLD, 1, price]:
 		return "upgrade_purchased signal mismatch: %s" % str(bought_events)
 	return "ok"
+
+
+func test_tier3_differentiation_and_fallback_parity() -> String:
+	var u := Upgrades.new()
+	for _i in 3:
+		u.record_purchase(Upgrades.ID_BULKHEADS, 0)
+		u.record_purchase(Upgrades.ID_THRUSTERS, 10)
+	if u.loss_size_bps() != 5000 or absf(u.loss_size_factor() - 0.5) > 0.0001:
+		return "bulkheads T3 loss_size_bps expected 5000, got %d" % u.loss_size_bps()
+	if u.delay_odds_bps() != 3500:
+		return "bulkheads T3 delay_odds_bps expected 3500, got %d" % u.delay_odds_bps()
+	if u.engine_tier() != 3:
+		return "thrusters T3 engine_tier expected 3, got %d" % u.engine_tier()
+	var data: Dictionary = Upgrades.load_data()
+	var fb: Dictionary = Upgrades._fallback()
+	var data_rows: Array = data.get("upgrades", [])
+	var fb_rows: Array = fb.get("upgrades", [])
+	if data_rows.size() != fb_rows.size():
+		return "fallback upgrade count mismatch: %d vs %d" % [fb_rows.size(), data_rows.size()]
+	for i in data_rows.size():
+		var dr: Dictionary = data_rows[i]
+		var fr: Dictionary = fb_rows[i]
+		for k in ["id", "name", "desc", "tier_names", "loss_size_bps", "delay_odds_bps", "engine_tier"]:
+			if not dr.has(k):
+				continue
+			if dr[k] is Array and fr.get(k) is Array:
+				var da: Array = dr[k]
+				var fa: Array = fr[k]
+				if da.size() != fa.size():
+					return "upgrades fallback size mismatch at %s.%s: %s vs %s" % [str(dr["id"]), k, str(da), str(fa)]
+				for j in da.size():
+					if str(int(da[j])) != str(int(fa[j])) if (da[j] is int or da[j] is float) else str(da[j]) != str(fa[j]):
+						return "upgrades fallback mismatch at %s.%s[%d]: %s vs %s" % [str(dr["id"]), k, j, str(da[j]), str(fa[j])]
+			elif dr[k] != fr.get(k):
+				return "upgrades fallback mismatch at %s.%s: %s vs %s" % [str(dr["id"]), k, str(dr[k]), str(fr.get(k))]
+	return "ok"

@@ -10,10 +10,11 @@ extends RefCounted
 ##
 ## Four core roguelike ship upgrade lines (data/upgrades.json):
 ##   1. cargo_hold   - Cargo Hold Expansion (+50 / +125 / +250 cargo capacity above base)
-##   2. bulkheads    - Reinforced Bulkheads (x0.75 / x0.45 / x0.25 hazard odds; tier 2+ also
-##                     cuts hull-breach cargo loss size by 30%)
-##   3. thrusters    - Thruster Overdrive (x0.85 / x0.70 / x0.55 transit ticks; tier 1+ trims
-##                     1 round off 3+ round routes; tier 2+ cuts route fuel burn by 40%)
+##   2. bulkheads    - Reinforced Bulkheads (x0.75 / x0.45 / x0.25 hull-breach odds,
+##                     x0.85 / x0.60 / x0.35 storm-delay odds via delay_odds_bps;
+##                     cuts hull-breach cargo loss size by 30% at T2 and 50% at T3)
+##   3. thrusters    - Thruster Overdrive (x0.85 / x0.70 / x0.55 voyage time; engine_tier
+##                     [1, 2, 3] trims 1 round off 3+ round routes and cuts fuel burn 40% at T2+)
 ##   4. transponders - Decoy Transponders (x0.70 / x0.45 / x0.25 piracy raid odds)
 
 const DATA_PATH: String = "res://data/upgrades.json"
@@ -75,28 +76,28 @@ static func _fallback() -> Dictionary:
 				"id": ID_BULKHEADS,
 				"name": "Reinforced Bulkheads",
 				"name_key": "UPG_BULKHEADS_NAME",
-				"desc": "Lowers transit hazard odds and cuts hull-breach cargo losses from tier 2.",
+				"desc": "Cuts storm-delay odds, hull-breach odds, and cargo loss size (30% at T2, 50% at T3).",
 				"desc_key": "UPG_BULKHEADS_DESC",
 				"prices": [3000, 7000, 14000],
 				"unlock_rounds": [0, 35, 75],
-				"tier_names": ["Just-in-Time Hold Pods", "Supply Chain Optimization Bays", "Vertical Integration Storage"],
+				"tier_names": ["Double-Wall Frames", "Segmented Bulkheads", "Reinforced Hull Vault"],
 				"tier_name_keys": ["UPG_BULKHEADS_T1", "UPG_BULKHEADS_T2", "UPG_BULKHEADS_T3"],
 				"hazard_odds_bps": [7500, 4500, 2500],
 				"delay_odds_bps": [8500, 6000, 3500],
-				"loss_size_bps": [10000, 7000, 7000],
+				"loss_size_bps": [10000, 7000, 5000],
 			},
 			{
 				"id": ID_THRUSTERS,
 				"name": "Thruster Overdrive",
 				"name_key": "UPG_THRUSTERS_NAME",
-				"desc": "Cuts transit ticks across Sol lanes, trims 3-round voyages and lowers fuel burn at higher tiers.",
+				"desc": "Cuts voyage time across Sol lanes, trims 3-round trips, and lowers fuel burn at higher tiers.",
 				"desc_key": "UPG_THRUSTERS_DESC",
 				"prices": [4000, 9000, 16000],
 				"unlock_rounds": [10, 45, 85],
-				"tier_names": ["Turnaround Thrusters", "Hyper-Growth Propellant Loops", "Overdrive Fusion Torch"],
+				"tier_names": ["Turnaround Thrusters", "High-Impulse Burn Loops", "Overdrive Fusion Torch"],
 				"tier_name_keys": ["UPG_THRUSTERS_T1", "UPG_THRUSTERS_T2", "UPG_THRUSTERS_T3"],
 				"transit_ticks_bps": [8500, 7000, 5500],
-				"engine_tier": [1, 2, 2],
+				"engine_tier": [1, 2, 3],
 			},
 			{
 				"id": ID_TRANSPONDERS,
@@ -106,7 +107,7 @@ static func _fallback() -> Dictionary:
 				"desc_key": "UPG_TRANSPONDERS_DESC",
 				"prices": [3500, 8000, 15000],
 				"unlock_rounds": [0, 40, 80],
-				"tier_names": ["Synergy Plating", "Hostile Takeover Countermeasures", "Ghost-Signal Transponder Array"],
+				"tier_names": ["Baffle Plating", "False-ID Beacons", "Ghost-Signal Transponder Array"],
 				"tier_name_keys": ["UPG_TRANSPONDERS_T1", "UPG_TRANSPONDERS_T2", "UPG_TRANSPONDERS_T3"],
 				"piracy_odds_bps": [7000, 4500, 2500],
 			},
@@ -402,12 +403,12 @@ func delay_odds_bps() -> int:
 	return _tier_int(_raw_entry(ID_BULKHEADS), "delay_odds_bps", tier(ID_BULKHEADS), BPS)
 
 
-## Hull-breach cargo loss size multiplier in bps (10000 = x1.0; 7000 at tier 2+).
+## Hull-breach cargo loss size multiplier in bps (10000 = x1.0; 7000 at T2, 5000 at T3).
 func loss_size_bps() -> int:
 	return _tier_int(_raw_entry(ID_BULKHEADS), "loss_size_bps", tier(ID_BULKHEADS), BPS)
 
 
-## Float share of rolled cargo loss left by Reinforced Bulkheads (1.0 at T0/T1, 0.7 at T2/T3).
+## Float share of rolled cargo loss left by Reinforced Bulkheads (1.0 at T0/T1, 0.7 at T2, 0.5 at T3).
 func loss_size_factor() -> float:
 	var bps_val: int = loss_size_bps()
 	return 1.0 if bps_val == BPS else float(bps_val) / float(BPS)
@@ -434,7 +435,7 @@ func apply_transit_ticks(base_ticks: int) -> int:
 	return base_ticks if bps_val == BPS else maxi(1, base_ticks * bps_val / BPS)
 
 
-## Effective Transit engine tier (0, 1, or 2) conferred by Thruster Overdrive.
+## Effective Transit engine tier (0, 1, 2, or 3) conferred by Thruster Overdrive.
 func engine_tier() -> int:
 	return _tier_int(_raw_entry(ID_THRUSTERS), "engine_tier", tier(ID_THRUSTERS), 0)
 

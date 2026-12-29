@@ -8,7 +8,7 @@ const SCAN_DIRS := ["res://ui", "res://scenes", "res://core"]
 ## Literal keys the scan recognises (the prefixes the code base uses for tr keys).
 ## Sound ids (ORDER_FILL, TICKER_BLIP) share prefixes with text keys; they are not UI text.
 const NOT_TEXT_FILES := ["tactile_audio.gd"]
-const KEY_PREFIXES := "HUD|HL|REJ|SIDE|BOARD|CH11|CRISIS|SUM|PERKS?|SLEEP|SET|TICKER|FLEET|ORDER|LANG|MAKER|POLICY"
+const KEY_PREFIXES := "HUD|HL|REJ|SIDE|BOARD|CH11|CRISIS|SUM|PERKS?|SLEEP|SET|TICKER|FLEET|ORDER|LANG|MAKER|POLICY|UPG|CONTRACT"
 
 
 static func csv_rows() -> Dictionary:
@@ -100,6 +100,9 @@ func test_every_csv_key_is_reachable() -> String:
 	corpus += FileAccess.get_file_as_string("res://data/onboarding.json")
 	# A corporate policy's name and card line are named by its node in policies.json (#160).
 	corpus += FileAccess.get_file_as_string("res://data/policies.json")
+	# Ship upgrade and delivery contract keys are named in their data tables (#232).
+	corpus += FileAccess.get_file_as_string("res://data/upgrades.json")
+	corpus += FileAccess.get_file_as_string("res://data/contracts.json")
 	var derived := ["STATION_", "COMMODITY_", "STAGE_", "TAB_", "CAT_", "CRISIS_TIER_", "PERK_BRANCH_", "POLICY_BRANCH_", "MAKER_", "MAKERTAG_", "LANG_", "SET_ACT_", "SET_PALETTE_", "LANE_", "COMM_NAME_", "COMM_PORTFOLIO_", "COMM_DESC_"]
 	var dead: Array = []
 	for k in rows:
@@ -108,7 +111,7 @@ func test_every_csv_key_is_reachable() -> String:
 			fam = fam or str(k).begins_with(p)
 		if str(k).begins_with("CRISIS_") and (str(k).ends_with("_NAME") or str(k).ends_with("_HEADLINE")):
 			fam = true
-		if str(k).begins_with("PERK_") and str(k).ends_with("_NAME"):
+		if str(k).begins_with("PERK_") and (str(k).ends_with("_NAME") or str(k).ends_with("_DESC")):
 			fam = true
 		if str(k).begins_with("RESCUE_PHASE_") and str(k).ends_with("_NAME"):
 			fam = true
@@ -136,7 +139,20 @@ func test_data_files_have_derived_keys_and_english_matches() -> String:
 		want.call("CRISIS_%s_HEADLINE" % Loc.slug(c["id"]), str(c["headline"]))
 	for p in pk["perks"]:
 		want.call("PERK_%s_NAME" % Loc.slug(p["id"]), str(p["name"]))
+		want.call("PERK_%s_DESC" % Loc.slug(p["id"]), str(p["description"]))
 		want.call("PERK_BRANCH_" + Loc.slug(p["branch"]), str(p["branch"]))
+	var upg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/upgrades.json"))
+	for u in upg["upgrades"]:
+		want.call(str(u["name_key"]), str(u["name"]))
+		want.call(str(u["desc_key"]), str(u["desc"]))
+		var t_names: Array = u.get("tier_names", [])
+		var t_keys: Array = u.get("tier_name_keys", [])
+		for i in mini(t_names.size(), t_keys.size()):
+			want.call(str(t_keys[i]), str(t_names[i]))
+	var ctr: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/contracts.json"))
+	for ct in ctr["contracts"]:
+		want.call(str(ct["name_key"]), str(ct["name"]))
+		want.call(str(ct["desc_key"]), str(ct["desc"]))
 	# #160: every corporate policy names a CSV row for its title and its card line, and every
 	# branch has a label row.
 	var pol: Parachutes = Parachutes.load_policies()
@@ -242,12 +258,16 @@ func test_language_action_hot_swaps_the_hud() -> String:
 	var err: String = ""
 	if not en_header.begins_with("SHORT THE SUN") or not en_ticker.begins_with("TRANSIT: FLEET ARRIVAL: 5 ORE docked at ARCADIA FOUNDRIES"):
 		err = "English baseline wrong: %s | %s" % [en_header, en_ticker]
-	if err == "" and not lp.dispatch_action(M0Loop.ACT_LOCALE):
-		err = "language action not handled"
+	if Loc.CHOICES.has(Loc.LOCALE_PSEUDO) or Loc.CHOICES != [Loc.LOCALE_EN]:
+		err = "release Loc.CHOICES must exclude pseudo: %s" % str(Loc.CHOICES)
+	if err == "" and (not lp.dispatch_action(M0Loop.ACT_LOCALE) or Loc.current() != Loc.LOCALE_EN):
+		err = "language action should stay on release locale en"
+	if err == "" and not Loc.set_locale(Loc.LOCALE_PSEUDO):
+		err = "QA pseudo locale could not be set directly"
 	if err == "":
 		scene._refresh_readouts()
 		if Loc.current() != Loc.LOCALE_PSEUDO:
-			err = "action did not select the pseudo locale"
+			err = "set_locale did not select the pseudo locale"
 		elif scene.panel_text(scene.header_panel) == en_header or scene.panel_text(scene.ticket_panel) == en_hint or scene.panel_text(scene.sidebar_panel) == en_side or scene.panel_text(scene.market_modal) == en_board:
 			err = "a readout did not change on swap"
 		elif _ticker0(scene) == en_ticker:
@@ -255,7 +275,7 @@ func test_language_action_hot_swaps_the_hud() -> String:
 		elif scene.panel_text(scene.header_panel).contains("[[["):
 			err = "header translated twice: %s" % scene.panel_text(scene.header_panel)
 	if err == "":
-		lp.dispatch_action(M0Loop.ACT_LOCALE)
+		Loc.set_locale(Loc.LOCALE_EN)
 		scene._refresh_readouts()
 		if scene.panel_text(scene.header_panel) != en_header or scene.panel_text(scene.ticket_panel) != en_hint or _ticker0(scene) != en_ticker or scene.panel_text(scene.sidebar_panel) != en_side:
 			err = "swapping back did not restore English"
