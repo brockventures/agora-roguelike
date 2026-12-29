@@ -151,7 +151,7 @@ func test_the_cover_drains_stock_then_treasury_then_becomes_debt() -> String:
 	var w: Barons = c["world"]
 	var s: BaronState = w.state(ARES)
 	rc.cargo = {"ORE": 100}
-	var squeezed: int = int(round(16.5 * 100.0)) * 15000 / 10000 * 100 / 100  # cents per unit x100 units / 100 = CR for 100 units
+	var squeezed: int = int(round(float(Transit.BASE_PRICES["mars"]["ORE"]) * 100.0)) * 15000 / 10000 * 100 / 100  # cents per unit x100 units / 100 = CR for 100 units
 	var upkeep: int = int(w.def(ARES)["upkeep_cr_per_round"])
 	for r in range(1, 4):
 		_boundary(c, r)
@@ -958,4 +958,44 @@ func test_open_credit_books_due_in_debt_cr_immediately_and_avoids_double_count()
 		_boundary(c, rd)
 	if int(Takeover.claims(w, ARES).get("player", 0)) != 12000 or s.debt_cr != 12000:
 		return "default double-counted credit debt: debt=%d claims=%s" % [s.debt_cr, str(Takeover.claims(w, ARES))]
+	return "ok"
+
+
+func test_sol_central_margin_call_triggers_on_frag_dump() -> String:
+	var c := _ctx()
+	var w: Barons = c["world"]
+	var s: BaronState = w.state(SOL)
+	if s.margin_debt_cr != 6500:
+		return "expected sol_central margin_debt_cr=6500, got %d" % s.margin_debt_cr
+	if Levers.margin_ratio_pct(w, SOL) < 105:
+		return "sol_central should open healthy (>=105%%), got %d%%" % Levers.margin_ratio_pct(w, SOL)
+	(c["rc"] as RunController).docked_at = "earth"
+	# 100 units FRAG = 4000 bps (40% <= 60% max pressure) drops collateral below 105% of 6500 (6825).
+	w.record_trade("earth", "FRAG", "SELL", 100)
+	if Levers.margin_ratio_pct(w, SOL) >= 105:
+		return "expected 100 FRAG dump to break 105%% maintenance line, got %d%%" % Levers.margin_ratio_pct(w, SOL)
+	var ev: Array = _boundary(c, 1)
+	if not _kinds(ev, SOL).has("lever_margin"):
+		return "expected lever_margin for sol_central after FRAG dump: %s" % str(ev)
+	return "ok"
+
+
+func test_adopt_policy_records_and_emits_threshold_takeover_event() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	rc.attach_policies()
+	# Grant a policy pick and put player at 485 shares of Ares (below 501, >= 481 after synergy_review).
+	w.state(ARES).shares[Takeover.PLAYER] = 485
+	rc.policies.on_round(20)
+	var fired: Array[Dictionary] = []
+	rc.policy_takeover.connect(func(ev: Dictionary): fired.append(ev))
+	if not rc.adopt_policy("synergy_review"):
+		return "failed to adopt synergy_review"
+	if w.state(ARES).holder != Takeover.PLAYER:
+		return "expected synergy_review threshold drop to take ares_heavy"
+	if fired.size() != 1 or str(fired[0].get("kind", "")) != "takeover" or str(fired[0].get("baron", "")) != ARES:
+		return "expected policy_takeover signal for ares_heavy, got %s" % str(fired)
+	if rc.last_policy_takeover_events.size() != 1 or rc.last_policy_takeover_events[0] != fired[0]:
+		return "last_policy_takeover_events mismatch: %s" % str(rc.last_policy_takeover_events)
 	return "ok"

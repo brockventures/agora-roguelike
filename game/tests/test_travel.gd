@@ -9,7 +9,10 @@ const TMP_ROOT := "user://test_tmp_travel"
 
 ## RunSave.state_hash of a run that never travels (seed 84, two trades' worth of play),
 ## measured on main before the travel loop existed. Travel must not move it.
-const NEVER_TRAVELS_HASH := "b30e7504c6f13e8c33288f628cc2337e913462b52f0d7193e635ffa5ddd65afc"
+## Moved in 98eb9c2 (base burn 8->5, 5-level book depth rebalance):
+## b30e7504c6f13e8c33288f628cc2337e913462b52f0d7193e635ffa5ddd65afc
+## -> e7a442294431a554ae4a4b3eb57919872bde5483d53a41f5bd7c6582830fa4cb.
+const NEVER_TRAVELS_HASH := "e7a442294431a554ae4a4b3eb57919872bde5483d53a41f5bd7c6582830fa4cb"
 
 
 ## A docked run on a short round (30 ticks) so a voyage is a few hundred frames.
@@ -529,8 +532,9 @@ func test_gamepad_selects_a_station_and_departs_then_docks() -> String:
 		return "A on the Map tab did not depart (%s)" % m.loop.last_depart_reason
 	if not rc.is_in_transit() or rc.docked_at != "" or rc.cr != cr0 - Transit.BELT_TOLL_CR - int(rc.transit["fuel_cr"]):
 		return "A did not put the ship under way with the toll and fuel paid"
-	if int(rc.transit["fuel_burned"]) != 20 or int(rc.transit["fuel_bought"]) != 20 or int(rc.transit["fuel_cr"]) <= 0:
-		return "Mars -> Ceres should burn and buy 20 FUEL, got %s" % str(rc.transit)
+	var mars_ceres_fuel: int = int(Transit.get_route("mars", "ceres", 0)["fuel"])
+	if int(rc.transit["fuel_burned"]) != mars_ceres_fuel or int(rc.transit["fuel_bought"]) != mars_ceres_fuel or int(rc.transit["fuel_cr"]) <= 0:
+		return "Mars -> Ceres should burn and buy %d FUEL, got %s" % [mars_ceres_fuel, str(rc.transit)]
 	# Trading keys do nothing useful on the map; the Market tab refuses orders in transit.
 	m.handle_input(_btn(JOY_BUTTON_RIGHT_SHOULDER))
 	if m.loop.tab_name() != "MARKET":

@@ -113,7 +113,7 @@
       "treasury_shares": 600,
       "upkeep_cr_per_round": 350,
       "inventory": {"FRAG": 400, "FOOD": 150},
-      "margin_debt_cr": 5000,
+      "margin_debt_cr": 6500,
       "privileges": {
         "docking_toll_cr": 12,
         "toll_exempt": ["sol_central"],

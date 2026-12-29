@@ -565,3 +565,51 @@ func test_zero_travel_origin_provenance_blocks_instant_arbitrage() -> String:
 	if int(leg_res["count"]) != 1 or int(leg_res["reward_cr"]) != 1000 or not h.is_empty():
 		return "origin-accepted contract failed fulfillment at destination: %s" % str(leg_res)
 	return "ok"
+
+
+func test_fulfill_at_station_charges_audit_fee_and_respects_audit_cap() -> String:
+	var rc := RunController.new(null, 259, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.crisis_deck = CrisisDeck.new(259)
+	rc.crisis_deck.inject(
+		{"id": "audit_contract", "kind": "audit", "tier": "early", "name": "Audit", "duration_rounds": [5, 5], "effects": {}},
+		1, "earth", "", CrisisDeck.ORIGIN_RANDOM, {"fee_bps": 1000, "trade_cap_qty": 30}
+	)
+	rc.docked_at = "earth"
+	rc.cr = 1000
+	rc.cargo = {"ORE": 50}
+	var fulfilled_events: Array = []
+	rc.contract_fulfilled.connect(func(c: Dictionary, pay: int): fulfilled_events.append({"id": c["id"], "pay": pay}))
+
+	# 1. Contract needing 40 ORE exceeds audit cap 30 -> full-only must refuse cleanly.
+	var k_big: Dictionary = Contracts.make_contract("ORE", 40, "ceres", "earth", 2000, 500, 10, "k_big")
+	rc.accept_contract(k_big)
+	rc.contracts.mark_origin_visited("ceres")
+	var blocked: Dictionary = rc.fulfill_at_station("earth", false)
+	if int(blocked["count"]) != 0 or rc.cr != 1000 or int(rc.cargo.get("ORE", 0)) != 50 or rc.audit_units_traded != 0:
+		return "capped full-only contract should refuse: %s cr=%d audit=%d" % [str(blocked), rc.cr, rc.audit_units_traded]
+
+	# 2. With allow_partial=true, delivers exactly 30 ORE (audit cap), charges 10% fee on 1500 -> net 1350.
+	var part: Dictionary = rc.fulfill_at_station("earth", true)
+	if int(part["reward_cr"]) != 1350 or int(part.get("fee_cr", 0)) != 150 or rc.cr != 2350:
+		return "expected partial payout 1350 (fee 150), got %s cr=%d" % [str(part), rc.cr]
+	if int(rc.cargo.get("ORE", 0)) != 20 or rc.audit_units_traded != 30 or rc.audit_units_remaining() != 0:
+		return "expected 20 ORE left and 30 audit units traded, got cargo=%s traded=%d" % [str(rc.cargo), rc.audit_units_traded]
+
+	# 3. Exhausted audit cap blocks subsequent fulfillment until next round.
+	var k_small: Dictionary = Contracts.make_contract("ORE", 10, "ceres", "earth", 500, 100, 10, "k_small")
+	rc.accept_contract(k_small)
+	rc.contracts.mark_origin_visited("ceres")
+	var exhausted: Dictionary = rc.fulfill_at_station("earth", true)
+	if int(exhausted["count"]) != 0 or int(exhausted["reward_cr"]) != 0 or rc.cr != 2350 or int(rc.cargo.get("ORE", 0)) != 20:
+		return "exhausted audit cap allowed extra delivery: %s cr=%d" % [str(exhausted), rc.cr]
+
+	# 4. Next round resets audit_units_traded; fee still applies on gross payout 500 -> net 450.
+	rc.audit_units_traded = 0
+	var next_res: Dictionary = rc.fulfill_at_station("earth", true)
+	if int(next_res["count"]) != 2 or int(next_res["fee_cr"]) != 100 or int(next_res["reward_cr"]) != 900 or rc.cr != 3250:
+		return "expected both remaining 10-ORE deliveries for gross 1000 / fee 100 / net 900, got %s cr=%d" % [str(next_res), rc.cr]
+	if rc.audit_units_traded != 20 or rc.cargo.has("ORE"):
+		return "expected 20 audit units traded and ORE erased: traded=%d cargo=%s" % [rc.audit_units_traded, str(rc.cargo)]
+	if fulfilled_events.size() != 2 or int(fulfilled_events[0]["pay"]) != 450 or int(fulfilled_events[1]["pay"]) != 450:
+		return "contract_fulfilled signals should emit net payouts (450 each): %s" % str(fulfilled_events)
+	return "ok"

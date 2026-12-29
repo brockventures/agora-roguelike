@@ -188,11 +188,11 @@ func test_refusals_leave_everything_untouched() -> String:
 	if bool(none["ok"]) or none["reason"] != "NO_CARGO":
 		return "missing goods: %s" % str(none)
 	rc.cargo = {"MACHINERY": 50}
-	rc.cr = 100  # fee would be 1000
+	rc.cr = 10  # even 1 unit costs 20 CR
 	var poor: Dictionary = p.deposit(rc, "luna", 1)
 	if bool(poor["ok"]) or poor["reason"] != "NO_CR":
 		return "short cash: %s" % str(poor)
-	if rc.cr != 100 or rc.cargo != {"MACHINERY": 50} or p.to_dict() != before_p:
+	if rc.cr != 10 or rc.cargo != {"MACHINERY": 50} or p.to_dict() != before_p:
 		return "a refusal changed state"
 	return "ok"
 
@@ -467,4 +467,40 @@ func test_phase4_exempts_fuel_from_ceres_embargo_and_validates_exemptions() -> S
 	bad2["phases"][3]["embargo_exempt"] = "FUEL"
 	if RescueProject.validate(bad2).is_empty():
 		return "validator accepted non-array embargo_exempt"
+	return "ok"
+
+
+func test_partial_deposit_when_total_fee_exceeds_cr_and_solvency_stepdown() -> String:
+	var p := _proj()  # Phase 1 at luna: 200 units, 4000 CR (20 CR/unit)
+	var rc := _rc(100)
+	rc.cargo = {"MACHINERY": 50}
+	var prev: Dictionary = p.preview(rc, "luna")
+	if not bool(prev["ok"]) or prev["units"] != {"MACHINERY": 5} or int(prev["fee"]) != 100:
+		return "expected partial preview of 5 MACHINERY for 100 CR, got %s" % str(prev)
+	var res: Dictionary = p.deposit(rc, "luna", 1)
+	if not bool(res["ok"]) or res["units"] != {"MACHINERY": 5} or int(res["fee"]) != 100:
+		return "expected partial deposit of 5 MACHINERY for 100 CR, got %s" % str(res)
+	if rc.cr != 0 or int(rc.cargo.get("MACHINERY", 0)) != 45 or p.units_delivered() != 5:
+		return "unexpected state after partial deposit: cr=%d cargo=%s delivered=%d" % [rc.cr, str(rc.cargo), p.units_delivered()]
+
+	# Below 1 unit's fee (20 CR) still refuses with NO_CR without mutating state.
+	rc.cr = 15
+	var refuse: Dictionary = p.deposit(rc, "luna", 2)
+	if bool(refuse["ok"]) or refuse["reason"] != "NO_CR" or rc.cr != 15 or int(rc.cargo.get("MACHINERY", 0)) != 45:
+		return "expected NO_CR refusal below 1-unit fee: %s" % str(refuse)
+
+	# Solvency stepdown: 100 CR covers 5 units by cash, but debt allows only fewer units safely.
+	var p2 := _proj()
+	var rc2 := _rc(100)
+	rc2.cargo = {"MACHINERY": 50}
+	var liq: int = int(rc2.assess()["liquidation_value"])
+	# Each MACHINERY unit reduces liquidation value by ~10-11 CR cargo haircut + 20 CR fee = ~30-31 CR.
+	# With headroom = 70 CR, 5 units would bankrupt, while 2 units (~61 CR drop) stays solvent!
+	rc2.doomsday.add_principal(liq - 70)
+	var step_res: Dictionary = p2.deposit(rc2, "luna", 3)
+	if not bool(step_res["ok"]) or bool(rc2.assess()["insolvent"]):
+		return "expected solvent stepped-down partial deposit, got %s insolvent=%s" % [str(step_res), str(rc2.assess()["insolvent"])]
+	var dep_n: int = int((step_res["units"] as Dictionary).get("MACHINERY", 0))
+	if dep_n <= 0 or dep_n >= 5:
+		return "expected stepped-down partial qty in (0, 5), got %d (%s)" % [dep_n, str(step_res)]
 	return "ok"

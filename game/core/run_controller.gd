@@ -43,6 +43,8 @@ signal round_advanced(round_num: int)
 ## #160: a policy pick was granted (count = picks now waiting), and one was adopted.
 signal policy_pending(count: int)
 signal policy_adopted(id: String)
+## Emitted when adopting a policy drops the takeover threshold and immediately takes a baron.
+signal policy_takeover(ev: Dictionary)
 ## A systemic margin collapse drained CR from the player this round (#12).
 signal margin_call_applied(amount_cr: int)
 ## The player's ship left the docked station (see depart()); info is transit_info().
@@ -268,25 +270,30 @@ func _arrive() -> void:
 			info["customs_waived"] = true
 		toll_paid = mini(toll_due, maxi(0, cr))
 		cr -= toll_paid
-	# Perishable FOOD decay on belt routes, scaled by Bulkheads tier (loss_size_bps)
-	# and clamped by lethal_headroom() so spoilage never forces Chapter 11 alone.
+	# Perishable FOOD decay on belt routes, scaled by Bulkheads tier (loss_size_bps).
+	# Solvent corps are clamped by lethal_headroom() so spoilage alone never forces Ch.11;
+	# already-insolvent corps (including Deferred Audit grace ticks) take full spoilage.
 	var food_qty: int = maxi(0, int(cargo.get("FOOD", 0)))
 	if food_qty > 0 and trip_rounds > 0:
 		var raw_decay: int = Transit.calculate_arrival_decay("FOOD", food_qty, trip_rounds, origin_st, docked_at)
 		var want_decay: int = upgrades.apply_hazard_loss(raw_decay) if (upgrades != null and upgrades.has_any()) else raw_decay
 		if want_decay > 0:
-			var headroom: int = world.lethal_headroom(self) if world != null else maxi(0, int(assess()["liquidation_value"]) - int(assess()["total_debt"]))
-			var haircut: int = haircut_bps()
-			var budget: int = headroom
+			var already_insolvent: bool = bool(assess()["insolvent"])
 			var lost: int = 0
-			while lost < mini(want_decay, food_qty):
-				var line_now: int = Piracy.cargo_value("FOOD", food_qty - lost) * haircut / 10000
-				var line_next: int = Piracy.cargo_value("FOOD", food_qty - lost - 1) * haircut / 10000
-				var cost: int = line_now - line_next
-				if cost > budget:
-					break
-				budget -= cost
-				lost += 1
+			if already_insolvent:
+				lost = mini(want_decay, food_qty)
+			else:
+				var headroom: int = world.lethal_headroom(self) if world != null else maxi(0, int(assess()["liquidation_value"]) - int(assess()["total_debt"]))
+				var haircut: int = haircut_bps()
+				var budget: int = headroom
+				while lost < mini(want_decay, food_qty):
+					var line_now: int = Piracy.cargo_value("FOOD", food_qty - lost) * haircut / 10000
+					var line_next: int = Piracy.cargo_value("FOOD", food_qty - lost - 1) * haircut / 10000
+					var cost: int = line_now - line_next
+					if cost > budget:
+						break
+					budget -= cost
+					lost += 1
 			if lost > 0:
 				var left: int = food_qty - lost
 				if left > 0:
@@ -294,7 +301,7 @@ func _arrive() -> void:
 				else:
 					cargo.erase("FOOD")
 				info["decayed_food"] = lost
-			if lost < want_decay:
+			if not already_insolvent and lost < want_decay:
 				info["decay_clamped"] = true
 	# Record origin visit for contract provenance checks.
 	if contracts != null and contracts.has_active():
@@ -390,6 +397,8 @@ var rounds_survived_award: int = 0
 var _monopoly_signalled: bool = false
 ## Transient: true only for controllers rebuilt by RunSave.restore() (not saved).
 var _restored_from_save: bool = false
+## Transient: takeover events fired by the most recent adopt_policy() call (not saved).
+var last_policy_takeover_events: Array[Dictionary] = []
 ## Why the run ended ("collapse", "bankruptcy", "manual") and what carries over;
 ## both empty until a corp ends. See _build_carry_over().
 var end_reason: String = ""
@@ -820,6 +829,10 @@ func check_monopoly() -> bool:
 	if _monopoly_signalled or not has_monopoly():
 		return false
 	_monopoly_signalled = true
+	if rescue != null and rescue.is_open():
+		sync_rent_bonus()
+		if sovereign_enabled and sovereign == null:
+			_trigger_sovereign_decree()
 	monopoly_achieved.emit()
 	return true
 
@@ -1103,6 +1116,7 @@ func accept_contract(contract_or_id) -> Dictionary:
 	return res
 
 ## Fulfill active delivery contracts while docked at `station` (defaults to `docked_at`, #216).
+## Respects active antitrust audit unit caps and charges trade_fee(paid) when an audit is active.
 func fulfill_at_station(station: String = "", allow_partial: bool = false) -> Dictionary:
 	var empty_fulfilled: Array[Dictionary] = []
 	var empty_partial: Array[Dictionary] = []
@@ -1117,13 +1131,80 @@ func fulfill_at_station(station: String = "", allow_partial: bool = false) -> Di
 	var st: String = (docked_at if station == "" else station).strip_edges().to_lower()
 	if st == "" or st != docked_at:
 		return empty_res
-	var res: Dictionary = contracts.fulfill_at_station(st, cargo, get_current_round(), allow_partial)
+	var cap_rem: int = audit_units_remaining()
+	if cap_rem == 0:
+		return empty_res
+	var delivered_units: int = 0
+	var res: Dictionary
+	if cap_rem > 0:
+		var orig_active: Array[Dictionary] = contracts.active
+		var next_active: Array[Dictionary] = []
+		var fulfilled_list: Array[Dictionary] = []
+		var partial_list: Array[Dictionary] = []
+		var total_reward: int = 0
+		var rnd: int = get_current_round()
+		var rem_cap: int = cap_rem
+		for c in orig_active:
+			contracts.active = [c]
+			if rem_cap == 0:
+				next_active.append(c)
+				continue
+			var comm: String = str(c["commodity"])
+			var have: int = maxi(0, int(cargo.get(comm, 0)))
+			var cap_have: int = mini(have, rem_cap)
+			var c_cargo: Dictionary = cargo.duplicate()
+			if cap_have > 0:
+				c_cargo[comm] = cap_have
+			else:
+				c_cargo.erase(comm)
+			var sub: Dictionary = contracts.fulfill_at_station(st, c_cargo, rnd, allow_partial)
+			var sub_have: int = maxi(0, int(c_cargo.get(comm, 0)))
+			var moved: int = maxi(0, cap_have - sub_have)
+			if moved > 0:
+				var left: int = have - moved
+				if left > 0:
+					cargo[comm] = left
+				else:
+					cargo.erase(comm)
+				delivered_units += moved
+				rem_cap -= moved
+			total_reward += int(sub.get("reward_cr", 0))
+			for fc in sub.get("fulfilled", []):
+				fulfilled_list.append(fc)
+			for pc in sub.get("partial", []):
+				partial_list.append(pc)
+			for left_c in contracts.active:
+				next_active.append(left_c)
+		contracts.active = next_active
+		res = {
+			"fulfilled": fulfilled_list,
+			"partial": partial_list,
+			"reward_cr": total_reward,
+			"count": fulfilled_list.size(),
+		}
+	else:
+		var before_cargo: Dictionary = cargo.duplicate()
+		res = contracts.fulfill_at_station(st, cargo, get_current_round(), allow_partial)
+		for k in before_cargo:
+			var delta: int = int(before_cargo[k]) - int(cargo.get(k, 0))
+			if delta > 0:
+				delivered_units += delta
 	var paid: int = int(res.get("reward_cr", 0))
-	if paid > 0:
-		cr += paid
+	var fee: int = trade_fee(paid) if paid > 0 else 0
+	var net_paid: int = maxi(0, paid - fee)
+	if fee > 0:
+		res["fee_cr"] = fee
+		res["gross_reward_cr"] = paid
+		res["reward_cr"] = net_paid
+	if delivered_units > 0:
+		record_audit_trade(delivered_units)
+	if net_paid > 0:
+		cr += net_paid
 		_track_peak(assess())
 	for c in res["fulfilled"]:
-		contract_fulfilled.emit(c, int(c.get("reward_paid", c.get("reward_cr", 0))))
+		var gross_c: int = int(c.get("reward_paid", c.get("reward_cr", 0)))
+		var net_c: int = maxi(0, gross_c - trade_fee(gross_c)) if gross_c > 0 else 0
+		contract_fulfilled.emit(c, net_c)
 	return res
 
 ## Expire overdue active contracts (`deadline_round < round_num`), charging cash first and
@@ -1161,6 +1242,7 @@ func expire_overdue_contracts(round_num: int = -1) -> Dictionary:
 ## Adopt a policy with the pending pick. The caller resumes the clock (as it does after a
 ## contract). False when nothing is pending or `id` is not on offer.
 func adopt_policy(id: String) -> bool:
+	last_policy_takeover_events = []
 	if policies == null or not policies.pick(id):
 		return false
 	var old_threshold: int = Takeover.threshold_for(world, Takeover.PLAYER, self) if world != null else 0
@@ -1168,11 +1250,17 @@ func adopt_policy(id: String) -> bool:
 	if world != null:
 		var new_threshold: int = Takeover.threshold_for(world, Takeover.PLAYER, self)
 		if new_threshold < old_threshold:
+			var took_any: bool = false
 			for bid in world.ids():
 				var bid_str: String = str(bid)
 				var bs: BaronState = world.state(bid_str)
 				if bs != null and bs.holder == "" and Takeover.shares_of(world, bid_str, Takeover.PLAYER) >= new_threshold:
-					Takeover.take(world, bid_str, Takeover.PLAYER, self)
+					var ev: Dictionary = Takeover.take(world, bid_str, Takeover.PLAYER, self)
+					last_policy_takeover_events.append(ev)
+					policy_takeover.emit(ev)
+					took_any = true
+			if took_any and rescue != null and has_monopoly():
+				world.rent_bonus_bps = rescue.rent_bonus_bps()
 	policy_adopted.emit(id)
 	return true
 
@@ -1587,9 +1675,13 @@ func resolve_sovereign_debt_choke() -> bool:
 	return true
 
 func resolve_sovereign_privatize() -> bool:
-	if sovereign == null or not sovereign.can_privatize(cr, has_buyout_perk()):
+	if is_run_over() or pending_bankruptcy or sovereign == null or not sovereign.can_privatize(cr, has_buyout_perk()):
 		return false
 	var cost: int = sovereign.get_privatize_cost(has_buyout_perk())
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - cost
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		return false
 	cr -= cost
 	var award: int = sovereign.resolve(SovereignTakeover.STATUS_PRIVATIZED)
 	sovereign_severance_award = award

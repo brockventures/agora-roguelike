@@ -805,3 +805,28 @@ func test_close_prioritizes_lower_sell_limits_ascending() -> String:
 	if clears.is_empty() or int(clears[0]["sold"]) != 5 or int(rc.cargo.get(com, 0)) != 0:
 		return "low sell was not prioritized: ev=%s cargo=%s" % [str(ev), str(rc.cargo)]
 	return "ok"
+
+
+func test_close_clamps_fills_to_audit_units_remaining() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var com: String = str(_auction(c, 5)["commodity"])
+	rc.crisis_deck = CrisisDeck.new(21)
+	rc.crisis_deck.inject(
+		{"id": "audit_cap_au", "kind": "audit", "tier": "early", "name": "Audit", "duration_rounds": [5, 5], "effects": {}},
+		5, "earth", SOL, CrisisDeck.ORIGIN_RANDOM, {"trade_cap_qty": 5}
+	)
+	rc.audit_units_traded = 2  # 3 units remaining under cap 5
+	var limit: int = _best_ask(c, com) + 12
+	if not bool(_queue(c, 5, "BUY", 8, limit)["ok"]):
+		return "failed to queue auction buy"
+	var ev: Array = _boundary(c, 6)
+	var clears: Array = ev.filter(func(e): return str(e["kind"]) == "auction_clear")
+	var lapses: Array = ev.filter(func(e): return str(e["kind"]) == "auction_lapse")
+	if clears.is_empty() or int(clears[0]["qty"]) != 3 or int(rc.cargo.get(com, 0)) != 3:
+		return "expected fill clamped to 3 audit units remaining: ev=%s cargo=%s" % [str(ev), str(rc.cargo)]
+	if lapses.is_empty() or int(lapses[0]["qty"]) != 5:
+		return "expected 5 lapsed units: %s" % str(ev)
+	if rc.audit_units_traded != 5 or rc.audit_units_remaining() != 0:
+		return "expected audit_units_traded=5 / remaining=0, got %d / %d" % [rc.audit_units_traded, rc.audit_units_remaining()]
+	return "ok"

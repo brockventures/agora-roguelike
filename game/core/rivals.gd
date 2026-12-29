@@ -130,10 +130,12 @@ static func plan(w: Barons, f: RivalFleet, market: StationMarket, round_num: int
 		var r = Transit.get_route(f.at, dest, round_num)
 		if r == null:
 			continue
+		var fuel_units: int = int(r["fuel"])
 		var fuel_px: int = _mid(market, f.at, "FUEL")
 		if fuel_px <= 0:
 			fuel_px = int(round(float(Transit.BASE_PRICES.get(f.at, {}).get("FUEL", 0.0))))
-		var fuel_cr: int = int(r["fuel"]) * fuel_px
+		var fuel_mid_cr: int = fuel_units * fuel_px
+		var fuel_cr: int = _quote_fuel(market, f.at, fuel_units, fuel_mid_cr)
 		var belt: int = int(r["toll"])
 		var fixed: int = fuel_cr + belt + w.docking_toll_due(f.id, dest)
 		var budget: int = f.cr - fixed
@@ -164,7 +166,7 @@ static func plan(w: Barons, f: RivalFleet, market: StationMarket, round_num: int
 			if score < need:
 				continue
 			if best.is_empty() or score > int(best["score"]):
-				best = {"destination": dest, "commodity": c, "qty": filled, "limit": limit, "score": score, "fuel_cr": fuel_cr, "fuel_units": int(r["fuel"]), "toll_cr": belt, "rounds": int(r["rounds"])}
+				best = {"destination": dest, "commodity": c, "qty": filled, "limit": limit, "score": score, "fuel_cr": fuel_cr, "fuel_mid_cr": fuel_mid_cr, "fuel_units": fuel_units, "toll_cr": belt, "rounds": int(r["rounds"])}
 	return best
 
 
@@ -301,25 +303,43 @@ static func _sail(w: Barons, f: RivalFleet, p: Dictionary, market: StationMarket
 	var c: String = str(p["commodity"])
 	var fuel_units: int = int(p.get("fuel_units", 0))
 	var fuel_cr: int = int(p["fuel_cr"])
+	var fuel_fallback: int = int(p.get("fuel_mid_cr", fuel_cr))
 	var toll_cr: int = int(p["toll_cr"])
 	var qty: int = int(p["qty"])
 	var limit: float = float(p["limit"])
 	var fuel_paid: int = 0
+	var cargo_budget: int = 0
 	if c == "FUEL":
-		var est_fuel: int = _quote_fuel(market, f.at, fuel_units, fuel_cr)
+		var est_fuel: int = _quote_fuel(market, f.at, fuel_units, fuel_fallback)
 		var fuel_budget: int = f.cr - est_fuel - toll_cr
 		if qty <= 0 or fuel_budget <= 0 or not _has_fuel_cargo_after_reserve(market, f.at, fuel_units, limit, fuel_budget):
 			return
 		# Reserve departure fuel BEFORE buying FUEL cargo so rivals do not strip
 		# cheap fuel for cargo and bankrupt their own departure.
-		fuel_paid = _buy_fuel(f, market, fuel_units, fuel_cr)
-		var q: Dictionary = market.sweep_quote(f.at, c, "BUY", qty, limit)
-		if int(q["filled"]) > 0 and int(q["cost"]) > fuel_budget:
-			qty = maxi(1, int(q["filled"]) * fuel_budget / int(q["cost"]))
+		fuel_paid = _buy_fuel(f, market, fuel_units, fuel_fallback)
+		cargo_budget = f.cr - fuel_paid - toll_cr
+	else:
+		var est_fuel: int = _quote_fuel(market, f.at, fuel_units, fuel_fallback)
+		cargo_budget = f.cr - est_fuel - toll_cr
+	if qty <= 0 or cargo_budget <= 0:
+		if c == "FUEL" and fuel_paid > 0:
+			f.cr = maxi(0, f.cr - fuel_paid)
+		return
+	var q: Dictionary = market.sweep_quote(f.at, c, "BUY", qty, limit)
+	if int(q["filled"]) <= 0:
+		if c == "FUEL" and fuel_paid > 0:
+			f.cr = maxi(0, f.cr - fuel_paid)
+		return
+	if int(q["cost"]) > cargo_budget:
+		qty = mini(qty, maxi(1, int(q["filled"]) * cargo_budget / int(q["cost"])))
+		q = market.sweep_quote(f.at, c, "BUY", qty, limit)
+		while qty > 0 and int(q["cost"]) > cargo_budget:
+			qty -= 1
 			q = market.sweep_quote(f.at, c, "BUY", qty, limit)
-			while qty > 0 and int(q["cost"]) > fuel_budget:
-				qty -= 1
-				q = market.sweep_quote(f.at, c, "BUY", qty, limit)
+		if qty <= 0 or int(q["filled"]) <= 0 or int(q["cost"]) > cargo_budget:
+			if c == "FUEL" and fuel_paid > 0:
+				f.cr = maxi(0, f.cr - fuel_paid)
+			return
 	var res: Dictionary = market.execute_as(f.id, f.at, c, "BUY", qty, limit)
 	var filled: int = int(res["filled"])
 	if filled <= 0:
@@ -328,7 +348,7 @@ static func _sail(w: Barons, f: RivalFleet, p: Dictionary, market: StationMarket
 		return
 	var cost: int = int(res["cost"])
 	if c != "FUEL":
-		fuel_paid = _buy_fuel(f, market, fuel_units, fuel_cr)
+		fuel_paid = _buy_fuel(f, market, fuel_units, fuel_fallback)
 	f.cr = maxi(0, f.cr - cost - fuel_paid - toll_cr)
 	f.cargo[c] = int(f.cargo.get(c, 0)) + filled
 	var origin: String = f.at

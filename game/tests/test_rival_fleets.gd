@@ -25,8 +25,13 @@ const EMBER: String = "ember_haulage"
 ## from the same books. Moved: seed 84 27f37cfb90a8bf2e6fc558aedadf3ee169230e24eab42d02ca8a52196fe24fdb
 ## -> 7ef4bf53f900f2238fddeb81f17641bc127570598c6e8740e8fb2485bf31dd5e, seed 7
 ## 3af08a05e893569e342a1667b8c9c0e5ef8375f20ac4ffa9010d368838f9b654 -> c90599be6596dae566223d2197f7da5b59c80b8578ed680dd9357a03070c96d5.
-const RIVAL_WORLD_HASH_SEED_84 := "7ef4bf53f900f2238fddeb81f17641bc127570598c6e8740e8fb2485bf31dd5e"
-const RIVAL_WORLD_HASH_SEED_7 := "c90599be6596dae566223d2197f7da5b59c80b8578ed680dd9357a03070c96d5"
+## #259 (98eb9c2 economy rebalance + sol_central margin_debt_cr 5000->6500 + Rivals._quote_fuel):
+## seed 84 7ef4bf53f900f2238fddeb81f17641bc127570598c6e8740e8fb2485bf31dd5e
+## -> 787edc0d67dca692b341e8ee206f8c2bae95ea2cd24a1e90f654f799839cf5c1, seed 7
+## c90599be6596dae566223d2197f7da5b59c80b8578ed680dd9357a03070c96d5
+## -> 3b5e2aeac7f6859a1a2f7ffd3c025a9958b278e788352bac5a0c43b91d64b711.
+const RIVAL_WORLD_HASH_SEED_84 := "787edc0d67dca692b341e8ee206f8c2bae95ea2cd24a1e90f654f799839cf5c1"
+const RIVAL_WORLD_HASH_SEED_7 := "3b5e2aeac7f6859a1a2f7ffd3c025a9958b278e788352bac5a0c43b91d64b711"
 
 
 func _json(d: Dictionary) -> Dictionary:
@@ -175,7 +180,9 @@ func test_a_fleet_scores_every_route_and_takes_the_best() -> String:
 		return "only Earth has a second book, got %s" % str(p["destination"])
 	var route: Dictionary = Transit.get_route("mars", "earth", 0)
 	var fuel_px: int = (int(m.get_book("mars", "FUEL").bids[0].limit_price) + int(m.get_book("mars", "FUEL").asks[0].limit_price)) / 2
-	var fixed: int = int(route["fuel"]) * fuel_px + int(route["toll"]) + w.docking_toll_due(BLACKWATER, "earth")
+	var fuel_units: int = int(route["fuel"])
+	var fuel_cr: int = Rivals._quote_fuel(m, "mars", fuel_units, fuel_units * fuel_px)
+	var fixed: int = fuel_cr + int(route["toll"]) + w.docking_toll_due(BLACKWATER, "earth")
 	var best_c: String = ""
 	var best: int = -1000000
 	for com in Transit.COMMODITIES:
@@ -702,4 +709,51 @@ func test_sail_reserves_fuel_before_buying_fuel_cargo() -> String:
 	Rivals._sail(w, f, plan, m, 3, events3)
 	if not f.in_flight() or int(f.cargo.get("FUEL", 0)) != 7 or f.cr != 10:
 		return "expected clamped partial FUEL departure (7 cargo, 10 CR left), got cargo=%s cr=%d route=%s" % [str(f.cargo), f.cr, str(f.route)]
+	return "ok"
+
+
+func test_plan_quotes_fuel_ladder_and_sail_clamps_non_fuel_cargo_spend() -> String:
+	var c := _world(84, {"decide_chance_bps": 0})
+	var w: Barons = c["w"]
+	var m: StationMarket = c["m"]
+	# Steeply ascending FUEL ask ladder so _quote_fuel exceeds single-point _mid("FUEL") * units.
+	var fuel_book := OrderBook.new("FUEL")
+	fuel_book.insert_order(Order.new("fb-1", "ares_heavy", "FUEL", "bid", 10, 8, 1))
+	fuel_book.insert_order(Order.new("fa-1", "ares_heavy", "FUEL", "ask", 1, 10, 2))
+	fuel_book.insert_order(Order.new("fa-2", "ares_heavy", "FUEL", "ask", 20, 40, 3))
+	m.books["mars:FUEL"] = fuel_book
+	var f: RivalFleet = w.rival(BLACKWATER)
+	f.at = "mars"
+	f.cr = 20000
+	var p: Dictionary = Rivals.plan(w, f, m, 0)
+	if p.is_empty():
+		return "expected a valid plan with steep FUEL ask ladder"
+	var route: Dictionary = Transit.get_route("mars", str(p["destination"]), 0)
+	var fu: int = int(route["fuel"])
+	var fuel_mid: int = Rivals._mid(m, "mars", "FUEL")
+	var expected_quote: int = Rivals._quote_fuel(m, "mars", fu, fu * fuel_mid)
+	if int(p["fuel_cr"]) != expected_quote or expected_quote == fu * fuel_mid:
+		return "plan did not use _quote_fuel ladder sweep: got=%d expected=%d mid_est=%d" % [int(p["fuel_cr"]), expected_quote, fu * fuel_mid]
+
+	# Non-FUEL cargo clamping in _sail(): f.cr covers fuel + toll + only 3 units of ORE @ 20.
+	var ore_book := OrderBook.new("ORE")
+	ore_book.insert_order(Order.new("oa-1", "ares_heavy", "ORE", "ask", 10, 20, 1))
+	m.books["mars:ORE"] = ore_book
+	var fuel_book2 := OrderBook.new("FUEL")
+	fuel_book2.insert_order(Order.new("fb2", "ares_heavy", "FUEL", "ask", 10, 10, 1))
+	m.books["mars:FUEL"] = fuel_book2
+	f.at = "mars"
+	f.cargo = {}
+	f.route = {}
+	var toll: int = 25
+	# 5 fuel @ 10 = 50, toll = 25, cargo budget = 70 -> fits 3 ORE @ 20 = 60, leaves 10 CR.
+	f.cr = 145
+	var ore_plan := {
+		"destination": "earth", "commodity": "ORE", "qty": 10, "limit": 30,
+		"score": 100, "fuel_cr": 50, "fuel_units": 5, "toll_cr": toll, "rounds": 2,
+	}
+	var ev: Array = []
+	Rivals._sail(w, f, ore_plan, m, 1, ev)
+	if not f.in_flight() or int(f.cargo.get("ORE", 0)) != 3 or f.cr != 10:
+		return "expected non-FUEL cargo clamped to 3 ORE and 10 CR left, got cargo=%s cr=%d" % [str(f.cargo), f.cr]
 	return "ok"

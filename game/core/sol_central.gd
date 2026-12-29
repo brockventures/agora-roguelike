@@ -470,6 +470,10 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 		var f: int = mini(int(fills.get(int(o["seq"]), 0)), int(o["qty"]))
 		if f <= 0:
 			continue
+		if rc.trade_cap_qty() > 0:
+			f = mini(f, rc.audit_units_remaining())
+			if f <= 0:
+				continue
 		if str(o["side"]) == SIDE_BUY:
 			f = _affordable_qty(rc, price, rc.cr, f)
 			if f <= 0:

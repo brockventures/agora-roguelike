@@ -597,3 +597,49 @@ func test_debt_choke_evaluates_total_debt_and_relieves_burn_proportionally() -> 
 	if rc_bk.cr != 25000 or rc_bk.doomsday.accrued_burn != 40000 or not rc_bk.sovereign.is_active():
 		return "refused burn-heavy debt choke mutated state"
 	return "ok"
+
+
+func test_privatize_would_bankrupt_guard_blocks_borrowed_buyout() -> String:
+	var rc := _make_monopoly_rc(30000, 0)
+	rc.open_rescue()
+	var cost: int = rc.sovereign.get_privatize_cost(false)
+	var b: Dictionary = rc.borrow_cr(cost - rc.cr)
+	if not bool(b.get("ok", false)) or rc.cr < cost:
+		return "setup borrow failed: %s cr=%d cost=%d" % [str(b), rc.cr, cost]
+	if rc.resolve_sovereign_privatize():
+		return "resolve_sovereign_privatize must refuse when borrowed-CR spend leaves corp insolvent"
+	if rc.cr != cost or not rc.sovereign.is_active() or rc.is_sovereign_buyout():
+		return "refused privatize mutated state: cr=%d status=%s buyout=%s" % [rc.cr, rc.sovereign.status, str(rc.is_sovereign_buyout())]
+	return "ok"
+
+
+func test_sovereign_retriggers_on_monopoly_retake_while_rescue_open() -> String:
+	var rc := _make_monopoly_rc(100000, 0)
+	var decree_count: Array[int] = [0]
+	rc.sovereign_decree_issued.connect(func(_d): decree_count[0] += 1)
+	if not rc.open_rescue() or rc.sovereign == null or decree_count[0] != 1:
+		return "initial open_rescue failed to trigger sovereign"
+	# File Chapter 11: sovereign clears on Corp #2 while rescue stays open.
+	rc.doomsday.add_principal(500000)
+	rc.pending_bankruptcy = true
+	if rc.file_bankruptcy().is_empty():
+		return "expected Chapter 11 filing to run"
+	if rc.sovereign != null or rc.rescue == null or not rc.rescue.is_open():
+		return "after Ch.11 expected sovereign=null and rescue open"
+	# Re-take monopoly on Corp #2 via synergy_review threshold drop: check_monopoly() must still fire and re-trigger sovereign.
+	rc.attach_policies()
+	var ids: Array = rc.world.ids()
+	for i in range(ids.size() - 1):
+		Takeover.take(rc.world, str(ids[i]), Takeover.PLAYER, rc)
+	var last_id: String = str(ids[ids.size() - 1])
+	rc.world.state(last_id).shares[Takeover.PLAYER] = 485
+	rc.policies.on_round(20)
+	if not rc.adopt_policy("synergy_review"):
+		return "adopt_policy synergy_review failed on Corp #2 retake"
+	if not rc.has_monopoly():
+		return "expected synergy_review to complete monopoly on Corp #2"
+	if not rc.check_monopoly():
+		return "expected check_monopoly() to fire after policy-triggered monopoly retake"
+	if rc.sovereign == null or not rc.sovereign.is_active() or decree_count[0] != 2:
+		return "sovereign did not re-trigger on monopoly retake: sov=%s count=%d" % [str(rc.sovereign), decree_count[0]]
+	return "ok"

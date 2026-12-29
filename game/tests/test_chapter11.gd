@@ -277,3 +277,26 @@ func test_file_bankruptcy_clears_active_sovereign_takeover() -> String:
 	if rc.is_nationalized() or rc.is_run_over():
 		return "Corp #2 was nationalized after Chapter 11 cleared sovereign"
 	return "ok"
+
+
+func test_insolvency_grace_ticks_do_not_grant_food_spoilage_immunity() -> String:
+	var mods := {"bankruptcy_grace_ticks": {"add": 10, "mul_bps": 10000}}
+	var rc := RunController.new(null, 259, DoomsdayClock.new(36000, 0, 0, 0), mods, 4)
+	rc.cr = 100
+	rc.docked_at = "earth"
+	rc.cargo = {"FOOD": 100}
+	var arrived_info: Array = []
+	rc.transit_arrived.connect(func(info: Dictionary): arrived_info.append(info))
+	if not bool(rc.depart("ceres")["ok"]):
+		return "depart earth->ceres failed"
+	var liq: int = int(rc.assess()["liquidation_value"])
+	rc.doomsday.principal_debt = liq + 100  # already insolvent, inside grace window
+	rc.advance(rc.sim_clock.tick_delta + 0.0001)
+	if rc.insolvent_ticks <= 0 or rc.pending_bankruptcy:
+		return "expected active insolvency grace tick before arrival: ticks=%d pending=%s" % [rc.insolvent_ticks, str(rc.pending_bankruptcy)]
+	rc._arrive()
+	if int(rc.cargo.get("FOOD", 0)) != 85:
+		return "insolvency grace ticks granted free FOOD spoilage immunity: food=%d" % int(rc.cargo.get("FOOD", 0))
+	if arrived_info.is_empty() or int(arrived_info[0].get("decayed_food", 0)) != 15 or bool(arrived_info[0].get("decay_clamped", false)):
+		return "unexpected arrival decay info during grace ticks: %s" % str(arrived_info)
+	return "ok"

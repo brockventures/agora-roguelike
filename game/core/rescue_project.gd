@@ -249,10 +249,60 @@ func preview(rc: RunController, site: String) -> Dictionary:
 			total += n
 	if total == 0:
 		return {"ok": false, "reason": R_NO_CARGO, "units": {}, "fee": 0}
-	var fee: int = maxi(0, fee_for_units(units_delivered() + total) - fee_paid)
+	var full_fee: int = maxi(0, fee_for_units(units_delivered() + total) - fee_paid)
+	var fee: int = full_fee
 	if fee > rc.cr:
-		return {"ok": false, "reason": R_NO_CR, "units": units, "fee": fee}
+		# Cap to the largest affordable partial unit count (deterministic sorted commodity order).
+		var delivered_now: int = units_delivered()
+		var lo: int = 0
+		var hi: int = total - 1
+		while lo < hi:
+			var mid: int = (lo + hi + 1) >> 1
+			var mid_fee: int = maxi(0, fee_for_units(delivered_now + mid) - fee_paid)
+			if mid_fee <= rc.cr:
+				lo = mid
+			else:
+				hi = mid - 1
+		if lo <= 0:
+			return {"ok": false, "reason": R_NO_CR, "units": units, "fee": full_fee}
+		var capped_units: Dictionary = _take_first_units(units, keys, lo)
+		var capped_fee: int = maxi(0, fee_for_units(delivered_now + lo) - fee_paid)
+		if not _deposit_stays_solvent(rc, capped_units, capped_fee):
+			var found: bool = false
+			for try_total in range(lo - 1, 0, -1):
+				var try_units: Dictionary = _take_first_units(units, keys, try_total)
+				var try_fee: int = maxi(0, fee_for_units(delivered_now + try_total) - fee_paid)
+				if try_fee <= rc.cr and _deposit_stays_solvent(rc, try_units, try_fee):
+					capped_units = try_units
+					capped_fee = try_fee
+					found = true
+					break
+			if not found:
+				return {"ok": false, "reason": R_WOULD_BANKRUPT, "units": capped_units, "fee": capped_fee}
+		units = capped_units
+		fee = capped_fee
 	# The project must never push the player into Chapter 11 by itself.
+	if not _deposit_stays_solvent(rc, units, fee):
+		return {"ok": false, "reason": R_WOULD_BANKRUPT, "units": units, "fee": fee}
+	return {"ok": true, "reason": "", "units": units, "fee": fee}
+
+
+static func _take_first_units(units: Dictionary, keys: Array, limit: int) -> Dictionary:
+	var out: Dictionary = {}
+	var rem: int = limit
+	for c in keys:
+		if rem <= 0:
+			break
+		var n: int = mini(int(units.get(c, 0)), rem)
+		if n > 0:
+			out[c] = n
+			rem -= n
+	return out
+
+
+func _deposit_stays_solvent(rc: RunController, units: Dictionary, fee: int) -> bool:
+	if bool(rc.assess()["insolvent"]):
+		return true
 	var snap: Dictionary = rc.snapshot()
 	var cargo: Dictionary = snap["cargo"]
 	for c in units:
@@ -260,9 +310,7 @@ func preview(rc: RunController, site: String) -> Dictionary:
 		if int(cargo[c]) <= 0:
 			cargo.erase(c)
 	snap["cr"] = rc.cr - fee
-	if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]) and not bool(rc.assess()["insolvent"]):
-		return {"ok": false, "reason": R_WOULD_BANKRUPT, "units": units, "fee": fee}
-	return {"ok": true, "reason": "", "units": units, "fee": fee}
+	return not bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"])
 
 
 ## Delivers what the hold can give the open phase at `site` in round `round_num`.
