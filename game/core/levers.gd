@@ -109,7 +109,7 @@ static func _base_cents(w: Barons, id: String, commodity: String) -> int:
 
 ## {COMMODITY: rounds} of the corners standing now.
 static func corners(w: Barons, id: String) -> Dictionary:
-	return _int_map(_s(w, id).scratch.get("corner", {})) if _s(w, id) != null else {}
+	return BaronState.int_map(_s(w, id).scratch.get("corner", {})) if _s(w, id) != null else {}
 
 
 ## What a corner costs the baron per round on `commodity`: cover units from stock
@@ -127,7 +127,7 @@ static func cover_cost(w: Barons, id: String, commodity: String) -> Dictionary:
 ## {COMMODITY: bps} sell pressure standing on the baron's stock.
 static func pressure(w: Barons, id: String) -> Dictionary:
 	var s: BaronState = _s(w, id)
-	return _int_map(s.pressure_bps) if s != null else {}
+	return BaronState.int_map(s.pressure_bps) if s != null else {}
 
 
 ## Collateral value of the baron's stock: each commodity marked at Piracy.REF_PRICE
@@ -155,7 +155,7 @@ static func margin_ratio_pct(w: Barons, id: String) -> int:
 
 ## {COMMODITY: rounds left} of the forced-sale crash on the book.
 static func crashes(w: Barons, id: String) -> Dictionary:
-	return _int_map(_s(w, id).scratch.get("crash", {})) if _s(w, id) != null else {}
+	return BaronState.int_map(_s(w, id).scratch.get("crash", {})) if _s(w, id) != null else {}
 
 
 ## The open credit line as {principal, due, due_round, rate_bps}; {} when none.
@@ -355,7 +355,7 @@ static func _margin_step(w: Barons, id: String) -> Array:
 	var sold_units: int = 0
 	var notional: int = 0
 	var proceeds: int = 0
-	var crash: Dictionary = _int_map(s.scratch.get("crash", {}))
+	var crash: Dictionary = BaronState.int_map(s.scratch.get("crash", {}))
 	for c in pressed:
 		var have: int = int(s.inventory.get(c, 0))
 		var units: int = mini(have, maxi(1, have * int(cfg["liquidate_bps"]) / 10000))
@@ -487,13 +487,3 @@ static func cancel_baron(w: Barons, id: String) -> void:
 static func cancel_all(w: Barons) -> void:
 	for id in w.ids():
 		cancel_baron(w, id)
-
-
-static func _int_map(v: Variant) -> Dictionary:
-	var out: Dictionary = {}
-	if v is Dictionary:
-		var keys: Array = (v as Dictionary).keys()
-		keys.sort()
-		for k in keys:
-			out[str(k)] = int(v[k])
-	return out

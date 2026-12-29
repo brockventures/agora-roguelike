@@ -451,19 +451,8 @@ func execute_focused_order() -> Dictionary:
 			var current_cargo: int = int(rc.cargo.get(commodity, 0))
 			rc.cargo[commodity] = current_cargo + order_qty
 		else:
-			## SELL: Player must hold sufficient units of the commodity
+			## SELL: cargo sufficiency was already validated above.
 			var current_cargo: int = int(rc.cargo.get(commodity, 0))
-			if current_cargo < check_qty:
-				last_rejection_reason = "INSUFFICIENT_CARGO"
-				var rej_cargo: Dictionary = {
-					"ok": false,
-					"reason": last_rejection_reason,
-					"held": current_cargo,
-					"required": check_qty,
-					"quote": quote
-				}
-				_note_rejection(rej_cargo)
-				return rej_cargo
 			## Deduct cargo and credit CR
 			var remaining_cargo: int = current_cargo - order_qty
 			if remaining_cargo <= 0:

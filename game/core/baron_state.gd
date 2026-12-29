@@ -38,10 +38,7 @@ static func from_def(def: Dictionary) -> BaronState:
 	s.treasury_cr = int(def.get("treasury_cr", 0))
 	s.treasury_shares = int(def.get("treasury_shares", 0))
 	s.margin_debt_cr = int(def.get("margin_debt_cr", 0))
-	var inv = def.get("inventory", {})
-	if inv is Dictionary:
-		for k in inv:
-			s.inventory[str(k)] = int(inv[k])
+	s.inventory = int_map(def.get("inventory", {}))
 	return s
 
 
@@ -50,14 +47,14 @@ func to_dict() -> Dictionary:
 		"id": id,
 		"treasury_cr": treasury_cr,
 		"treasury_shares": treasury_shares,
-		"inventory": _int_map(inventory),
+		"inventory": int_map(inventory),
 		"margin_debt_cr": margin_debt_cr,
 		"debt_cr": debt_cr,
 		"strain": strain,
-		"pressure_bps": _int_map(pressure_bps),
+		"pressure_bps": int_map(pressure_bps),
 		"heat": heat,
 		"holder": holder,
-		"shares": _int_map(shares),
+		"shares": int_map(shares),
 		"scratch": scratch.duplicate(true),
 	}
 
@@ -66,32 +63,26 @@ static func from_dict(d: Dictionary) -> BaronState:
 	var s := BaronState.new(str(d.get("id", "")))
 	s.treasury_cr = int(d.get("treasury_cr", 0))
 	s.treasury_shares = int(d.get("treasury_shares", 0))
-	s.inventory = _read_int_map(d.get("inventory", {}))
+	s.inventory = int_map(d.get("inventory", {}))
 	s.margin_debt_cr = int(d.get("margin_debt_cr", 0))
 	s.debt_cr = int(d.get("debt_cr", 0))
 	s.strain = int(d.get("strain", 0))
-	s.pressure_bps = _read_int_map(d.get("pressure_bps", {}))
+	s.pressure_bps = int_map(d.get("pressure_bps", {}))
 	s.heat = int(d.get("heat", 0))
 	s.holder = str(d.get("holder", ""))
-	s.shares = _read_int_map(d.get("shares", {}))
+	s.shares = int_map(d.get("shares", {}))
 	var sc = d.get("scratch", {})
 	s.scratch = (sc as Dictionary).duplicate(true) if sc is Dictionary else {}
 	return s
 
 
-## Copy with keys sorted, so the saved form never depends on insertion order.
-static func _int_map(m: Dictionary) -> Dictionary:
-	var keys: Array = m.keys()
-	keys.sort()
-	var out: Dictionary = {}
-	for k in keys:
-		out[str(k)] = int(m[k])
-	return out
-
-
-static func _read_int_map(v: Variant) -> Dictionary:
+## Copy with string keys sorted and values cast to int, so saved forms never depend on
+## insertion order and JSON floats are normalized back to ints.
+static func int_map(v: Variant) -> Dictionary:
 	var out: Dictionary = {}
 	if v is Dictionary:
-		for k in v:
+		var keys: Array = (v as Dictionary).keys()
+		keys.sort()
+		for k in keys:
 			out[str(k)] = int(v[k])
 	return out

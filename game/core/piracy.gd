@@ -214,9 +214,6 @@ var draw_source: DrawSource = null
 var bags: Bags = null
 var _raids: Dictionary = {}          # transit_id -> raid dict
 var _privateers: Dictionary = {}     # contract_id -> contract dict
-var _looted: Dictionary = {}         # "agent:comm" -> qty
-var _tributes: Dictionary = {}       # tribute_id -> tribute dict
-var _tribute_counter: int = 0
 
 func _init(p_odds: Variant = null, p_draw_source: DrawSource = null, p_bags: Bags = null, p_seed: int = 0) -> void:
 	odds = parse_piracy(p_odds) if (typeof(p_odds) == TYPE_STRING or typeof(p_odds) == TYPE_DICTIONARY or typeof(p_odds) == TYPE_BOOL) else p_odds
@@ -232,9 +229,6 @@ func _init(p_odds: Variant = null, p_draw_source: DrawSource = null, p_bags: Bag
 		bags = Bags.new("piracy", draw_source, p_seed)
 	_raids = {}
 	_privateers = {}
-	_looted = {}
-	_tributes = {}
-	_tribute_counter = 0
 
 ## Checks if piracy system is enabled with valid odds.
 func is_enabled() -> bool:

@@ -5,15 +5,6 @@ extends RefCounted
 ## saves or hashes.
 
 
-static func _fmt(n: int) -> String:
-	var s: String = str(absi(n))
-	var out: String = ""
-	while s.length() > 3:
-		out = "," + s.substr(s.length() - 3) + out
-		s = s.substr(0, s.length() - 3)
-	return ("-" if n < 0 else "") + s + out
-
-
 ## Builds the Ministry of Commerce Emergency Dissolution Hearing (or 100% Regulatory Capture
 ## True Ending) modal model (#149).
 static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dictionary:
@@ -68,10 +59,6 @@ static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dic
 	}
 
 
-static func _hearing_model(loop: M0Loop, controller: RunController = null) -> Dictionary:
-	return hearing_model(loop, controller)
-
-
 ## Builds the Emergency Sovereign Expropriation Decree modal model.
 static func sovereign_decree_model(loop: M0Loop, controller: RunController = null) -> Dictionary:
 	var rc: RunController = controller if controller != null else (loop.controller if loop != null else null)
@@ -101,23 +88,23 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 		{
 			"name": Loc.t("SOVEREIGN_ACT_BRIBE"),
 			"branch": Loc.t("SOVEREIGN_BRANCH_CORRUPT"),
-			"tag": Loc.t("HUD_CR_VALUE") % _fmt(b_cost),
+			"tag": Loc.t("HUD_CR_VALUE") % Loc.group_digits(b_cost),
 			"enabled": can_b,
-			"desc": Loc.t("SOVEREIGN_DESC_BRIBE") % _fmt(b_cost),
+			"desc": Loc.t("SOVEREIGN_DESC_BRIBE") % Loc.group_digits(b_cost),
 		},
 		{
 			"name": Loc.t("SOVEREIGN_ACT_DEBT_CHOKE"),
 			"branch": Loc.t("SOVEREIGN_BRANCH_LEVERAGE"),
-			"tag": Loc.t("SOVEREIGN_TAG_DEBT") % [_fmt(d_req), _fmt(d_cost)],
+			"tag": Loc.t("SOVEREIGN_TAG_DEBT") % [Loc.group_digits(d_req), Loc.group_digits(d_cost)],
 			"enabled": can_d,
-			"desc": Loc.t("SOVEREIGN_DESC_DEBT_CHOKE") % [_fmt(d_req), _fmt(d_cost)],
+			"desc": Loc.t("SOVEREIGN_DESC_DEBT_CHOKE") % [Loc.group_digits(d_req), Loc.group_digits(d_cost)],
 		},
 		{
 			"name": Loc.t("SOVEREIGN_ACT_PRIVATIZE"),
 			"branch": Loc.t("SOVEREIGN_BRANCH_BUYOUT"),
-			"tag": Loc.t("HUD_CR_VALUE") % _fmt(p_cost),
+			"tag": Loc.t("HUD_CR_VALUE") % Loc.group_digits(p_cost),
 			"enabled": can_p,
-			"desc": Loc.t("SOVEREIGN_DESC_PRIVATIZE") % _fmt(p_cost),
+			"desc": Loc.t("SOVEREIGN_DESC_PRIVATIZE") % Loc.group_digits(p_cost),
 		},
 		{
 			"name": Loc.t("SOVEREIGN_ACT_DISMISS"),
@@ -158,7 +145,3 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 			[Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_DISMISS")]
 		]
 	}
-
-
-static func _sovereign_decree_model(loop: M0Loop, controller: RunController = null) -> Dictionary:
-	return sovereign_decree_model(loop, controller)

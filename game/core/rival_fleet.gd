@@ -53,7 +53,7 @@ func to_dict() -> Dictionary:
 	var d: Dictionary = {
 		"id": id,
 		"cr": cr,
-		"cargo": _int_map(cargo),
+		"cargo": BaronState.int_map(cargo),
 		"at": at,
 		"route": _int_or_str_map(route),
 		"last": _int_or_str_map(last),
@@ -70,7 +70,7 @@ func to_dict() -> Dictionary:
 static func from_dict(d: Dictionary) -> RivalFleet:
 	var f := RivalFleet.new(str(d.get("id", "")))
 	f.cr = int(d.get("cr", 0))
-	f.cargo = _read_int_map(d.get("cargo", {}))
+	f.cargo = BaronState.int_map(d.get("cargo", {}))
 	f.at = str(d.get("at", ""))
 	f.route = _read_mixed_map(d.get("route", {}))
 	f.last = _read_mixed_map(d.get("last", {}))
@@ -81,29 +81,12 @@ static func from_dict(d: Dictionary) -> RivalFleet:
 
 
 ## Copy with keys sorted, so the saved form never depends on insertion order.
-static func _int_map(m: Dictionary) -> Dictionary:
-	var keys: Array = m.keys()
-	keys.sort()
-	var out: Dictionary = {}
-	for k in keys:
-		out[str(k)] = int(m[k])
-	return out
-
-
 static func _int_or_str_map(m: Dictionary) -> Dictionary:
 	var keys: Array = m.keys()
 	keys.sort()
 	var out: Dictionary = {}
 	for k in keys:
 		out[str(k)] = m[k] if m[k] is String else int(m[k])
-	return out
-
-
-static func _read_int_map(v: Variant) -> Dictionary:
-	var out: Dictionary = {}
-	if v is Dictionary:
-		for k in v:
-			out[str(k)] = int(v[k])
 	return out
 
 

@@ -8,31 +8,6 @@ extends RefCounted
 ## on art assets being present on disk.
 
 const DIR: String = "res://assets/card_art/"
-const VESSEL_DIR: String = "res://assets/map_icons/"
-
-## Canonical vessel hull ID to map icon stem mapping (#220).
-const VESSELS: Dictionary = {
-	"HAULER": "vessel_hauler",
-	"INTERCEPTOR": "vessel_interceptor",
-	"FREIGHTER": "vessel_freighter",
-	"SCOUT": "vessel_scout",
-	"SCRAP_BARGE": "vessel_scrap_barge",
-	"hauler": "vessel_hauler",
-	"interceptor": "vessel_interceptor",
-	"freighter": "vessel_freighter",
-	"scout": "vessel_scout",
-	"scrap_barge": "vessel_scrap_barge",
-	"vessel_hauler": "vessel_hauler",
-	"vessel_interceptor": "vessel_interceptor",
-	"vessel_freighter": "vessel_freighter",
-	"vessel_scout": "vessel_scout",
-	"vessel_scrap_barge": "vessel_scrap_barge",
-	"hull_hauler": "vessel_hauler",
-	"hull_interceptor": "vessel_interceptor",
-	"hull_freighter": "vessel_freighter",
-	"hull_scout": "vessel_scout",
-	"hull_scrap_barge": "vessel_scrap_barge",
-}
 
 ## Canonical crisis ID to texture stem mapping.
 ## Covers all 11 crises in game/data/crises.json and spatial hazard outcomes.
@@ -106,47 +81,3 @@ static func texture(card_id: String) -> Texture2D:
 	var tex: Texture2D = _load_png(path)
 	_cache[norm_id] = tex
 	return tex
-
-
-## Returns the Texture2D for a vessel hull archetype at the given icon size (128 or 256), or null if missing (#220).
-static func vessel_texture(hull_id: String, size: int = 256) -> Texture2D:
-	var raw: String = hull_id.strip_edges()
-	if raw.is_empty():
-		return null
-	var norm: String = raw.to_lower().replace(" ", "_").replace("-", "_")
-	var stem: String = ""
-	if VESSELS.has(raw):
-		stem = str(VESSELS[raw])
-	elif VESSELS.has(norm):
-		stem = str(VESSELS[norm])
-	elif VESSELS.has(norm.to_upper()):
-		stem = str(VESSELS[norm.to_upper()])
-	else:
-		return null
-	var resolved_size: int = 128 if size == 128 else 256
-	var cache_key: String = "vessel:%s:%d" % [stem, resolved_size]
-	if _cache.has(cache_key):
-		return _cache[cache_key]
-	var path: String = "%s%s_%d.png" % [VESSEL_DIR, stem, resolved_size]
-	var tex: Texture2D = _load_png(path)
-	if tex == null:
-		tex = _load_png("%s%s_256.png" % [VESSEL_DIR, stem])
-	if tex == null:
-		tex = _load_png("%s%s.png" % [VESSEL_DIR, stem])
-	_cache[cache_key] = tex
-	return tex
-
-
-## Returns true if a vessel texture exists for the specified hull ID (#220).
-static func has_vessel_art(hull_id: String, size: int = 256) -> bool:
-	return vessel_texture(hull_id, size) != null
-
-
-## Clears the texture cache (useful for tests or hot-reloading).
-static func clear_cache() -> void:
-	_cache.clear()
-
-
-## Returns true if an art asset exists for the specified card ID.
-static func has_art(card_id: String) -> bool:
-	return texture(card_id) != null
