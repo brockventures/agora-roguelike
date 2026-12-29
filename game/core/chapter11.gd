@@ -48,23 +48,27 @@ static func assess(snapshot: Dictionary, haircut_bps: int = LIQUIDATION_HAIRCUT_
 		for ship in ships:
 			if ship is Dictionary:
 				ship_value += maxi(0, int(ship.get("hull_value_cr", 0))) * haircut_bps / 10000
+	var short_eq: int = int(snapshot.get("short_equity_cr", 0))
 	var debt := _debt_fields(snapshot.get("doomsday"))
-	var total_debt: int = debt["principal"] + debt["accrued_interest"] + debt["accrued_burn"]
-	var liquidation_value: int = cr + cargo_value + ship_value
+	var total_debt: int = debt["principal"] + debt["accrued_interest"] + debt["accrued_burn"] + maxi(0, -short_eq)
+	var liquidation_value: int = cr + cargo_value + ship_value + maxi(0, short_eq)
+	var breakdown: Dictionary = {
+		"cr": cr,
+		"cargo": cargo_value,
+		"cargo_lines": cargo_lines,
+		"ships": ship_value,
+		"principal": debt["principal"],
+		"accrued_interest": debt["accrued_interest"],
+		"accrued_burn": debt["accrued_burn"],
+	}
+	if snapshot.has("short_equity_cr"):
+		breakdown["short_equity"] = short_eq
 	return {
 		"insolvent": total_debt > liquidation_value,
 		"total_debt": total_debt,
 		"liquidation_value": liquidation_value,
 		"shortfall": maxi(0, total_debt - liquidation_value),
-		"breakdown": {
-			"cr": cr,
-			"cargo": cargo_value,
-			"cargo_lines": cargo_lines,
-			"ships": ship_value,
-			"principal": debt["principal"],
-			"accrued_interest": debt["accrued_interest"],
-			"accrued_burn": debt["accrued_burn"],
-		},
+		"breakdown": breakdown,
 	}
 
 ## Interrupt predicate for SimClock.register_interrupt_hook, e.g.

@@ -135,6 +135,12 @@ func total_unrealized_pnl(mark_prices: Dictionary = {}) -> int:
 	return total
 
 
+## Total marked equity of all open short positions (collateral + unrealized PnL).
+## Negative when unrealized losses exceed posted collateral (balance-sheet liability).
+func equity_value(mark_prices: Dictionary = {}) -> int:
+	return total_collateral_cr() + total_unrealized_pnl(mark_prices)
+
+
 func _mark_price_for(commodity: String, mark_prices: Dictionary, fallback: int) -> int:
 	if mark_prices.has(commodity):
 		var v = mark_prices[commodity]
@@ -350,10 +356,12 @@ func advance_round(round_num: int, mark_prices: Dictionary, available_cr: int) -
 	var kept: Array[Dictionary] = []
 
 	for pos in positions:
+		var pid: String = str(pos["id"])
 		var comm: String = str(pos["commodity"])
 		var qty: int = int(pos["qty"])
 		var entry_px: int = int(pos["entry_price"])
-		var mp: int = _mark_price_for(comm, mark_prices, int(pos.get("last_mark_price", entry_px)))
+		var comm_fallback: int = _mark_price_for(comm, mark_prices, int(pos.get("last_mark_price", entry_px)))
+		var mp: int = _mark_price_for(pid, mark_prices, comm_fallback)
 		pos["last_mark_price"] = mp
 
 		# 1. Borrow fee (2% per round on mark-to-market notional).

@@ -559,15 +559,17 @@ func test_would_bankrupt_helper_respects_next_cr_and_extra_snap() -> String:
 		return "expected solvent when extra_snap boosts hull value above debt"
 	if rc.doomsday.principal_debt != 1000 or int(rc.ships[0]["hull_value_cr"]) != 100:
 		return "_would_bankrupt must not mutate live doomsday or ships"
-	# Verify open_short rejects via _would_bankrupt when margin pushes corp insolvent.
-	var rej: Dictionary = rc.open_short("ORE", 20, 50)
+	# Healthy margin lock preserves net worth via short_equity_cr (no phantom WOULD_BANKRUPT).
+	rc.cr = 1000
+	rc.doomsday.principal_debt = 900
+	var ok_lock: Dictionary = rc.open_short("ORE", 10, 100)
+	if not bool(ok_lock["ok"]) or rc.net_worth() != 150:
+		return "expected healthy margin lock to succeed preserving net_worth=150, got %s nw=%d" % [str(ok_lock), rc.net_worth()]
+	# Already-insolvent corp rejects open_short with WOULD_BANKRUPT.
+	rc.doomsday.principal_debt = 1100
+	var rej: Dictionary = rc.open_short("ORE", 10, 100)
 	if bool(rej["ok"]) or str(rej["reason"]) != "WOULD_BANKRUPT":
-		# Ensure a case where margin alone trips insolvency:
-		rc.cr = 1000
-		rc.doomsday.principal_debt = 900
-		rej = rc.open_short("ORE", 10, 100)
-		if bool(rej["ok"]) or str(rej["reason"]) != "WOULD_BANKRUPT":
-			return "expected open_short WOULD_BANKRUPT rejection, got %s" % str(rej)
+		return "expected open_short WOULD_BANKRUPT rejection when insolvent, got %s" % str(rej)
 	return "ok"
 
 
@@ -614,4 +616,50 @@ func test_decomposed_module_delegators_preserve_state_and_save_hash() -> String:
 	var bags_b := Bags.new("t", null, 1)
 	if RunSave.state_hash(a, mkt_a, bags_a) != RunSave.state_hash(b, mkt_b, bags_b):
 		return "RunSave.state_hash diverged between RunController delegators and extracted modules"
+	return "ok"
+
+
+func test_underwater_short_blocks_borrow_ltv_and_triggers_ch11() -> String:
+	var rc := _rc(0, 36000, 0, 0)
+	rc.cr = 5000
+	rc.ships = []
+	var op: Dictionary = rc.open_short("ORE", 50, 100)  # collateral = 1500, cr = 3500
+	if not bool(op["ok"]):
+		return "setup: open_short failed: %s" % str(op)
+	var base_limit: int = rc.borrow_limit_cr()
+	if base_limit != 10000:
+		return "healthy short should keep net_worth=5000 -> LTV limit 10000, got %d" % base_limit
+
+	# Drive mark price up to 180: pnl = (100 - 180) * 50 = -4000, short_equity_cr = 1500 - 4000 = -2500.
+	rc.short_desk.positions[0]["last_mark_price"] = 180
+	var a_uw: Dictionary = rc.assess()
+	if int(a_uw["liquidation_value"]) != 3500 or int(a_uw["total_debt"]) != 2500 or rc.net_worth() != 1000:
+		return "underwater short balance sheet wrong: %s nw=%d" % [str(a_uw), rc.net_worth()]
+	if rc.borrow_limit_cr() != 5000:
+		return "underwater short must clamp LTV limit down to 5000 floor, got %d" % rc.borrow_limit_cr()
+
+	# Further spike to 210: pnl = -5500, short_equity_cr = -4000 -> debt(4000) > liq(3500) -> insolvent!
+	rc.short_desk.positions[0]["last_mark_price"] = 210
+	if not bool(rc.assess()["insolvent"]):
+		return "deeply underwater short must trigger Chapter 11 insolvency"
+	if rc.borrow_headroom_cr() != 0:
+		return "insolvent underwater short must zero borrow_headroom_cr"
+	var b_rej: Dictionary = rc.borrow_cr(500)
+	if bool(b_rej["ok"]) or str(b_rej["reason"]) != "WOULD_BANKRUPT":
+		return "borrow_cr must reject when underwater short causes insolvency: %s" % str(b_rej)
+
+	# Also confirm advance_short_desk forced-liquidation shortfall flows into doomsday debt and Ch.11.
+	var rc2 := _rc(0, 36000, 0, 0)
+	rc2.cr = 1000
+	rc2.ships = []
+	var op2: Dictionary = rc2.open_short("ORE", 20, 100)  # collateral 600, cr 400
+	if not bool(op2["ok"]):
+		return "setup rc2 failed: %s" % str(op2)
+	var adv: Dictionary = rc2.advance_short_desk(1, {"ORE": 200})
+	if (adv["liquidated"] as Array).size() != 1 or int(adv["shortfall_cr"]) <= 0:
+		return "expected forced liquidation shortfall: %s" % str(adv)
+	if rc2.doomsday.principal_debt != int(adv["shortfall_cr"]) or not bool(rc2.assess()["insolvent"]):
+		return "liquidation shortfall must hit principal_debt and trigger Ch.11"
+	if bool(rc2.borrow_cr(100)["ok"]):
+		return "borrow_cr must stay blocked after liquidation shortfall insolvency"
 	return "ok"

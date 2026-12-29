@@ -207,11 +207,16 @@ func test_run_controller_short_lifecycle_hash_and_chapter11() -> String:
 	if covered_ev.size() != 1 or int(covered_ev[0]["pnl"]) != 420:
 		return "short_covered signal mismatch: %s" % str(covered_ev)
 
-	# WOULD_BANKRUPT guard: if debt leaves zero excess over liquidation value, opening a short fails.
+	# Healthy margin lock converts CR -> short_equity_cr (no phantom WOULD_BANKRUPT).
 	var tight := RunController.new(null, 9, DoomsdayClock.new(36000, 0, 0, 0), {}, tpr)
 	tight.doomsday.principal_debt = tight.cr
-	if tight.open_short("ORE", 10)["reason"] != "WOULD_BANKRUPT":
-		return "open_short must reject margin lock that triggers instant insolvency"
+	var tight_op: Dictionary = tight.open_short("ORE", 10)
+	if not bool(tight_op["ok"]) or tight.net_worth() != 0 or int(tight.snapshot().get("short_equity_cr", 0)) != int(tight_op["margin_cr"]):
+		return "healthy margin lock must not trip phantom WOULD_BANKRUPT: %s nw=%d" % [str(tight_op), tight.net_worth()]
+	# Already-insolvent corp still fails with WOULD_BANKRUPT.
+	tight.doomsday.principal_debt += 1
+	if tight.open_short("ORE", 5)["reason"] != "WOULD_BANKRUPT":
+		return "insolvent corp must reject open_short with WOULD_BANKRUPT"
 
 	# Chapter 11 filing forfeits/liquidates open short positions.
 	var bankrupt := RunController.new(null, 10, DoomsdayClock.new(36000, 0, 0, 0), {}, tpr)
@@ -240,4 +245,181 @@ func test_run_controller_margin_call_signal_and_market_pricing() -> String:
 	var res: Dictionary = rc.advance_short_desk(1, {"ORE": spike_px})
 	if int(res["margin_call_cr"]) <= 0 or margin_ev.size() != 1:
 		return "expected margin call signal on price spike: res=%s ev=%s" % [str(res), str(margin_ev)]
+	return "ok"
+
+
+func test_short_equity_value_and_balance_sheet_integration() -> String:
+	var desk := ShortDesk.new()
+	if desk.equity_value() != 0:
+		return "empty desk equity_value must be 0"
+	# Short 10 ORE @ 30 -> collateral 90 CR.
+	desk.open_position("ORE", 10, 30, "earth", 0, 1000, 100)
+	if desk.equity_value() != 90:
+		return "flat equity_value expected 90, got %d" % desk.equity_value()
+	if desk.equity_value({"ORE": 10}) != 290:
+		return "profitable equity_value expected 290, got %d" % desk.equity_value({"ORE": 10})
+	if desk.equity_value({"ORE": 50}) != -110:
+		return "underwater equity_value expected -110, got %d" % desk.equity_value({"ORE": 50})
+
+	var rc := RunController.new(null, 271, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	if rc.snapshot().has("short_equity_cr"):
+		return "bare controller snapshot must omit short_equity_cr"
+	rc.attach_short_desk()
+	if rc.snapshot().has("short_equity_cr"):
+		return "empty short_desk snapshot must omit short_equity_cr"
+	var op: Dictionary = rc.open_short("ORE", 10, 30)
+	if not bool(op["ok"]):
+		return "open_short failed: %s" % str(op)
+	if int(rc.snapshot().get("short_equity_cr", -1)) != 90:
+		return "snapshot short_equity_cr expected 90, got %s" % str(rc.snapshot())
+	if rc.net_worth() != Chapter11.FRESH_START_CR:
+		return "healthy margin lock must preserve net_worth, got %d" % rc.net_worth()
+	return "ok"
+
+
+func test_market_liquidity_audit_auction_and_lever_wiring() -> String:
+	# 1. Empty book rejects open_short and cover_short with INSUFFICIENT_LIQUIDITY.
+	var empty_mkt := StationMarket.new(["earth"])
+	empty_mkt.get_book("earth", "ORE").bids.clear()
+	empty_mkt.get_book("earth", "ORE").asks.clear()
+	var rc := RunController.new(null, 272, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	var cr0: int = rc.cr
+	var bad_open: Dictionary = rc.open_short("ORE", 10, -1, empty_mkt)
+	if bool(bad_open["ok"]) or str(bad_open["reason"]) != "INSUFFICIENT_LIQUIDITY" or rc.cr != cr0:
+		return "empty bid book must reject open_short with INSUFFICIENT_LIQUIDITY: %s" % str(bad_open)
+	if rc.short_desk != null and rc.short_desk.has_open():
+		return "rejected open_short must not create position"
+
+	var op_fb: Dictionary = rc.open_short("ORE", 10, 30)
+	var sid_fb: String = str(op_fb["position"]["id"])
+	var bad_cov: Dictionary = rc.cover_short(sid_fb, -1, empty_mkt)
+	if bool(bad_cov["ok"]) or str(bad_cov["reason"]) != "INSUFFICIENT_LIQUIDITY" or not rc.short_desk.has_open():
+		return "empty ask book must reject cover_short with INSUFFICIENT_LIQUIDITY: %s" % str(bad_cov)
+
+	# 2. Live book drains depth on open_short and applies world.record_trade sell pressure.
+	var live_mkt := StationMarket.new(["earth", "ceres"])
+	var rc2 := RunController.new(null, 273, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc2.world = Barons.for_new_run()
+	live_mkt.set_world(rc2.world)
+	var before_bids: int = int(live_mkt.sweep_quote("earth", "FOOD", "SELL", 500, 0.0)["filled"])
+	var op_live: Dictionary = rc2.open_short("FOOD", 10, -1, live_mkt)
+	if not bool(op_live["ok"]):
+		return "live market open_short failed: %s" % str(op_live)
+	var after_bids: int = int(live_mkt.sweep_quote("earth", "FOOD", "SELL", 500, 0.0)["filled"])
+	if after_bids != before_bids - 10:
+		return "open_short did not execute on StationMarket book: %d -> %d" % [before_bids, after_bids]
+	var sc_state: BaronState = rc2.world.state("sol_central")
+	if sc_state == null or int(sc_state.pressure_bps.get("FOOD", 0)) <= 0:
+		return "open_short did not record sell pressure on anchoring baron: %s" % str(sc_state.pressure_bps if sc_state != null else {})
+
+	# 3. Antitrust audit enforces cap and deducts fee on open_short and cover_short.
+	rc2.crisis_deck = CrisisDeck.new(273)
+	rc2.crisis_deck.active.append({
+		"uid": 1,
+		"id": "antitrust_audit",
+		"kind": "audit",
+		"station": "*",
+		"commodity": "*",
+		"rounds_left": 3,
+		"effects": {"trade_cap_qty": 12, "fee_bps": 200},
+	})
+	if str(rc2.open_short("ORE", 13, -1, live_mkt)["reason"]) != "AUDIT_TRADE_CAP":
+		return "audit cap must reject open_short exceeding remaining cap"
+	var cr_pre_aud: int = rc2.cr
+	var op_aud: Dictionary = rc2.open_short("ORE", 5, -1, live_mkt)
+	if not bool(op_aud["ok"]) or int(op_aud.get("fee_cr", 0)) <= 0:
+		return "audited open_short must succeed and charge fee: %s" % str(op_aud)
+	if rc2.cr != cr_pre_aud - int(op_aud["margin_cr"]) - int(op_aud["fee_cr"]):
+		return "audited open_short did not deduct margin + fee"
+	if rc2.audit_units_remaining() != 7:
+		return "audit_units_remaining expected 7 after 5-unit short, got %d" % rc2.audit_units_remaining()
+	var aud_sid: String = str(op_aud["position"]["id"])
+	var cr_pre_cov: int = rc2.cr
+	var cov_aud: Dictionary = rc2.cover_short(aud_sid, -1, live_mkt)
+	if not bool(cov_aud["ok"]) or int(cov_aud.get("fee_cr", 0)) <= 0:
+		return "audited cover_short must charge fee: %s" % str(cov_aud)
+	if rc2.cr != cr_pre_cov + int(cov_aud["settlement_cr"]) - int(cov_aud["fee_cr"]):
+		return "audited cover_short CR delta mismatch"
+	if rc2.audit_units_remaining() != 2:
+		return "audit_units_remaining expected 2 after cover, got %d" % rc2.audit_units_remaining()
+
+	# 4. Sol Central call auction blocks instant open_short and cover_short on auctioned commodity.
+	rc2.crisis_deck.active.clear()
+	rc2.audit_units_traded = 0
+	var au_round: int = 0
+	var au: Dictionary = {}
+	for r in range(1, 30):
+		au = rc2.world.auction_at("earth", r, rc2.run_seed)
+		if not au.is_empty():
+			au_round = r
+			break
+	if au.is_empty():
+		return "setup: could not find Sol Central call auction round"
+	var au_comm: String = str(au["commodity"])
+	rc2.sim_clock.total_ticks = au_round * rc2.ticks_per_round
+	if str(rc2.open_short(au_comm, 5, -1, live_mkt)["reason"]) != "AUCTION_ACTIVE":
+		return "active call auction must block instant open_short on %s" % au_comm
+	# Open on a non-auction round, then advance into the auction round and verify cover is blocked.
+	rc2.sim_clock.total_ticks = (au_round - 1) * rc2.ticks_per_round
+	var op_pre_au: Dictionary = rc2.open_short(au_comm, 5, -1, live_mkt)
+	if not bool(op_pre_au["ok"]):
+		return "setup: pre-auction open_short failed: %s" % str(op_pre_au)
+	rc2.sim_clock.total_ticks = au_round * rc2.ticks_per_round
+	if str(rc2.cover_short(str(op_pre_au["position"]["id"]), -1, live_mkt)["reason"]) != "AUCTION_ACTIVE":
+		return "active call auction must block instant cover_short on %s" % au_comm
+	return "ok"
+
+
+func test_in_transit_ceres_short_and_live_mod_mark_to_market() -> String:
+	var rc := RunController.new(null, 274, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.cr = 200
+	rc.docked_at = "ceres"
+	# Short 20 ORE @ Ceres base price (9.5 -> 10 CR), collateral = 60 CR.
+	var op_c: Dictionary = rc.open_short("ORE", 20)
+	if not bool(op_c["ok"]) or int(op_c["entry_price"]) != 10:
+		return "setup: Ceres ORE short failed: %s" % str(op_c)
+	# Depart ceres -> mars (docked_at == ""). Old bug blindly marked at Earth (31 CR) -> instant liquidation!
+	rc.docked_at = ""
+	rc.transit = {"origin": "ceres", "destination": "mars", "depart_tick": 0, "arrive_tick": 20, "rounds": 5, "toll": 0}
+	var res: Dictionary = rc.advance_short_desk(1)
+	if not (res["liquidated"] as Array).is_empty() or not rc.short_desk.has_open():
+		return "Ceres short was falsely liquidated mid-transit: %s" % str(res)
+	if int(rc.short_desk.positions[0]["last_mark_price"]) != 10:
+		return "expected Ceres mid-transit mark 10, got %d" % int(rc.short_desk.positions[0]["last_mark_price"])
+
+	# Adding an Earth ORE short marks each position at its own entry_station while in transit.
+	rc.docked_at = "earth"
+	rc.transit = {}
+	rc.cr = 1000
+	var op_e: Dictionary = rc.open_short("ORE", 10)
+	if not bool(op_e["ok"]) or int(op_e["entry_price"]) != 31:
+		return "setup: Earth ORE short failed: %s" % str(op_e)
+	rc.docked_at = ""
+	rc.transit = {"origin": "earth", "destination": "mars", "depart_tick": 4, "arrive_tick": 24, "rounds": 5, "toll": 0}
+	var res2: Dictionary = rc.advance_short_desk(2)
+	if int(rc.short_desk.positions[0]["last_mark_price"]) != 10 or int(rc.short_desk.positions[1]["last_mark_price"]) != 31:
+		return "per-position entry_station marks wrong: %s" % str(rc.short_desk.positions)
+	if not (res2["liquidated"] as Array).is_empty():
+		return "dual Ceres/Earth shorts should not liquidate mid-transit: %s" % str(res2)
+
+	# Live crisis price_bps mod modulates mark-to-market price in advance_short_desk() and triggers reassess().
+	rc.docked_at = "ceres"
+	rc.transit = {}
+	rc.crisis_deck = CrisisDeck.new(274)
+	rc.crisis_deck.active.append({
+		"uid": 1,
+		"id": "ceres_ore_spike",
+		"kind": "shortage",
+		"station": "ceres",
+		"commodity": "ORE",
+		"rounds_left": 2,
+		"effects": {"price_bps": 5000},
+	})
+	rc.pending_bankruptcy = true
+	rc.doomsday.principal_debt = 0
+	rc.advance_short_desk(3)
+	if int(rc.short_desk.positions[0]["last_mark_price"]) != 14:
+		return "expected crisis +5000 bps Ceres mark 14 (9.5 * 1.5), got %d" % int(rc.short_desk.positions[0]["last_mark_price"])
+	if rc.pending_bankruptcy:
+		return "advance_short_desk should call reassess() and clear resolved pending_bankruptcy"
 	return "ok"

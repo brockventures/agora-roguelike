@@ -1048,12 +1048,15 @@ func is_collapsed() -> bool:
 ## Snapshot in the shape Chapter11 expects. cargo and ships are copies; the
 ## doomsday entry is the live clock.
 func snapshot() -> Dictionary:
-	return {
+	var out: Dictionary = {
 		"cr": cr,
 		"cargo": cargo.duplicate(true),
 		"ships": ships.duplicate(true),
 		"doomsday": doomsday,
 	}
+	if short_desk != null and short_desk.has_open():
+		out["short_equity_cr"] = short_desk.equity_value()
+	return out
 
 func assess() -> Dictionary:
 	return Chapter11.assess(snapshot(), haircut_bps())
@@ -1139,29 +1142,142 @@ func _short_price_for(commodity: String, side: String, explicit_price: int, mkt:
 		return maxi(1, Transit.py_round(float(base_map[comm])))
 	return 0
 
+func _short_mark_station_for(pos: Dictionary) -> String:
+	var docked_st: String = docked_at.strip_edges().to_lower()
+	if docked_st != "" and Transit.STATIONS.has(docked_st):
+		return docked_st
+	var entry_st: String = str(pos.get("entry_station", "")).strip_edges().to_lower()
+	if entry_st != "" and Transit.STATIONS.has(entry_st):
+		return entry_st
+	var origin_st: String = str(transit.get("origin", "")).strip_edges().to_lower()
+	if origin_st != "" and Transit.STATIONS.has(origin_st):
+		return origin_st
+	return "earth"
+
+
+func _short_mark_price_for(station: String, commodity: String, w_mods: Array, c_mods: Array) -> int:
+	var st: String = station.strip_edges().to_lower()
+	var comm: String = commodity.strip_edges().to_upper()
+	var base_map: Dictionary = Transit.BASE_PRICES.get(st, {})
+	if not base_map.has(comm):
+		return 0
+	var base: float = float(base_map[comm])
+	var price_bps: int = 0
+	for mod_group in [w_mods, c_mods]:
+		for m in mod_group:
+			if m is Dictionary and StationMarket._mod_matches(m, st, comm):
+				price_bps += int(m.get("price_bps", 0))
+	if price_bps != 0:
+		base *= float(maxi(1000, 10000 + price_bps)) / 10000.0
+	return maxi(1, Transit.py_round(base))
+
+
+func _short_auction_active(station: String, commodity: String) -> bool:
+	if world == null:
+		return false
+	var au: Dictionary = world.auction_at(station, get_current_round(), run_seed)
+	return not au.is_empty() and str(au.get("commodity", "")).to_upper() == commodity
+
+
 ## Opens a collateralized short position while docked (30% initial margin, <= 50% hold cap).
-## Guards against self-insolvency via Chapter11.assess (WOULD_BANKRUPT).
+## Guards against self-insolvency via Chapter11.assess (WOULD_BANKRUPT) while crediting
+## locked margin as short_equity_cr, and enforces StationMarket liquidity/audit/auction/Lever rules.
 func open_short(commodity: String, qty: int, price: int = -1, mkt: StationMarket = null) -> Dictionary:
 	var comm: String = Transit.normalize_commodity(commodity)
 	var docked: bool = not is_in_transit() and docked_at != ""
 	var over: bool = is_run_over() or pending_bankruptcy
-	var entry_px: int = _short_price_for(comm, "OPEN", price, mkt)
 	var desk_probe: ShortDesk = short_desk if short_desk != null else ShortDesk.new()
+	var st: String = docked_at.strip_edges().to_lower()
+	var pre_check: Dictionary = desk_probe.can_open(comm, qty, 1, docked_at, maxi(cr, 1), cargo_capacity, docked, over)
+	if not bool(pre_check["ok"]) and str(pre_check["reason"]) != "INSUFFICIENT_MARGIN":
+		pre_check["entry_price"] = price if price > 0 else 0
+		pre_check["margin_cr"] = 0
+		return pre_check
+	if trade_cap_qty() > 0 and qty > audit_units_remaining():
+		return {
+			"ok": false,
+			"reason": "AUDIT_TRADE_CAP",
+			"commodity": comm,
+			"qty": qty,
+			"entry_price": 0,
+			"entry_station": st,
+			"margin_cr": 0,
+			"max_units": ShortDesk.max_short_units(cargo_capacity),
+			"remaining_units": desk_probe.remaining_short_capacity(cargo_capacity),
+			"cap": trade_cap_qty(),
+			"remaining": audit_units_remaining(),
+		}
+	if _short_auction_active(docked_at, comm):
+		return {
+			"ok": false,
+			"reason": "AUCTION_ACTIVE",
+			"commodity": comm,
+			"qty": qty,
+			"entry_price": 0,
+			"entry_station": st,
+			"margin_cr": 0,
+			"max_units": ShortDesk.max_short_units(cargo_capacity),
+			"remaining_units": desk_probe.remaining_short_capacity(cargo_capacity),
+		}
+	var use_book: bool = mkt != null and price <= 0
+	var entry_px: int = 0
+	var notional: int = 0
+	if use_book:
+		var sweep: Dictionary = mkt.sweep_quote(docked_at, comm, "SELL", qty, 0.0)
+		var filled: int = int(sweep.get("filled", 0))
+		if filled < qty:
+			return {
+				"ok": false,
+				"reason": "INSUFFICIENT_LIQUIDITY",
+				"commodity": comm,
+				"qty": qty,
+				"available_qty": filled,
+				"entry_price": 0,
+				"entry_station": st,
+				"margin_cr": 0,
+				"max_units": ShortDesk.max_short_units(cargo_capacity),
+				"remaining_units": desk_probe.remaining_short_capacity(cargo_capacity),
+			}
+		notional = int(sweep.get("cost", 0))
+		entry_px = maxi(1, Transit.py_round(float(notional) / float(qty)))
+	else:
+		entry_px = _short_price_for(comm, "OPEN", price, null)
+		notional = maxi(0, entry_px * qty)
 	var check: Dictionary = desk_probe.can_open(comm, qty, entry_px, docked_at, cr, cargo_capacity, docked, over)
 	if not bool(check["ok"]):
 		return check
 	var margin: int = int(check["margin_cr"])
-	if _would_bankrupt(cr - margin):
+	var fee: int = trade_fee(notional)
+	if cr < margin + fee:
+		check["ok"] = false
+		check["reason"] = "INSUFFICIENT_MARGIN"
+		check["fee_cr"] = fee
+		return check
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - margin - fee
+	snap["short_equity_cr"] = int(snap.get("short_equity_cr", 0)) + margin
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
 		check["ok"] = false
 		check["reason"] = "WOULD_BANKRUPT"
+		check["fee_cr"] = fee
 		return check
 	if short_desk == null:
 		short_desk = desk_probe
 	var res: Dictionary = short_desk.open_position(comm, qty, entry_px, docked_at, get_current_round(), cr, cargo_capacity, docked, over)
 	if bool(res["ok"]):
-		cr -= int(res["margin_cr"])
+		if use_book:
+			var fill: Dictionary = mkt.execute(docked_at, comm, "SELL", qty, 0.0)
+			res["counterparty"] = str(fill.get("counterparty", ""))
+			res["counterparty_id"] = str(fill.get("counterparty_id", ""))
+			if world != null:
+				world.record_trade(docked_at, comm, "SELL", qty)
+		cr -= int(res["margin_cr"]) + fee
+		res["fee_cr"] = fee
+		record_audit_trade(qty)
+		_track_peak(assess())
 		short_opened.emit(res["position"])
 	return res
+
 
 ## Covers an open short position at any docked station.
 func cover_short(position_id: String, price: int = -1, mkt: StationMarket = null) -> Dictionary:
@@ -1172,17 +1288,75 @@ func cover_short(position_id: String, price: int = -1, mkt: StationMarket = null
 	var existing: Dictionary = short_desk.get_position(position_id)
 	if existing.is_empty():
 		return {"ok": false, "reason": "NOT_FOUND", "position": {}, "pnl_cr": 0, "settlement_cr": 0, "cr_delta": 0, "shortfall_cr": 0}
-	var cover_px: int = _short_price_for(str(existing["commodity"]), "COVER", price, mkt)
+	if over:
+		return {"ok": false, "reason": "RUN_OVER", "position": {}, "pnl_cr": 0, "settlement_cr": 0, "cr_delta": 0, "shortfall_cr": 0}
+	if not docked:
+		return {"ok": false, "reason": "IN_TRANSIT", "position": {}, "pnl_cr": 0, "settlement_cr": 0, "cr_delta": 0, "shortfall_cr": 0}
+	var st: String = docked_at.strip_edges().to_lower()
+	if not Transit.STATIONS.has(st):
+		return {"ok": false, "reason": "INVALID_STATION", "position": {}, "pnl_cr": 0, "settlement_cr": 0, "cr_delta": 0, "shortfall_cr": 0}
+	var comm: String = str(existing["commodity"])
+	var qty: int = int(existing["qty"])
+	if trade_cap_qty() > 0 and qty > audit_units_remaining():
+		return {
+			"ok": false,
+			"reason": "AUDIT_TRADE_CAP",
+			"position": {},
+			"pnl_cr": 0,
+			"settlement_cr": 0,
+			"cr_delta": 0,
+			"shortfall_cr": 0,
+			"cap": trade_cap_qty(),
+			"remaining": audit_units_remaining(),
+		}
+	if _short_auction_active(docked_at, comm):
+		return {"ok": false, "reason": "AUCTION_ACTIVE", "position": {}, "pnl_cr": 0, "settlement_cr": 0, "cr_delta": 0, "shortfall_cr": 0}
+	var use_book: bool = mkt != null and price <= 0
+	var cover_px: int = 0
+	var notional: int = 0
+	if use_book:
+		var sweep: Dictionary = mkt.sweep_quote(docked_at, comm, "BUY", qty, FUEL_LIMIT_PX)
+		var filled: int = int(sweep.get("filled", 0))
+		if filled < qty:
+			return {
+				"ok": false,
+				"reason": "INSUFFICIENT_LIQUIDITY",
+				"position": {},
+				"pnl_cr": 0,
+				"settlement_cr": 0,
+				"cr_delta": 0,
+				"shortfall_cr": 0,
+				"available_qty": filled,
+				"required_qty": qty,
+			}
+		notional = int(sweep.get("cost", 0))
+		cover_px = maxi(1, Transit.py_round(float(notional) / float(qty)))
+	else:
+		cover_px = _short_price_for(comm, "COVER", price, null)
+		notional = maxi(0, cover_px * qty)
+	var fee: int = trade_fee(notional)
+	var cr_before: int = cr
 	var res: Dictionary = short_desk.cover_position(position_id, docked_at, cover_px, get_current_round(), cr, docked, over)
 	if bool(res["ok"]):
 		cr += int(res["cr_delta"])
-		var shortfall: int = int(res["shortfall_cr"])
+		var fee_paid: int = mini(fee, maxi(0, cr))
+		cr -= fee_paid
+		var shortfall: int = int(res["shortfall_cr"]) + (fee - fee_paid)
 		if shortfall > 0 and doomsday != null:
 			doomsday.add_principal(shortfall)
+		res["fee_cr"] = fee
+		res["shortfall_cr"] = shortfall
+		res["cr_delta"] = cr - cr_before
+		if use_book:
+			var fill: Dictionary = mkt.execute(docked_at, comm, "BUY", qty, FUEL_LIMIT_PX)
+			res["counterparty"] = str(fill.get("counterparty", ""))
+			res["counterparty_id"] = str(fill.get("counterparty_id", ""))
+		record_audit_trade(qty)
 		_track_peak(assess())
 		reassess()
 		short_covered.emit(res["position"], int(res["pnl_cr"]))
 	return res
+
 
 ## Advances open short positions by one round (borrow fee + mark-to-market margin call).
 func advance_short_desk(round_num: int = -1, mark_prices: Dictionary = {}) -> Dictionary:
@@ -1192,15 +1366,22 @@ func advance_short_desk(round_num: int = -1, mark_prices: Dictionary = {}) -> Di
 	var marks: Dictionary = mark_prices
 	if marks.is_empty():
 		marks = {}
-		var st: String = docked_at if docked_at != "" else "earth"
-		var base_map: Dictionary = Transit.BASE_PRICES.get(st, {})
-		for comm in base_map:
-			marks[str(comm)] = maxi(1, Transit.py_round(float(base_map[comm])))
+		var w_mods: Array = world_mods()
+		var c_mods: Array = crisis_deck.market_mods() if crisis_deck != null else []
+		for pos in short_desk.positions:
+			var pid: String = str(pos.get("id", ""))
+			var comm: String = str(pos.get("commodity", ""))
+			var st: String = _short_mark_station_for(pos)
+			var mp: int = _short_mark_price_for(st, comm, w_mods, c_mods)
+			if mp > 0:
+				marks[pid] = mp
 	var res: Dictionary = short_desk.advance_round(rnd, marks, cr)
 	cr = maxi(0, cr + int(res["cr_delta"]))
 	var shortfall: int = int(res["shortfall_cr"])
 	if shortfall > 0 and doomsday != null:
 		doomsday.add_principal(shortfall)
+	_track_peak(assess())
+	reassess()
 	var liq_count: int = (res["liquidated"] as Array).size()
 	var call_amt: int = int(res["margin_call_cr"])
 	if call_amt > 0 or liq_count > 0:

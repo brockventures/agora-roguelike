@@ -374,3 +374,34 @@ func test_file_bankruptcy_mid_transit_resets_transit_and_docks_corp2() -> String
 	if rc.docked_at != "mars" or not rc.transit.is_empty():
 		return "expected docked station 'mars' preserved, got '%s'" % rc.docked_at
 	return "ok"
+
+
+func test_short_equity_asset_and_liability_assessment() -> String:
+	# Snapshot without short_equity_cr omits breakdown.short_equity (bit-identical to legacy).
+	var base := Chapter11.assess(_snap(1000, 500))
+	if (base["breakdown"] as Dictionary).has("short_equity"):
+		return "snapshot without short_equity_cr must omit breakdown.short_equity"
+
+	# Positive short equity counts at 100% (cash margin, no haircut).
+	var pos_snap := _snap(700, 1000)
+	pos_snap["short_equity_cr"] = 300
+	var pos_a := Chapter11.assess(pos_snap)
+	if pos_a["insolvent"] or int(pos_a["liquidation_value"]) != 1000 or int(pos_a["total_debt"]) != 1000:
+		return "positive short equity should count at 100%% without haircut: %s" % str(pos_a)
+	if int(pos_a["breakdown"].get("short_equity", -1)) != 300:
+		return "breakdown.short_equity mismatch for positive equity: %s" % str(pos_a["breakdown"])
+
+	# Negative short equity adds zero to liquidation_value and adds |equity| to total_debt.
+	var neg_snap := _snap(1000, 800)
+	neg_snap["short_equity_cr"] = -200
+	var neg_eq := Chapter11.assess(neg_snap)
+	if neg_eq["insolvent"] or int(neg_eq["liquidation_value"]) != 1000 or int(neg_eq["total_debt"]) != 1000:
+		return "boundary debt(800)+short_liability(200)==liq(1000) must be solvent: %s" % str(neg_eq)
+	if int(neg_eq["breakdown"].get("short_equity", 0)) != -200:
+		return "breakdown.short_equity mismatch for negative equity: %s" % str(neg_eq["breakdown"])
+
+	neg_snap["short_equity_cr"] = -201
+	var neg_ins := Chapter11.assess(neg_snap)
+	if not neg_ins["insolvent"] or int(neg_ins["total_debt"]) != 1001 or int(neg_ins["shortfall"]) != 1:
+		return "underwater short liability pushing debt>liq must trigger insolvency: %s" % str(neg_ins)
+	return "ok"
