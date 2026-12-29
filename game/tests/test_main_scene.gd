@@ -299,3 +299,143 @@ func test_ticket_persistent_inventory_and_locked_submit_prompt() -> String:
 
 	scene.free()
 	return "ok"
+
+
+func test_main_and_title_bypass_subviewport_when_crt_off() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var scene: Node = packed.instantiate()
+	var main: Variant = scene
+	main._resolve_child_nodes()
+
+	# CRT off -> bypass offscreen SubViewport
+	main.set_crt_enabled(false)
+	var off_mode: int = main.sub_viewport.render_target_update_mode
+	var off_mat: Material = main.viewport_container.material
+	var off_vis: bool = main.viewport_container.visible
+	var off_direct: bool = main.hud_container.get_parent() == main and main.background.get_parent() == main
+
+	# CRT on -> restore SubViewport and shader pipeline
+	main.set_crt_enabled(true)
+	var on_mode: int = main.sub_viewport.render_target_update_mode
+	var on_mat: Material = main.viewport_container.material
+	var on_vis: bool = main.viewport_container.visible
+	var on_in_subvp: bool = main.hud_container.get_parent() == main.sub_viewport and main.background.get_parent() == main.sub_viewport
+	scene.free()
+
+	if off_mode != SubViewport.UPDATE_DISABLED or off_mat != null or off_vis:
+		return "MainScene did not bypass SubViewport when crt_filter=false (mode=%d mat=%s vis=%s)" % [off_mode, str(off_mat), str(off_vis)]
+	if not off_direct:
+		return "MainScene HUD/Background were not rendered directly when CRT off"
+	if on_mode != SubViewport.UPDATE_WHEN_VISIBLE or not (on_mat is ShaderMaterial) or not on_vis:
+		return "MainScene did not restore SubViewport when crt_filter=true (mode=%d mat=%s vis=%s)" % [on_mode, str(on_mat), str(on_vis)]
+	if not on_in_subvp:
+		return "MainScene HUD/Background did not return to SubViewport when CRT on"
+
+	# TitleScreen SubViewport bypass + settings refresh gating
+	var title_packed: PackedScene = load("res://scenes/title.tscn")
+	var title := title_packed.instantiate() as TitleScreen
+	title.build_screen()
+	var t_off_ok: bool = (
+		title._stage.render_target_update_mode == SubViewport.UPDATE_DISABLED
+		and title._view.material == null
+		and not title._view.visible
+		and title._page.get_parent() == title
+	)
+	title.settings.set_crt_filter(true)
+	var t_on_ok: bool = (
+		title._stage.render_target_update_mode == SubViewport.UPDATE_WHEN_VISIBLE
+		and title._view.material == title._crt
+		and title._view.visible
+		and title._page.get_parent() == title._stage
+	)
+	# Mouse motion and neutral joypad motion while settings open must not trigger _refresh_settings.
+	title._on_settings_pressed()
+	var refreshes_after_open: int = title._settings_refresh_count
+	for _i in 5:
+		title._input(InputEventMouseMotion.new())
+		var jm := InputEventJoypadMotion.new()
+		jm.axis = JOY_AXIS_LEFT_Y
+		jm.axis_value = 0.05
+		title._input(jm)
+	var refreshes_after_noise: int = title._settings_refresh_count
+	title.free()
+	if not t_off_ok:
+		return "TitleScreen did not bypass SubViewport when crt_filter=false"
+	if not t_on_ok:
+		return "TitleScreen did not restore SubViewport when crt_filter=true"
+	if refreshes_after_noise != refreshes_after_open:
+		return "TitleScreen refreshed settings %d times on mouse/stick noise" % (refreshes_after_noise - refreshes_after_open)
+	return "ok"
+
+
+func test_main_60hz_thrash_gates_ticker_card_focus_and_map_draw() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var scene: Node = packed.instantiate()
+	var main: Variant = scene
+	var rc := RunController.new(null, 84)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.hud.post_headline("LONG ".repeat(120), "MARKET", "INFO")
+	main._refresh_readouts(true)
+
+	var ticker_builds_0: int = main._ticker_rebuild_count
+	var card_builds_0: int = main._card_rebuild_count
+	var focus_updates_0: int = main._focus_frames_update_count
+
+	# Advance ticker scroll only and run process-style refreshes -> zero ticker/card/focus rebuilds, only tl.position.x updates.
+	main.hud.advance_ticker(OrbitalHUD.TICKER_DWELL_SECONDS + 2.0)
+	main._refresh_readouts(true)
+	main._refresh_readouts(true)
+	var scrolled_x: float = main.ticker_labels[0].position.x
+	var ticker_builds_1: int = main._ticker_rebuild_count
+	var card_builds_1: int = main._card_rebuild_count
+	var focus_updates_1: int = main._focus_frames_update_count
+
+	# Posting a new headline rebuilds ticker chips once.
+	main.hud.post_headline("Fresh alert headline", "CRISIS", "CRITICAL")
+	main._refresh_readouts(true)
+	var ticker_builds_2: int = main._ticker_rebuild_count
+
+	# Reduced motion gates _scroll_t in _process.
+	main.settings.reduced_motion = true
+	var scroll_before: float = main._scroll_t
+	main._process(0.016)
+	var scroll_rm: float = main._scroll_t
+	main.settings.reduced_motion = false
+	main._process(0.016)
+	var scroll_live: float = main._scroll_t
+
+	# map_layout() must not mutate _route_card["plate"].position (moved out of _draw_map).
+	main.loop.dock_at("mars")
+	main.hud.set_station("ceres")
+	main._refresh_readouts()
+	var plate: Control = main._route_card["plate"]
+	var sentinel_pos := Vector2(-123.0, -456.0)
+	plate.position = sentinel_pos
+	var layout: Dictionary = main.map_layout(0)
+	var map_layout_pure: bool = plate.position == sentinel_pos and layout.get("card_spot") != null
+
+	# _draw_dashed_ring uses draw_multiline instead of per-dash draw_arc calls.
+	var src: String = FileAccess.get_file_as_string(MAIN_SCRIPT_PATH)
+	var ring_idx: int = src.find("func _draw_dashed_ring(")
+	var ring_end: int = src.find("\nfunc ", ring_idx + 1)
+	var ring_body: String = src.substr(ring_idx, ring_end - ring_idx)
+	var ring_batched: bool = ring_body.contains("draw_multiline(") and not ring_body.contains("draw_arc(")
+
+	scene.free()
+	if scrolled_x >= 0.0:
+		return "ticker label did not scroll on fast path (x=%.2f)" % scrolled_x
+	if ticker_builds_1 != ticker_builds_0 or ticker_builds_2 != ticker_builds_0 + 1:
+		return "ticker chip rebuild gating failed: %d -> %d -> %d" % [ticker_builds_0, ticker_builds_1, ticker_builds_2]
+	if card_builds_1 != card_builds_0:
+		return "_refresh_card rebuilt on idle process frame (%d -> %d)" % [card_builds_0, card_builds_1]
+	if focus_updates_1 != focus_updates_0:
+		return "_update_focus_frames updated on idle process frame (%d -> %d)" % [focus_updates_0, focus_updates_1]
+	if scroll_rm != scroll_before or scroll_live <= scroll_before:
+		return "_scroll_t reduced_motion gating failed (before=%.4f rm=%.4f live=%.4f)" % [scroll_before, scroll_rm, scroll_live]
+	if not map_layout_pure:
+		return "map_layout() mutated _route_card plate position or omitted card_spot"
+	if not ring_batched:
+		return "_draw_dashed_ring() must batch into draw_multiline() without draw_arc()"
+	return "ok"

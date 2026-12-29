@@ -58,6 +58,8 @@ var _input_ready: bool = false
 var _input_controller: int = 0
 var _action_set: int = 0
 var _input_down: Dictionary = {}
+var _digital_handles: Dictionary = {}
+var _poll_actions: Array[String] = []
 
 
 func _init() -> void:
@@ -383,12 +385,25 @@ func cloud_restore(path: String) -> bool:
 ## to the manifest uploaded in Steamworks).
 func input_init(manifest_path: String = "") -> bool:
 	_input_ready = false
+	_action_set = 0
+	_digital_handles.clear()
+	_poll_actions.clear()
 	if not available or not backend.has_method("inputInit"):
 		_noop("inputInit")
 		return false
 	if manifest_path != "" and backend.has_method("setInputActionManifestFilePath"):
 		backend.call("setInputActionManifestFilePath", manifest_path)
 	backend.call("inputInit")
+	for action in M0Loop.ALL_ACTIONS:
+		_poll_actions.append(str(action))
+	_poll_actions.append(InputRemap.ACT_SETTINGS)
+	if backend.has_method("getActionSetHandle"):
+		_action_set = int(backend.call("getActionSetHandle", INPUT_ACTION_SET))
+	if backend.has_method("getDigitalActionHandle"):
+		for action in _poll_actions:
+			var h: int = int(backend.call("getDigitalActionHandle", action))
+			if h != 0:
+				_digital_handles[action] = h
 	_input_ready = true
 	return true
 
@@ -413,8 +428,12 @@ func poll_input() -> Dictionary:
 		_action_set = int(backend.call("getActionSetHandle", INPUT_ACTION_SET))
 	if _action_set != 0 and backend.has_method("activateActionSet"):
 		backend.call("activateActionSet", _input_controller, _action_set)
-	for action in M0Loop.ALL_ACTIONS + [InputRemap.ACT_SETTINGS]:
-		var handle: int = int(backend.call("getDigitalActionHandle", action))
+	for action in _poll_actions:
+		var handle: int = int(_digital_handles.get(action, 0))
+		if handle == 0 and backend.has_method("getDigitalActionHandle"):
+			handle = int(backend.call("getDigitalActionHandle", action))
+			if handle != 0:
+				_digital_handles[action] = handle
 		var data = backend.call("getDigitalActionData", _input_controller, handle)
 		var down: bool = data is Dictionary and bool(data.get("state", false))
 		var was: bool = bool(_input_down.get(action, false))

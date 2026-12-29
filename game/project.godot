@@ -8,6 +8,8 @@ config/custom_user_dir_name="AGORA Roguelike"
 config/features=PackedStringArray("4.7")
 run/main_scene="res://scenes/title.tscn"
 run/max_fps=0
+run/low_processor_mode=true
+run/low_processor_mode_sleep_usec=8000
 
 [autoload]
 

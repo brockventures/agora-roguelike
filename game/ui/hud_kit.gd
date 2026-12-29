@@ -243,6 +243,10 @@ func set_pad_glyph(host: Control, button: String, caption: String, color: Color 
 	var disc: Plate = host.get_meta("disc")
 	var b: Label = host.get_meta("btn")
 	var c: Label = host.get_meta("cap")
+	var cache: Array = [button, caption, color, text_scale]
+	if host.has_meta("_glyph_cache") and host.get_meta("_glyph_cache") == cache and b.text == button and c.text == caption and host.size != Vector2.ZERO:
+		return
+	host.set_meta("_glyph_cache", cache)
 	b.text = button
 	c.text = caption
 	c.add_theme_color_override("font_color", color)
@@ -277,6 +281,10 @@ func tag(parent: Node, name: String) -> Plate:
 
 func set_tag(chip: Plate, text: String, bg: Color, fg: Color, max_w: float = 400.0, min_w: float = 0.0) -> void:
 	var l: Label = chip.get_meta("text")
+	var cache: Array = [text, bg, fg, max_w, min_w, text_scale]
+	if chip.has_meta("_tag_cache") and chip.get_meta("_tag_cache") == cache and chip.fill == bg and l.text == text and chip.size != Vector2.ZERO:
+		return
+	chip.set_meta("_tag_cache", cache)
 	l.add_theme_color_override("font_color", fg)
 	var w: float = fit_text(l, text, max_w - 12.0)
 	var lh: float = line_height(l)

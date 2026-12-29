@@ -31,11 +31,14 @@ void fragment() {
 		if (curved_uv.x < 0.0 || curved_uv.x > 1.0 || curved_uv.y < 0.0 || curved_uv.y > 1.0) {
 			COLOR = vec4(0.0, 0.0, 0.0, 1.0);
 		} else {
-			// Chromatic aberration (RGB split)
+			// Chromatic aberration (RGB split); skip offset taps when disabled
 			vec4 center = texture(TEXTURE, curved_uv);
-			float r = texture(TEXTURE, curved_uv + vec2(aberration_amount, 0.0)).r;
-			float b = texture(TEXTURE, curved_uv - vec2(aberration_amount, 0.0)).b;
-			vec4 col = vec4(r, center.g, b, center.a);
+			vec4 col = center;
+			if (aberration_amount > 0.0) {
+				float r = texture(TEXTURE, curved_uv + vec2(aberration_amount, 0.0)).r;
+				float b = texture(TEXTURE, curved_uv - vec2(aberration_amount, 0.0)).b;
+				col = vec4(r, center.g, b, center.a);
+			}
 
 			// Phosphor boost
 			col.rgb += col.rgb * phosphor_glow;
@@ -46,8 +49,10 @@ void fragment() {
 			col.rgb -= col.rgb * scanline * scanline_intensity;
 
 			// Subtle high-frequency flicker
-			float flicker = sin(TIME * flicker_speed) * flicker_intensity;
-			col.rgb += col.rgb * flicker;
+			if (flicker_intensity > 0.0) {
+				float flicker = sin(TIME * flicker_speed) * flicker_intensity;
+				col.rgb += col.rgb * flicker;
+			}
 
 			// Edge vignette
 			vec2 vig_uv = curved_uv * (1.0 - curved_uv.yx);

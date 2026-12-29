@@ -52,6 +52,7 @@ var settings_menu: SettingsMenu = null
 ## The menu buttons in display order: New Run, Continue, Settings, Quit.
 var menu_buttons: Array[Button] = []
 
+var _view: SubViewportContainer = null
 var _stage: SubViewport = null
 var _page: Control = null
 var _crt: ShaderMaterial = null
@@ -71,6 +72,8 @@ var _last_text_scale: float = -1.0
 var _last_locale: String = ""
 var _held: Dictionary = {}
 var cursor: int = 0
+var _settings_change_gen: int = 0
+var _settings_refresh_count: int = 0
 
 
 func _init() -> void:
@@ -95,6 +98,7 @@ func build_screen() -> void:
 		save_store.cloud = SteamService.shared()
 		settings = AccessibilitySettings.load_from(save_store)
 		settings.apply_all(not _locale_pinned_by_env())
+	if not settings.changed.is_connected(_on_settings_changed):
 		settings.changed.connect(_on_settings_changed)
 	settings_menu = SettingsMenu.new(settings)
 	settings_menu.close_key = "SET_CLOSE_TITLE"
@@ -125,9 +129,15 @@ func _input(event: InputEvent) -> void:
 	if settings_menu.is_open:
 		if event is InputEventMouseMotion:
 			return
+		var prev_gen: int = _settings_change_gen
+		var prev_cursor: int = settings_menu.cursor
+		var prev_listening: String = settings_menu.listening_action
+		var prev_msg: Array = settings_menu.message.duplicate()
+		var prev_open: bool = settings_menu.is_open
 		if event is InputEventMouseButton and event.is_pressed() and _settings_view != null:
 			if _settings_view.handle_mouse_event(event):
-				_refresh_settings()
+				if _settings_change_gen == prev_gen and (settings_menu.cursor != prev_cursor or settings_menu.listening_action != prev_listening or settings_menu.message != prev_msg or settings_menu.is_open != prev_open):
+					_refresh_settings()
 				if is_inside_tree():
 					get_viewport().set_input_as_handled()
 				return
@@ -135,7 +145,8 @@ func _input(event: InputEvent) -> void:
 		if not is_stick and not event.is_pressed():
 			return
 		settings_menu.handle_event(event)
-		_refresh_settings()
+		if _settings_change_gen == prev_gen and (settings_menu.cursor != prev_cursor or settings_menu.listening_action != prev_listening or settings_menu.message != prev_msg or settings_menu.is_open != prev_open):
+			_refresh_settings()
 		if is_inside_tree():
 			get_viewport().set_input_as_handled()
 		return
@@ -177,17 +188,18 @@ func _stick(event: InputEventJoypadMotion) -> void:
 
 
 func _build_stage() -> void:
-	var view := SubViewportContainer.new()
-	view.stretch = true
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_view = SubViewportContainer.new()
+	_view.stretch = true
+	_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_crt = ShaderMaterial.new()
 	_crt.shader = load(CRT_SHADER_PATH)
-	view.material = _crt
-	add_child(view)
+	_view.material = _crt
+	add_child(_view)
 	_stage = SubViewport.new()
 	_stage.size = VIEW_SIZE
 	_stage.handle_input_locally = false
-	view.add_child(_stage)
+	_stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	_view.add_child(_stage)
 	_page = Control.new()
 	_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_page.theme = HudTheme.load_theme()
@@ -447,9 +459,23 @@ func _sync_drift() -> void:
 
 
 func _apply_crt() -> void:
+	var crt_on: bool = settings.crt_filter
 	if _crt != null:
-		_crt.set_shader_parameter("enabled", settings.crt_filter)
+		_crt.set_shader_parameter("enabled", crt_on)
 		_crt.set_shader_parameter("flicker_intensity", 0.0 if settings.reduced_motion else CRT_FLICKER_INTENSITY)
+	if _view == null or _stage == null or _page == null:
+		return
+	var target_parent: Node = _stage if crt_on else self
+	if _page.get_parent() != target_parent:
+		if _page.get_parent() != null:
+			_page.get_parent().remove_child(_page)
+		target_parent.add_child(_page)
+		_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		if is_inside_tree() and (settings_menu == null or not settings_menu.is_open) and cursor >= 0 and cursor < menu_buttons.size() and not menu_buttons[cursor].disabled:
+			menu_buttons[cursor].grab_focus()
+	_view.material = _crt if crt_on else null
+	_view.visible = crt_on
+	_stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if crt_on else SubViewport.UPDATE_DISABLED
 
 
 func _focus_first() -> void:
@@ -462,13 +488,15 @@ func _focus_first() -> void:
 
 
 func _focused_button() -> Button:
-	if _stage != null and is_inside_tree():
-		var owner := _stage.gui_get_focus_owner() as Button
-		if owner != null and not owner.disabled:
-			var idx: int = menu_buttons.find(owner)
-			if idx >= 0:
-				cursor = idx
-			return owner
+	if is_inside_tree():
+		var vp: Viewport = _stage if (settings.crt_filter and _stage != null) else get_viewport()
+		if vp != null:
+			var owner := vp.gui_get_focus_owner() as Button
+			if owner != null and not owner.disabled:
+				var idx: int = menu_buttons.find(owner)
+				if idx >= 0:
+					cursor = idx
+				return owner
 	if cursor >= 0 and cursor < menu_buttons.size() and not menu_buttons[cursor].disabled:
 		return menu_buttons[cursor]
 	_focus_first()
@@ -503,15 +531,17 @@ func _sync_settings_display() -> bool:
 	return scale_changed
 
 
-func _refresh_settings() -> void:
+func _refresh_settings(relayout: bool = false) -> void:
 	if _settings_panel == null:
 		return
+	_settings_refresh_count += 1
 	if _dim != null:
 		_dim.visible = settings_menu.is_open
 	_settings_panel.visible = settings_menu.is_open
 	if settings_menu.is_open:
-		_sync_settings_display()
-		_layout_settings_panel()
+		var scale_changed: bool = _sync_settings_display()
+		if relayout or scale_changed:
+			_layout_settings_panel()
 		_settings_view.refresh()
 
 
@@ -524,12 +554,16 @@ func sync_audio_buses() -> void:
 
 
 func _on_settings_changed() -> void:
+	_settings_change_gen += 1
 	settings.apply_all(not _locale_pinned_by_env())
-	if _sync_settings_display():
+	var scale_changed: bool = _sync_settings_display()
+	if scale_changed:
 		_layout_settings_panel()
 	sync_audio_buses()
 	_apply_crt()
 	_sync_drift()
+	if settings_menu != null and settings_menu.is_open:
+		_refresh_settings(scale_changed)
 	if save_store != null:
 		settings.save(save_store)
 
@@ -555,7 +589,7 @@ func _on_continue_pressed() -> void:
 func _on_settings_pressed() -> void:
 	settings_menu.open()
 	_sync_drift()
-	_refresh_settings()
+	_refresh_settings(true)
 
 
 func _on_quit_pressed() -> void:

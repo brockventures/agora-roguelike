@@ -169,3 +169,93 @@ func test_missing_sysfs_path_is_unreadable() -> String:
 	if f != null:
 		return "Expected null FileAccess for a missing sysfs path"
 	return "ok"
+
+
+func test_low_processor_mode_configured() -> String:
+	var enabled = ProjectSettings.get_setting("application/run/low_processor_mode")
+	if enabled != true:
+		return "Expected application/run/low_processor_mode=true, got %s" % str(enabled)
+	var sleep_usec = ProjectSettings.get_setting("application/run/low_processor_mode_sleep_usec")
+	if int(sleep_usec) != 8000:
+		return "Expected application/run/low_processor_mode_sleep_usec=8000, got %s" % str(sleep_usec)
+	return "ok"
+
+
+func test_benchmark_deck_uses_hud_layout_rects() -> String:
+	var text: String = FileAccess.get_file_as_string(BENCHMARK_SCRIPT_PATH)
+	for sym in ["HudLayout.HEADER_RECT", "HudLayout.MAP_RECT", "HudLayout.LADDER_RECT", "HudLayout.TICKET_RECT", "HudLayout.CARD_RECT", "HudLayout.TICKER_RECT"]:
+		if not text.contains(sym):
+			return "benchmark_deck.gd missing %s" % sym
+	for stale in ["OrbitalHUD.HEADER_RECT", "OrbitalHUD.TACTICAL_MAP_RECT", "OrbitalHUD.SIDEBAR_RECT", "OrbitalHUD.TICKER_RECT"]:
+		if text.contains(stale):
+			return "benchmark_deck.gd still references stale %s" % stale
+	return "ok"
+
+
+func test_crt_shader_caches_center_and_skips_zero_aberration() -> String:
+	var code: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
+	if not code.contains("vec4 center = texture(TEXTURE, curved_uv);"):
+		return "crt_retro.gdshader missing cached center texture sample"
+	if not code.contains("if (aberration_amount > 0.0)"):
+		return "crt_retro.gdshader must guard aberration offset taps on aberration_amount > 0.0"
+	if code.count("texture(TEXTURE, curved_uv)") != 1:
+		return "crt_retro.gdshader should have exactly 1 bare center texture(TEXTURE, curved_uv) lookup"
+	return "ok"
+
+
+func test_hud_kit_early_outs_on_matching_glyph_and_tag() -> String:
+	var root := Control.new()
+	var kit := HudKit.new()
+	var glyph: Control = kit.pad_glyph(root, "G", "A", "Submit", HudTheme.BONE)
+	var disc: HudKit.Plate = glyph.get_meta("disc")
+	var w1: float = glyph.size.x
+	# Mutate a cached sentinel on disc to ensure identical call early-outs without resizing/rebuilding.
+	disc.size = Vector2(99.0, 99.0)
+	kit.set_pad_glyph(glyph, "A", "Submit", HudTheme.BONE)
+	var glyph_skipped: bool = disc.size == Vector2(99.0, 99.0)
+	# Changing caption or scale invalidates early-out.
+	kit.set_pad_glyph(glyph, "A", "Depart", HudTheme.BONE)
+	var glyph_updated: bool = disc.size != Vector2(99.0, 99.0) and glyph.size.x > 0.0
+	var chip: HudKit.Plate = kit.tag(root, "T")
+	kit.set_tag(chip, "MARKET", HudTheme.TEAL, HudTheme.BONE, 220.0)
+	var tag_lbl: Label = chip.get_meta("text")
+	tag_lbl.position = Vector2(7.0, 7.0)
+	kit.set_tag(chip, "MARKET", HudTheme.TEAL, HudTheme.BONE, 220.0)
+	var tag_skipped: bool = tag_lbl.position == Vector2(7.0, 7.0)
+	kit.set_tag(chip, "CRISIS", HudTheme.RUST, HudTheme.BONE, 220.0)
+	var tag_updated: bool = tag_lbl.position == Vector2.ZERO and chip.fill == HudTheme.RUST
+	root.free()
+	if w1 <= 0.0 or not glyph_skipped or not glyph_updated:
+		return "set_pad_glyph early-out failed (w1=%.1f skipped=%s updated=%s)" % [w1, str(glyph_skipped), str(glyph_updated)]
+	if not tag_skipped or not tag_updated:
+		return "set_tag early-out failed (skipped=%s updated=%s)" % [str(tag_skipped), str(tag_updated)]
+	return "ok"
+
+
+class CountingSteamFake extends SteamFake:
+	var digital_handle_lookups: int = 0
+
+	func getDigitalActionHandle(name: String) -> int:
+		digital_handle_lookups += 1
+		return super.getDigitalActionHandle(name)
+
+
+func test_steam_service_caches_digital_handles_in_input_init() -> String:
+	var fake := CountingSteamFake.new()
+	var svc := SteamService.new()
+	svc.initialize(fake)
+	if not svc.input_init("/depot/game_actions_480.vdf"):
+		return "input_init failed"
+	var lookups_after_init: int = fake.digital_handle_lookups
+	if lookups_after_init != M0Loop.ALL_ACTIONS.size() + 1:
+		return "expected %d handle lookups in input_init, got %d" % [M0Loop.ALL_ACTIONS.size() + 1, lookups_after_init]
+	fake.digital["m0_submit".hash()] = true
+	var e1: Dictionary = svc.poll_input()
+	var e2: Dictionary = svc.poll_input()
+	fake.digital["m0_submit".hash()] = false
+	var e3: Dictionary = svc.poll_input()
+	if fake.digital_handle_lookups != lookups_after_init:
+		return "poll_input performed %d extra getDigitalActionHandle IPC lookups" % (fake.digital_handle_lookups - lookups_after_init)
+	if e1["pressed"] != ["m0_submit"] or not e2["pressed"].is_empty() or e3["released"] != ["m0_submit"]:
+		return "cached handle polling edges wrong: e1=%s e2=%s e3=%s" % [str(e1), str(e2), str(e3)]
+	return "ok"

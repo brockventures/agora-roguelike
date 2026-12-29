@@ -341,32 +341,47 @@ func _verify_resolution_and_scaling() -> bool:
 		printerr("Aspect ratio is not 16:10 (got %f)" % aspect_ratio)
 		return false
 
-	# Verify OrbitalHUD panels cover the 1280x800 area with no gaps
-	var header_rect: Rect2 = OrbitalHUD.HEADER_RECT
-	var map_rect: Rect2 = OrbitalHUD.TACTICAL_MAP_RECT
-	var sidebar_rect: Rect2 = OrbitalHUD.SIDEBAR_RECT
-	var ticker_rect: Rect2 = OrbitalHUD.TICKER_RECT
+	# Verify HUD v3 HudLayout command-deck panels tile the 1280x800 viewport cleanly
+	var viewport_rect := Rect2(Vector2.ZERO, HudLayout.VIEWPORT)
+	var header_rect: Rect2 = HudLayout.HEADER_RECT
+	var map_rect: Rect2 = HudLayout.MAP_RECT
+	var ladder_rect: Rect2 = HudLayout.LADDER_RECT
+	var ticket_rect: Rect2 = HudLayout.TICKET_RECT
+	var card_rect: Rect2 = HudLayout.CARD_RECT
+	var ticker_rect: Rect2 = HudLayout.TICKER_RECT
 
-	if header_rect.size.x != 1280.0 or header_rect.size.y != 64.0:
-		printerr("Header rect geometry mismatch")
+	if HudLayout.VIEWPORT != Vector2(1280.0, 800.0):
+		printerr("HudLayout.VIEWPORT mismatch: %s" % str(HudLayout.VIEWPORT))
 		return false
-	if map_rect.size.x != 880.0 or map_rect.size.y != 672.0:
-		printerr("Map rect geometry mismatch")
+	if header_rect != Rect2(0.0, 0.0, 1280.0, 64.0):
+		printerr("HudLayout.HEADER_RECT geometry mismatch: %s" % str(header_rect))
 		return false
-	if sidebar_rect.size.x != 400.0 or sidebar_rect.size.y != 672.0:
-		printerr("Sidebar rect geometry mismatch")
+	if map_rect != Rect2(0.0, 64.0, 1280.0, 456.0):
+		printerr("HudLayout.MAP_RECT geometry mismatch: %s" % str(map_rect))
 		return false
-	if ticker_rect.size.x != 1280.0 or ticker_rect.size.y != 64.0:
-		printerr("Ticker rect geometry mismatch")
+	if ladder_rect != Rect2(8.0, 528.0, 440.0, 264.0):
+		printerr("HudLayout.LADDER_RECT geometry mismatch: %s" % str(ladder_rect))
 		return false
-
-	var total_h: float = header_rect.size.y + map_rect.size.y + ticker_rect.size.y
-	if total_h != 800.0:
-		printerr("Total panel height != 800.0 (got %f)" % total_h)
+	if ticket_rect != Rect2(456.0, 528.0, 400.0, 264.0):
+		printerr("HudLayout.TICKET_RECT geometry mismatch: %s" % str(ticket_rect))
 		return false
-	var total_w: float = map_rect.size.x + sidebar_rect.size.x
-	if total_w != 1280.0:
-		printerr("Total panel width != 1280.0 (got %f)" % total_w)
+	if card_rect != Rect2(864.0, 528.0, 408.0, 264.0):
+		printerr("HudLayout.CARD_RECT geometry mismatch: %s" % str(card_rect))
+		return false
+	if ticker_rect != Rect2(4.0, 460.0, 1272.0, 56.0):
+		printerr("HudLayout.TICKER_RECT geometry mismatch: %s" % str(ticker_rect))
+		return false
+	for r in [header_rect, map_rect, ladder_rect, ticket_rect, card_rect, ticker_rect]:
+		if not viewport_rect.encloses(r):
+			printerr("HudLayout rect %s extends outside 1280x800 viewport" % str(r))
+			return false
+	var deck_h: float = header_rect.size.y + map_rect.size.y + 8.0 + ladder_rect.size.y + 8.0
+	if deck_h != 800.0:
+		printerr("Total command-deck height != 800.0 (got %f)" % deck_h)
+		return false
+	var deck_w: float = 8.0 + ladder_rect.size.x + 8.0 + ticket_rect.size.x + 8.0 + card_rect.size.x + 8.0
+	if deck_w != 1280.0:
+		printerr("Total command-deck width != 1280.0 (got %f)" % deck_w)
 		return false
 
 	return true

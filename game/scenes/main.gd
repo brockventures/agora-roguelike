@@ -29,6 +29,7 @@ var loop: M0Loop = null
 # Visual node references
 var viewport_container: SubViewportContainer = null
 var sub_viewport: SubViewport = null
+var _crt_material: ShaderMaterial = null
 var background: ColorRect = null
 var hud_container: Control = null
 var header_panel: Panel = null
@@ -195,22 +196,23 @@ func _process(delta: float) -> void:
 	_onb_update()
 	# The settings screen freezes the sim, as an overlay would.
 	if settings_menu != null and settings_menu.is_open:
-		_refresh_readouts()
+		_refresh_readouts(true)
 		return
 	# A tutorial hold freezes it the same way (never through the SimClock).
 	if _onb_hold != "":
-		_refresh_readouts()
+		_refresh_readouts(true)
 		return
 	# A wake-sized raw delta must not drive the ticker or anything else either.
 	if SimClock.is_wake_delta(delta):
 		loop.advance(delta)
-		_refresh_readouts()
+		_refresh_readouts(true)
 		return
 	loop.advance(delta)
-	_scroll_t += delta
+	if not settings.reduced_motion:
+		_scroll_t += delta
 	if hud != null:
 		hud.advance_ticker(delta)
-	_refresh_readouts()
+	_refresh_readouts(true)
 
 
 ## _input rather than _unhandled_input: the SubViewportContainer forwards
@@ -408,6 +410,8 @@ func initialize_systems(p_controller: RunController = null, p_dock_start: bool =
 		loop.woke_from_sleep.connect(_on_woke_from_sleep)
 	if not loop.run_restarted.is_connected(_on_run_restarted):
 		loop.run_restarted.connect(_on_run_restarted)
+	_connect_dirty_signals()
+	_mark_ui_dirty()
 	is_initialized = true
 
 
@@ -422,8 +426,30 @@ func _on_run_restarted(rc: RunController) -> void:
 	tactical_map = hud.tactical_map
 	trading_overlay = hud.trading_overlay
 	vector_orrery = hud.vector_orrery
+	_mark_ui_dirty()
 	if save_store != null:
 		save_all()
+
+
+func _mark_ui_dirty(_a: Variant = null, _b: Variant = null) -> void:
+	_card_dirty = true
+	_focus_frames_dirty = true
+	_map_dirty = true
+
+
+func _connect_dirty_signals() -> void:
+	if loop != null:
+		for sig_name in ["action_handled", "round_completed", "tab_changed", "overlay_changed", "collapse_phase_changed"]:
+			if loop.has_signal(sig_name) and not loop.is_connected(sig_name, _mark_ui_dirty):
+				loop.connect(sig_name, _mark_ui_dirty)
+	if hud != null:
+		if not hud.headline_emitted.is_connected(_mark_ui_dirty):
+			hud.headline_emitted.connect(_mark_ui_dirty)
+		if hud.gamepad_focus != null:
+			if not hud.gamepad_focus.order_executed.is_connected(_mark_ui_dirty):
+				hud.gamepad_focus.order_executed.connect(_mark_ui_dirty)
+			if not hud.gamepad_focus.order_rejected.is_connected(_mark_ui_dirty):
+				hud.gamepad_focus.order_rejected.connect(_mark_ui_dirty)
 
 
 func _bind_steam_hooks() -> void:
@@ -435,56 +461,100 @@ func _bind_steam_hooks() -> void:
 func _resolve_child_nodes() -> void:
 	if viewport_container == null and has_node("ViewportContainer"):
 		viewport_container = get_node("ViewportContainer") as SubViewportContainer
+	if _crt_material == null and viewport_container != null and viewport_container.material is ShaderMaterial:
+		_crt_material = viewport_container.material as ShaderMaterial
 	if sub_viewport == null and has_node("ViewportContainer/SubViewport"):
 		sub_viewport = get_node("ViewportContainer/SubViewport") as SubViewport
-	if background == null and has_node("ViewportContainer/SubViewport/Background"):
-		background = get_node("ViewportContainer/SubViewport/Background") as ColorRect
-	if hud_container == null and has_node("ViewportContainer/SubViewport/HUDContainer"):
-		hud_container = get_node("ViewportContainer/SubViewport/HUDContainer") as Control
-		if hud_container.has_node("HeaderPanel"):
+	if background == null:
+		if has_node("ViewportContainer/SubViewport/Background"):
+			background = get_node("ViewportContainer/SubViewport/Background") as ColorRect
+		elif has_node("Background"):
+			background = get_node("Background") as ColorRect
+	if hud_container == null:
+		if has_node("ViewportContainer/SubViewport/HUDContainer"):
+			hud_container = get_node("ViewportContainer/SubViewport/HUDContainer") as Control
+		elif has_node("HUDContainer"):
+			hud_container = get_node("HUDContainer") as Control
+	if hud_container != null:
+		if header_panel == null and hud_container.has_node("HeaderPanel"):
 			header_panel = hud_container.get_node("HeaderPanel") as Panel
-		if hud_container.has_node("TacticalMapPanel"):
+		if tactical_map_panel == null and hud_container.has_node("TacticalMapPanel"):
 			tactical_map_panel = hud_container.get_node("TacticalMapPanel") as Panel
-		if hud_container.has_node("SidebarPanel"):
+		if sidebar_panel == null and hud_container.has_node("SidebarPanel"):
 			sidebar_panel = hud_container.get_node("SidebarPanel") as Panel
-		if hud_container.has_node("TicketPanel"):
+		if ticket_panel == null and hud_container.has_node("TicketPanel"):
 			ticket_panel = hud_container.get_node("TicketPanel") as Panel
-		if hud_container.has_node("CardPanel"):
+		if card_panel == null and hud_container.has_node("CardPanel"):
 			card_panel = hud_container.get_node("CardPanel") as Panel
-		if hud_container.has_node("TickerPanel"):
+		if ticker_panel == null and hud_container.has_node("TickerPanel"):
 			ticker_panel = hud_container.get_node("TickerPanel") as Panel
 
 
 func get_viewport_container() -> SubViewportContainer:
 	if viewport_container == null and has_node("ViewportContainer"):
 		viewport_container = get_node("ViewportContainer") as SubViewportContainer
+	if _crt_material == null and viewport_container != null and viewport_container.material is ShaderMaterial:
+		_crt_material = viewport_container.material as ShaderMaterial
 	return viewport_container
 
 
-func _setup_crt_pipeline() -> void:
+func _reparent_hud_target(target: Node) -> void:
+	if target == null:
+		return
+	for node in [background, hud_container]:
+		if node != null and node.get_parent() != target:
+			node.owner = null
+			if node.get_parent() != null:
+				node.get_parent().remove_child(node)
+			target.add_child(node)
+			if node is Control:
+				(node as Control).set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+func _apply_crt_bypass(p_enabled: bool) -> void:
+	_resolve_child_nodes()
 	var container := get_viewport_container()
-	if container != null and container.material is ShaderMaterial:
-		var mat := container.material as ShaderMaterial
-		if vector_orrery != null:
-			var rm: bool = settings != null and settings.reduced_motion
-			var uniforms: Dictionary = vector_orrery.get_crt_shader_uniforms("", rm)
-			for key: String in uniforms:
-				var val: Variant = uniforms[key]
-				if key == "phosphor_tint" and val is Array and (val as Array).size() >= 4:
-					val = Color(float(val[0]), float(val[1]), float(val[2]), float(val[3]))
-				mat.set_shader_parameter(key, val)
+	if container == null or sub_viewport == null:
+		return
+	if p_enabled:
+		_reparent_hud_target(sub_viewport)
+		if _crt_material != null:
+			container.material = _crt_material
+		container.visible = true
+		sub_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	else:
+		_reparent_hud_target(self)
+		container.material = null
+		container.visible = false
+		sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
+func _setup_crt_pipeline() -> void:
+	_resolve_child_nodes()
+	get_viewport_container()
+	if _crt_material != null and vector_orrery != null:
+		var rm: bool = settings != null and settings.reduced_motion
+		var uniforms: Dictionary = vector_orrery.get_crt_shader_uniforms("", rm)
+		for key: String in uniforms:
+			var val: Variant = uniforms[key]
+			if key == "phosphor_tint" and val is Array and (val as Array).size() >= 4:
+				val = Color(float(val[0]), float(val[1]), float(val[2]), float(val[3]))
+			_crt_material.set_shader_parameter(key, val)
+	var crt_on: bool = vector_orrery.crt_enabled if vector_orrery != null else (settings != null and settings.crt_filter)
+	_apply_crt_bypass(crt_on)
 
 
 func set_crt_enabled(p_enabled: bool) -> void:
+	_resolve_child_nodes()
+	get_viewport_container()
 	if vector_orrery != null:
 		vector_orrery.crt_enabled = p_enabled
-	var container := get_viewport_container()
-	if container != null and container.material is ShaderMaterial:
-		var mat := container.material as ShaderMaterial
-		mat.set_shader_parameter("enabled", p_enabled)
+	if _crt_material != null:
+		_crt_material.set_shader_parameter("enabled", p_enabled)
 		if vector_orrery != null:
 			var rm: bool = settings != null and settings.reduced_motion
-			mat.set_shader_parameter("flicker_intensity", vector_orrery.get_crt_shader_uniforms("", rm)["flicker_intensity"])
+			_crt_material.set_shader_parameter("flicker_intensity", vector_orrery.get_crt_shader_uniforms("", rm)["flicker_intensity"])
+	_apply_crt_bypass(p_enabled)
 
 
 func set_crt_preset(preset_name: String) -> void:
@@ -1095,6 +1165,7 @@ func _save_settings() -> void:
 
 func _on_settings_changed() -> void:
 	settings.locale = Loc.current()
+	_mark_ui_dirty()
 	apply_text_scale()
 	set_crt_enabled(settings.crt_filter)
 	apply_alert_settings()
@@ -1165,7 +1236,9 @@ func _update_scrollers() -> void:
 		var off: float = marquee_offset(_scroll_t, over)
 		if view.has("entries"):
 			off = _step_offset(view, off, over)
-		(view["content"] as Control).position.y = -off
+		var content: Control = view["content"]
+		if not is_equal_approx(content.position.y, -off):
+			content.position.y = -off
 
 
 ## A view of whole entries (the desk notes) never shows one cut off. The marquee offset is
@@ -1216,6 +1289,7 @@ func apply_text_scale() -> void:
 		return
 	kit.apply_scale(settings.text_scale)
 	_sig.clear()
+	_mark_ui_dirty()
 	for l in kit.labels:
 		if l.has_meta(SCROLLS_META):
 			l.set_meta(SCROLLS_META, settings.text_scale > 1.0)
@@ -1558,7 +1632,10 @@ func _route_card_plan() -> Dictionary:
 func _refresh_route_card() -> void:
 	var c: HudKit.Plate = _route_card["plate"]
 	var plan: Dictionary = _route_card_plan()
-	c.visible = not plan.is_empty()
+	var next_vis: bool = not plan.is_empty()
+	if c.visible != next_vis:
+		c.visible = next_vis
+		_map_dirty = true
 	if plan.is_empty():
 		return
 	var origin: String = controller.docked_at
@@ -1682,7 +1759,7 @@ func _refresh_route_card() -> void:
 		y += belt.size.y
 	c.size = Vector2(inner_w + 2.0 * pad, y + pad)
 	c.queue_redraw()
-	tactical_map_panel.queue_redraw()
+	_map_dirty = true
 
 
 ## A risk in bps as a whole percent; a chance that exists never reads below 1%.
@@ -1789,7 +1866,15 @@ static func _rounds_text(n: int) -> String:
 
 # --- Ticker: category chip + scrolling body, two lines along the map's foot ---
 
+var _ticker_row_h: float = 26.0
+var _ticker_view_w: float = 0.0
+var _ticker_widths: Array[float] = []
+var _ticker_seqs: Array[int] = []
+var _ticker_wipe_fracs: Array[float] = []
+var _ticker_rebuild_count: int = 0
+
 func _build_ticker() -> void:
+	_ticker_wipe_fracs.clear()
 	for i in OrbitalHUD.TICKER_VISIBLE_LINES:
 		var chip: HudKit.Plate = kit.tag(ticker_panel, "TickerChip%d" % i)
 		var view: Dictionary = {"clip": Control.new()}
@@ -1808,6 +1893,7 @@ func _build_ticker() -> void:
 		cover.name = "TickerWipe%d" % i
 		cover.visible = false
 		ticker_wipes.append(cover)
+		_ticker_wipe_fracs.append(-1.0)
 
 
 ## Chip colours by severity: ochre for a warning, the dark plates carry bone text at 4.5:1.
@@ -1844,54 +1930,78 @@ static func _ticker_tone(category_id: String, severity: String) -> Array:
 func _refresh_ticker() -> void:
 	if ticker_labels.is_empty():
 		return
-	var tl0: Label = ticker_labels[0]
-	var measure := func(t: String) -> float: return HudKit.text_width(tl0, t)
-	# Row height and the shared start of the scrolling text, from the chip widths.
-	var raw: Array = hud.get_ticker_lines(measure, 4096.0, true)
-	var chip_w: float = 0.0
-	for i in ticker_chips.size():
-		var chip: HudKit.Plate = ticker_chips[i]
-		var line: Dictionary = raw[i] if i < raw.size() else {}
-		var colors: Array = _ticker_tone(str(line.get("category_id", "")), str(line.get("severity", "INFO")))
-		kit.set_tag(chip, str(line.get("category", "")), colors[0], colors[1], 220.0)
-		chip_w = maxf(chip_w, chip.size.x)
-	var row_h: float = maxf(26.0, HudKit.line_height(tl0) + 4.0)
-	var chip_h: float = (ticker_chips[0] as HudKit.Plate).size.y
-	row_h = maxf(row_h, chip_h + 4.0)
-	var strip_h: float = 8.0 + row_h * float(ticker_labels.size())
-	ticker_panel.position = Vector2(HudLayout.TICKER_RECT.position.x, HudLayout.TICKER_RECT.end.y - strip_h)
-	ticker_panel.size = Vector2(HudLayout.TICKER_RECT.size.x, strip_h)
-	var x0: float = 12.0 + chip_w + 10.0
-	var view_w: float = ticker_panel.size.x - x0 - 12.0
-	var lines: Array = hud.get_ticker_lines(measure, view_w, true)
+	var recent: Array = hud.get_recent_headlines(OrbitalHUD.TICKER_VISIBLE_LINES)
+	var sig_items: Array = []
+	for item in recent:
+		sig_items.append([int(item.get("seq", -1)), str(item.get("category", "")), str(item.get("severity", "INFO")), str(item.get("text", ""))])
+	if _changed("ticker_layout", [sig_items, Loc.current(), settings.text_scale]):
+		_ticker_rebuild_count += 1
+		var tl0: Label = ticker_labels[0]
+		var chip_w: float = 0.0
+		var bodies: Array[String] = []
+		_ticker_widths.clear()
+		_ticker_seqs.clear()
+		for i in ticker_chips.size():
+			var chip: HudKit.Plate = ticker_chips[i]
+			var item: Dictionary = recent[i] if i < recent.size() else {}
+			var cat_id: String = str(item.get("category", ""))
+			var cat_label: String = Loc.category(cat_id) if not item.is_empty() else ""
+			var colors: Array = _ticker_tone(cat_id, str(item.get("severity", "INFO")))
+			kit.set_tag(chip, cat_label, colors[0], colors[1], 220.0)
+			chip_w = maxf(chip_w, chip.size.x)
+			if i < recent.size():
+				var body: String = hud.headline_text(item)
+				bodies.append(body)
+				_ticker_widths.append(HudKit.text_width(tl0, body))
+				_ticker_seqs.append(int(item.get("seq", -1)))
+		var row_h: float = maxf(26.0, HudKit.line_height(tl0) + 4.0)
+		var chip_h: float = (ticker_chips[0] as HudKit.Plate).size.y
+		_ticker_row_h = maxf(row_h, chip_h + 4.0)
+		var strip_h: float = 8.0 + _ticker_row_h * float(ticker_labels.size())
+		ticker_panel.position = Vector2(HudLayout.TICKER_RECT.position.x, HudLayout.TICKER_RECT.end.y - strip_h)
+		ticker_panel.size = Vector2(HudLayout.TICKER_RECT.size.x, strip_h)
+		var x0: float = 12.0 + chip_w + 10.0
+		_ticker_view_w = ticker_panel.size.x - x0 - 12.0
+		for i in ticker_labels.size():
+			var chip: HudKit.Plate = ticker_chips[i]
+			var tl: Label = ticker_labels[i]
+			var clip: Control = tl.get_parent()
+			var y: float = 6.0 + _ticker_row_h * float(i)
+			var active_row: bool = i < bodies.size()
+			chip.visible = active_row
+			clip.visible = active_row
+			chip.position = Vector2(12.0, y + (_ticker_row_h - chip.size.y) * 0.5)
+			clip.position = Vector2(x0, y)
+			clip.size = Vector2(_ticker_view_w, _ticker_row_h)
+			tl.size = Vector2(4096.0, _ticker_row_h)
+			tl.text = bodies[i] if active_row else ""
+			_ticker_wipe_fracs[i] = -1.0
+		_map_dirty = true
 	for i in ticker_labels.size():
-		var chip: HudKit.Plate = ticker_chips[i]
 		var tl: Label = ticker_labels[i]
-		var clip: Control = tl.get_parent()
-		var y: float = 6.0 + row_h * float(i)
-		chip.visible = i < lines.size()
-		clip.visible = i < lines.size()
-		chip.position = Vector2(12.0, y + (row_h - chip.size.y) * 0.5)
-		clip.position = Vector2(x0, y)
-		clip.size = Vector2(view_w, row_h)
-		tl.size = Vector2(4096.0, row_h)
-		if i < lines.size():
-			tl.text = str(lines[i]["body"])
-			tl.position.x = -float(lines[i]["offset"])
+		var y: float = 6.0 + _ticker_row_h * float(i)
+		if i < _ticker_seqs.size():
+			var seq: int = _ticker_seqs[i]
+			var clock_t: float = float(hud._ticker_clock.get(seq, 0.0))
+			var next_x: float = -OrbitalHUD.marquee_offset(clock_t, _ticker_widths[i], _ticker_view_w)
+			if not is_equal_approx(tl.position.x, next_x):
+				tl.position.x = next_x
+			_wipe_row(i, seq, y, _ticker_row_h)
 		else:
-			tl.text = ""
-			tl.position.x = 0.0
-		_wipe_row(i, lines[i] if i < lines.size() else {}, y, row_h)
+			if tl.position.x != 0.0:
+				tl.position.x = 0.0
+			_wipe_row(i, -1, y, _ticker_row_h)
 	_wipe_primed = true
 
 
 ## Hides the unrevealed part of ticker row `i` while its line wipes in (left to right, in
 ## thirds); a line that is old, a row with no line, or reduced motion shows whole.
-func _wipe_row(i: int, line: Dictionary, y: float, row_h: float) -> void:
+func _wipe_row(i: int, seq: int, y: float, row_h: float) -> void:
 	var cover: HudKit.Plate = ticker_wipes[i]
-	var seq: int = int(line.get("seq", -1))
-	if line.is_empty():
-		cover.visible = false
+	if seq < 0:
+		if cover.visible:
+			cover.visible = false
+		_ticker_wipe_fracs[i] = 1.0
 		return
 	if not _wipe_born.has(seq):
 		_wipe_born[seq] = ui_time if _wipe_primed else -1.0e9
@@ -1900,8 +2010,12 @@ func _wipe_row(i: int, line: Dictionary, y: float, row_h: float) -> void:
 				if int(k) < seq - 32:
 					_wipe_born.erase(k)
 	var f: float = wipe_fraction(seq)
-	cover.visible = f < 1.0
-	if f >= 1.0:
+	var show: bool = f < 1.0
+	if cover.visible == show and is_equal_approx(_ticker_wipe_fracs[i], f):
+		return
+	_ticker_wipe_fracs[i] = f
+	cover.visible = show
+	if not show:
 		return
 	var sb: StyleBox = ticker_panel.get_theme_stylebox("panel")
 	cover.fill = (sb as StyleBoxFlat).bg_color if sb is StyleBoxFlat else HudTheme.PAPER
@@ -2390,7 +2504,7 @@ func _refresh_ticket() -> void:
 			col = HudTheme.BONE_DIM
 		kit.set_pad_glyph(host, pr[i][0], pr[i][1], col)
 		var disc: HudKit.Plate = host.get_meta("disc")
-		if disc != null:
+		if disc != null and disc.fill != col:
 			disc.fill = col
 			disc.queue_redraw()
 		host.position = Vector2(px, foot - host.size.y)
@@ -2400,6 +2514,9 @@ func _refresh_ticket() -> void:
 # --- Card: held cargo, the crisis art card and the desk notes ---
 
 var _card: Dictionary = {}
+var _card_dirty: bool = true
+var _card_fast_key_cache: Array = []
+var _card_rebuild_count: int = 0
 
 func _build_card() -> void:
 	var p: Panel = card_panel
@@ -2553,7 +2670,62 @@ func _notes_fill(n: Dictionary, entries: Array, width: float) -> void:
 	content.size = Vector2(width, maxf(0.0, y - 4.0))
 
 
+func _card_fast_key() -> Array:
+	var active: Array = _active_crises()
+	var top_uid: int = int((active[0] as Dictionary).get("uid", -1)) if not active.is_empty() else -1
+	var top_exp: int = int((active[0] as Dictionary).get("expires_round", -1)) if not active.is_empty() else -1
+	var top_id: String = str((active[0] as Dictionary).get("id", "")) if not active.is_empty() else ""
+	var f: GamepadFocus = hud.gamepad_focus
+	var onb_id: String = onboarding.active_id() if onboarding != null else ""
+	var rescue_phase: int = controller.rescue.phase if controller.rescue != null else -1
+	var rescue_paid: int = controller.rescue.fee_paid if controller.rescue != null else -1
+	var rescue_dep: Dictionary = controller.rescue.deposits if controller.rescue != null else {}
+	var policy_cnt: int = controller.policies.picks.size() if controller.policies != null else -1
+	var open_c: Dictionary = loop.open_contract()
+	var debt: int = (controller.doomsday.principal_debt + controller.doomsday.accrued_burn + controller.doomsday.accrued_interest) if controller.doomsday != null else 0
+	return [
+		controller.get_instance_id(),
+		controller.get_current_round(),
+		hud.active_station,
+		hud.active_commodity,
+		hud.get_cargo_qty(hud.active_commodity),
+		controller.get_total_cargo(),
+		controller.cargo_capacity,
+		f.last_rejection_reason,
+		f.last_executed_order,
+		loop.total_fills,
+		active.size(),
+		top_uid,
+		top_exp,
+		top_id,
+		_modal_has_focus(),
+		loop.overlay_state,
+		int(loop.tab),
+		_onb_hold,
+		onb_id,
+		_onb_shown.size(),
+		Loc.current(),
+		settings.text_scale,
+		Palette.current(),
+		controller.docked_at,
+		controller.is_in_transit(),
+		controller.cr,
+		debt,
+		controller.pending_bankruptcy,
+		rescue_phase,
+		rescue_paid,
+		rescue_dep,
+		policy_cnt,
+		open_c.size(),
+	]
+
+
 func _refresh_card() -> void:
+	var fast_key: Array = _card_fast_key()
+	if not _card_dirty and fast_key == _card_fast_key_cache:
+		return
+	_card_dirty = false
+	_card_fast_key_cache = fast_key
 	var active: Array = _active_crises()
 	var crisis: Dictionary = active[0] if not active.is_empty() else {}
 	var held: String = tr("HUD_HELD") % [hud.get_cargo_qty(hud.active_commodity), Loc.commodity(hud.active_commodity), controller.get_total_cargo(), controller.cargo_capacity]
@@ -2564,6 +2736,7 @@ func _refresh_card() -> void:
 		crisis_sig = [crisis.get("uid", 0), crisis["tier"], Loc.crisis_name(crisis), maxi(0, int(crisis["expires_round"]) - round_num), CrisisDeck.describe(crisis, true)]
 	if not _changed("card", [held, notes, crisis_sig, Loc.current()]):
 		return
+	_card_rebuild_count += 1
 	var w: float = card_panel.size.x - 2.0 * (HudLayout.BORDER + HudLayout.PAD)
 	var x0: float = HudLayout.BORDER + HudLayout.PAD
 	var y: float = HudLayout.BORDER + 8.0
@@ -3685,6 +3858,9 @@ const SETTINGS_MODAL_W: float = 1000.0
 func _refresh_settings() -> void:
 	settings_modal.visible = settings_menu.is_open
 	if not settings_modal.visible:
+		_sig.erase("settings_modal")
+		return
+	if not _changed("settings_modal", [settings_menu.cursor, settings_menu.listening_action, settings_menu.message, settings.to_dict(), Loc.current()]):
 		return
 	# The modal is as tall as its cards need (never shorter than the 460 px design), so
 	# larger text grows it instead of clipping the rows.
@@ -3861,16 +4037,32 @@ func _modal_has_focus() -> bool:
 	return (settings_menu != null and settings_menu.is_open) or (loop != null and loop.overlay_state != M0Loop.OVERLAY_NONE) or sleeping
 
 
+var _focus_frames_dirty: bool = true
+var _last_focus_zone: int = -2
+var _last_focus_market_vis: bool = false
+var _last_focus_market_size: Vector2 = Vector2.ZERO
+var _focus_frames_update_count: int = 0
+
 ## Frames follow the gamepad zone; the trading overlay frame only shows while it is up.
 func _update_focus_frames() -> void:
-	var zone: int = int(hud.gamepad_focus.current_zone)
-	if _modal_has_focus():
-		zone = -1
+	var zone: int = -1 if _modal_has_focus() else int(hud.gamepad_focus.current_zone)
+	var mkt_vis: bool = market_modal != null and market_modal.visible
+	var mkt_size: Vector2 = market_modal.size if market_modal != null else Vector2.ZERO
+	if not _focus_frames_dirty and zone == _last_focus_zone and mkt_vis == _last_focus_market_vis and mkt_size == _last_focus_market_size:
+		return
+	_focus_frames_dirty = false
+	_last_focus_zone = zone
+	_last_focus_market_vis = mkt_vis
+	_last_focus_market_size = mkt_size
+	_focus_frames_update_count += 1
 	for z in focus_frames:
 		var frame: Panel = focus_frames[z]
 		var host: Control = frame.get_parent() as Control
-		frame.size = host.size
-		frame.visible = int(z) == zone and (int(z) != GamepadFocus.Zone.TRADING_OVERLAY or market_modal.visible)
+		if frame.size != host.size:
+			frame.size = host.size
+		var vis: bool = int(z) == zone and (int(z) != GamepadFocus.Zone.TRADING_OVERLAY or mkt_vis)
+		if frame.visible != vis:
+			frame.visible = vis
 
 
 
@@ -3942,11 +4134,15 @@ func _map_depth(p: Vector2) -> float:
 ## A dashed ring (the MapNode "docked" ring: 8 on, 6 off).
 ## Strokes below WCAG 1.4.11 (3:1) against the paper ground receive a heavy INK
 ## casing so the ring remains clearly readable on PAPER and PAPER_DEEP.
+## Batched into at most two draw_multiline() calls instead of per-dash draw_arc() loops.
 func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: float, march_px: float = 0.0) -> void:
+	const SUBDIVS: int = 5
 	var step: float = (8.0 + 6.0) / radius
 	var on: float = 8.0 / radius
 	var needs_casing: bool = HudTheme.contrast(color, HudTheme.PAPER_DEEP) < HudTheme.MIN_GRAPHIC_CONTRAST
 	var pad_a: float = 2.0 / radius
+	var casing_pts := PackedVector2Array()
+	var dash_pts := PackedVector2Array()
 	# The march slides the pattern along the ring (stroke-dashoffset); one dash behind the
 	# start keeps the seam covered. Clamp every segment strictly to [0.0, TAU] so wrapped
 	# dashes never double-draw over the 3-o'clock seam.
@@ -3956,9 +4152,27 @@ func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: floa
 		var seg_end: float = minf(a + on, TAU)
 		if seg_end > seg_start:
 			if needs_casing:
-				tactical_map_panel.draw_arc(center, radius, maxf(0.0, seg_start - pad_a), minf(TAU, seg_end + pad_a), 6, HudTheme.INK, width + 4.0, true)
-			tactical_map_panel.draw_arc(center, radius, seg_start, seg_end, 6, color, width, true)
+				var cs: float = maxf(0.0, seg_start - pad_a)
+				var ce: float = minf(TAU, seg_end + pad_a)
+				var prev_c := center + Vector2(cos(cs), sin(cs)) * radius
+				for k in range(1, SUBDIVS + 1):
+					var ang_c: float = lerpf(cs, ce, float(k) / float(SUBDIVS))
+					var nxt_c := center + Vector2(cos(ang_c), sin(ang_c)) * radius
+					casing_pts.append(prev_c)
+					casing_pts.append(nxt_c)
+					prev_c = nxt_c
+			var prev := center + Vector2(cos(seg_start), sin(seg_start)) * radius
+			for k in range(1, SUBDIVS + 1):
+				var ang: float = lerpf(seg_start, seg_end, float(k) / float(SUBDIVS))
+				var nxt := center + Vector2(cos(ang), sin(ang)) * radius
+				dash_pts.append(prev)
+				dash_pts.append(nxt)
+				prev = nxt
 		a += step
+	if not casing_pts.is_empty():
+		tactical_map_panel.draw_multiline(casing_pts, HudTheme.INK, width + 4.0, true)
+	if not dash_pts.is_empty():
+		tactical_map_panel.draw_multiline(dash_pts, color, width, true)
 
 
 ## Label boxes for the station names on the foreshortened map: the first of eight spots
@@ -4128,16 +4342,18 @@ func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:
 	var sol_r: float = SolTacticalMap.SOL_NODE_RADIUS_PX
 	var all_placed: bool = false
 	var sol_w: float = font.get_string_size(sol_text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var card_spot: Variant = null
 	for spot in spots:
 		placed = []
 		boxes = {}
+		card_spot = null
 		if market_modal != null and market_modal.visible:
 			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position))
 		elif fleet_panel != null and fleet_panel.visible:
 			placed.append(SolTacticalMap.overlay_exclusion_rect(Rect2(fleet_panel.position, fleet_panel.size), HudLayout.MAP_RECT.position))
 		if spot != null:
 			var card_rect: Rect2 = _route_card_rect_at(spot)
-			(_route_card["plate"] as Control).position = spot
+			card_spot = spot
 			placed.append(card_rect)
 			boxes["card"] = card_rect
 		# The SOL tag: ordered away from Earth (KENNEDY ELEVATOR) so they never collide.
@@ -4192,7 +4408,74 @@ func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:
 			rivals.append({"fleet": id, "hull": hull, "tag": tag, "spot": spot, "start": _map_point(Vector2(v["start_pos"])), "end": _map_point(Vector2(v["end_pos"]))})
 			if spot != null:
 				boxes["fleet_" + id] = placed[placed.size() - 1]
-	return {"discs": discs, "texts": final_texts, "wrapped": wrapped, "offsets": offsets, "sol_pos": sol_pos, "sol_text": sol_text, "ship_tag": ship_tag, "rivals": rivals, "boxes": boxes}
+	return {"discs": discs, "texts": final_texts, "wrapped": wrapped, "offsets": offsets, "sol_pos": sol_pos, "sol_text": sol_text, "ship_tag": ship_tag, "rivals": rivals, "boxes": boxes, "card_spot": card_spot}
+
+
+var _map_layout_cache: Dictionary = {}
+var _map_layout_sig: Array = []
+var _map_last_ring_march: float = -1.0
+var _map_dirty: bool = true
+
+
+func _map_state_sig(round_num: int) -> Array:
+	var docked: String = controller.docked_at if controller != null else ""
+	var in_transit: bool = controller != null and controller.is_in_transit()
+	var rival_cnt: int = controller.world.rival_voyages().size() if (controller != null and controller.world != null) else 0
+	var prog: float = controller.get_round_progress() if (controller != null and (in_transit or rival_cnt > 0)) else 0.0
+	var rescue_site: String = ""
+	if controller != null and controller.rescue != null and controller.rescue.is_open():
+		rescue_site = str(controller.rescue.current().get("site", ""))
+	var card_plate: Control = _route_card.get("plate")
+	return [
+		round_num,
+		prog,
+		docked,
+		hud.active_station if hud != null else "",
+		hud.active_lane if hud != null else "",
+		in_transit,
+		rival_cnt,
+		rescue_site,
+		market_modal != null and market_modal.visible,
+		market_modal.position if market_modal != null else Vector2.ZERO,
+		market_modal.size if market_modal != null else Vector2.ZERO,
+		fleet_panel != null and fleet_panel.visible,
+		fleet_panel.position if fleet_panel != null else Vector2.ZERO,
+		fleet_panel.size if fleet_panel != null else Vector2.ZERO,
+		card_plate != null and card_plate.visible,
+		card_plate.size if card_plate != null else Vector2.ZERO,
+		map_label.position if map_label != null else Vector2.ZERO,
+		map_label.size if map_label != null else Vector2.ZERO,
+		ticker_panel.position.y if ticker_panel != null else 0.0,
+		ticker_panel.size.y if ticker_panel != null else 0.0,
+		Loc.current(),
+		settings.text_scale,
+		Palette.current(),
+		controller.ships.size() if controller != null else 0,
+	]
+
+
+## Computes map layout and positions the route card OUTSIDE _draw_map(), then queues
+## a map redraw only when map state or the 12 FPS ring march actually changed.
+func _refresh_map_layout() -> void:
+	if tactical_map == null or tactical_map_panel == null:
+		return
+	var round_num: int = controller.get_current_round() if controller != null else 0
+	var sig: Array = _map_state_sig(round_num)
+	var march: float = ring_march_px()
+	var layout_changed: bool = _map_dirty or sig != _map_layout_sig
+	if layout_changed:
+		_map_dirty = false
+		_map_layout_sig = sig
+		_map_layout_cache = map_layout(round_num)
+		var card_plate: Control = _route_card.get("plate")
+		var card_spot: Variant = _map_layout_cache.get("card_spot")
+		if card_plate != null and card_plate.visible and card_spot != null:
+			var target_pos := Vector2(card_spot)
+			if card_plate.position != target_pos:
+				card_plate.position = target_pos
+	if layout_changed or not is_equal_approx(march, _map_last_ring_march):
+		_map_last_ring_march = march
+		tactical_map_panel.queue_redraw()
 
 
 func _draw_map() -> void:
@@ -4200,7 +4483,8 @@ func _draw_map() -> void:
 		return
 	var round_num: int = controller.get_current_round() if controller != null else 0
 	var center: Vector2 = _map_center()
-	var layout: Dictionary = map_layout(round_num)
+	var sig: Array = _map_state_sig(round_num)
+	var layout: Dictionary = _map_layout_cache if (not _map_layout_cache.is_empty() and sig == _map_layout_sig) else map_layout(round_num)
 	var discs: Dictionary = layout["discs"]
 	var texts: Dictionary = layout["texts"]
 	var offsets: Dictionary = layout["offsets"]
@@ -4333,9 +4617,11 @@ func _draw_player_ship(round_num: int, font: Font, _discs: Dictionary, layout: D
 
 # --- Refresh ---
 
-func _refresh_readouts() -> void:
+func _refresh_readouts(from_process: bool = false) -> void:
 	if wordmark_label == null or hud == null or loop == null:
 		return
+	if not from_process:
+		_card_dirty = true
 	_refresh_header()
 	var overlay_none: bool = loop.overlay_state == M0Loop.OVERLAY_NONE
 	market_modal.visible = hud.is_trading_overlay_open() and overlay_none
@@ -4364,7 +4650,7 @@ func _refresh_readouts() -> void:
 	_update_ladder_focus()
 	_update_focus_frames()
 	_update_scrollers()
-	tactical_map_panel.queue_redraw()
+	_refresh_map_layout()
 
 
 ## One sidebar line for the accepted contract ("" when none).
