@@ -559,3 +559,100 @@ func test_fleet_panel_wingman_buy_role_toggle_fence_overburn_and_regime() -> Str
 	if bottom > ticker_top:
 		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
 	return "ok"
+
+
+func test_fleet_panel_short_desk_hull_selector_and_baron_counterplay_ui() -> String:
+	var scene := _scene(_fleet_of(2))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 25000
+	rc.world = Barons.for_new_run()
+	lp._attach_world()
+	lp.dock_at("mars")
+	scene.hud.set_commodity("ORE")
+	scene.hud.gamepad_focus.set_quantity(5)
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+
+	# FleetCreditHint must stay strictly single-line (<= 19px tall at 1.00x).
+	var cd_hint: Label = scene._fleet["cd_hint"]
+	if cd_hint.size.y > 19.0:
+		scene.free()
+		return "FleetCreditHint grew taller than 19px at 1.00x: %.1f" % cd_hint.size.y
+
+	# Short Desk open via plate click.
+	var open_bg: HudKit.Plate = scene._fleet["short_open_bg"]
+	var click_open := InputEventMouseButton.new()
+	click_open.button_index = MOUSE_BUTTON_LEFT
+	click_open.pressed = true
+	click_open.position = scene.fleet_panel.position + open_bg.position + open_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_open) or rc.short_desk == null or not rc.short_desk.has_open():
+		scene.free()
+		return "clicking short_open_bg failed to open short: %s" % lp.last_short_reason
+	scene._refresh_readouts()
+	var short_status: Label = scene._fleet["short_status"]
+	if not short_status.text.contains("ORE") or not short_status.text.contains("PNL"):
+		scene.free()
+		return "short_status missing open position details: '%s'" % short_status.text
+
+	# Cover via plate click.
+	var cover_bg: HudKit.Plate = scene._fleet["short_cover_bg"]
+	var click_cover := InputEventMouseButton.new()
+	click_cover.button_index = MOUSE_BUTTON_LEFT
+	click_cover.pressed = true
+	click_cover.position = scene.fleet_panel.position + cover_bg.position + cover_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_cover) or rc.short_desk.has_open():
+		scene.free()
+		return "clicking short_cover_bg failed to cover short: %s" % lp.last_short_reason
+
+	# Starting Hull cycle -> unlock with Severance -> select via plate clicks.
+	var h_next_bg: HudKit.Plate = scene._fleet["hull_next_bg"]
+	var click_next := InputEventMouseButton.new()
+	click_next.button_index = MOUSE_BUTTON_LEFT
+	click_next.pressed = true
+	click_next.position = scene.fleet_panel.position + h_next_bg.position + h_next_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_next) or lp.hull_select_cursor != 1:
+		scene.free()
+		return "clicking hull_next_bg failed to advance cursor: %d" % lp.hull_select_cursor
+	var int_cost: int = int(RunController.hull_entry("INTERCEPTOR")["unlock_cost"])
+	rc.profile.severance_points = int_cost + 10
+	scene._refresh_readouts()
+	var h_act_bg: HudKit.Plate = scene._fleet["hull_act_bg"]
+	var click_act := InputEventMouseButton.new()
+	click_act.button_index = MOUSE_BUTTON_LEFT
+	click_act.pressed = true
+	click_act.position = scene.fleet_panel.position + h_act_bg.position + h_act_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_act) or not rc.profile.has_hull("INTERCEPTOR"):
+		scene.free()
+		return "clicking hull_act_bg failed to unlock INTERCEPTOR: %s" % lp.last_hull_reason
+	scene._refresh_readouts()
+	if not scene.handle_fleet_mouse_event(click_act) or rc.profile.selected_hull != "INTERCEPTOR":
+		scene.free()
+		return "clicking hull_act_bg second time failed to select INTERCEPTOR: %s" % rc.profile.selected_hull
+
+	# Baron Counterplay prompt surfaces cleanly in Desk Notes when baron is pressed.
+	var bid: String = rc.world.baron_at("mars")
+	var bs: BaronState = rc.world.state(bid)
+	bs.treasury_cr = int(rc.world.def(bid).get("treasury_cr", 0)) / 2
+	scene._refresh_readouts()
+	var notes_txt: String = scene.panel_text(scene.card_panel)
+	if not notes_txt.contains("COUNTERPLAY: EXTEND CREDIT"):
+		scene.free()
+		return "desk notes missing baron counterplay credit prompt: '%s'" % notes_txt
+
+	# Ensure all visible FleetPanel labels stay strictly within FleetPanel and above ticker.
+	var p_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	for c in scene.fleet_panel.find_children("*", "Label", true, false):
+		var l := c as Label
+		if not l.visible or l.text == "":
+			continue
+		if not p_rect.encloses(Rect2(l.position, l.size)):
+			var err: String = "%s escapes FleetPanel %s: %s" % [l.name, str(p_rect), str(Rect2(l.position, l.size))]
+			scene.free()
+			return err
+	var bottom: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
+	var ticker_top: float = scene.ticker_panel.position.y
+	scene.free()
+	if bottom > ticker_top:
+		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
+	return "ok"

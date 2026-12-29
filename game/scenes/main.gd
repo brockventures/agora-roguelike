@@ -563,8 +563,11 @@ func _on_run_restarted(rc: RunController) -> void:
 		save_all()
 
 
+var _card_depth_sig: Array = []
+
 func _mark_ui_dirty(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void:
 	_card_dirty = true
+	_card_depth_sig = []
 	_focus_frames_dirty = true
 	_map_dirty = true
 	_ladder_dirty = true
@@ -1697,7 +1700,35 @@ func _build_card() -> void:
 
 
 func _card_notes() -> Array:
-	return trading_deck_view.card_notes(controller, hud, loop, _onb_notes(), get_flight_checklist_notes(), _policy_notes(), _contract_sidebar_line())
+	var out: Array = trading_deck_view.card_notes(controller, hud, loop, _onb_notes(), get_flight_checklist_notes(), _policy_notes(), _contract_sidebar_line())
+	if loop != null and hud != null:
+		var cp: Dictionary = loop.baron_counterplay_state(hud.active_station)
+		if bool(cp.get("has_prompt", false)):
+			var rec: String = str(cp.get("recommended_action", ""))
+			if rec == "bid_shares":
+				out.append({"kind": "chip", "text": tr("SIDE_COUNTER_BID"), "bg": HudTheme.RUST_DARK, "fg": HudTheme.BONE})
+				out.append({"kind": "line", "text": tr("SIDE_COUNTER_HINT_BID"), "color": HudTheme.INK})
+			elif rec == "extend_credit":
+				out.append({"kind": "chip", "text": tr("SIDE_COUNTER_CREDIT"), "bg": HudTheme.OCHRE, "fg": HudTheme.INK})
+				out.append({"kind": "line", "text": tr("SIDE_COUNTER_HINT_CREDIT") % [Loc.group_digits(int(cp.get("credit_line_cr", 0))), int(cp.get("credit_rate_bps", 0)) / 100, int(cp.get("credit_term_rounds", 0))], "color": HudTheme.INK})
+			elif rec == "corner":
+				out.append({"kind": "chip", "text": tr("SIDE_COUNTER_CORNER"), "bg": HudTheme.RUST_DARK, "fg": HudTheme.BONE})
+				var comms: Array = cp.get("corner_commodities", [])
+				if not comms.is_empty():
+					out.append({"kind": "line", "text": tr("SIDE_COUNTER_HINT_CORNER") % [int(cp.get("corner_have_qty", 0)), int(cp.get("corner_hold_qty", 0)), Loc.commodity(str(comms[0]))], "color": HudTheme.INK})
+			elif rec == "margin":
+				out.append({"kind": "chip", "text": tr("SIDE_COUNTER_MARGIN"), "bg": HudTheme.RUST_DARK, "fg": HudTheme.BONE})
+		if bool(cp.get("short_opportunity", false)):
+			out.append({"kind": "line", "text": tr("SIDE_COUNTER_SHORT"), "color": HudTheme.RUST_DARK})
+		var sd: Dictionary = loop.short_desk_state()
+		var open_cnt: int = int(sd.get("open_count", 0))
+		if open_cnt > 0:
+			var pnl: int = int(sd.get("unrealized_pnl_cr", 0))
+			var pnl_s: String = ("+%s" % Loc.group_digits(pnl)) if pnl > 0 else Loc.group_digits(pnl)
+			out.append({"kind": "line", "text": tr("SIDE_SHORT_OPEN") % [open_cnt, pnl_s], "color": HudTheme.TEAL_DARK if pnl >= 0 else HudTheme.RUST_DARK})
+		elif loop.tab == M0Loop.Tab.MARKET and bool(sd.get("can_open", false)):
+			out.append({"kind": "line", "text": tr("SIDE_SHORT_READY") % [Loc.commodity(str(sd.get("commodity", "ORE"))), Loc.group_digits(int(sd.get("margin_required_cr", 0)))], "color": HudTheme.INK})
+	return out
 
 
 func _active_crises() -> Array:
@@ -1713,8 +1744,24 @@ func _card_fast_key() -> Array:
 
 
 func _refresh_card() -> void:
-	if trading_deck_view.card_is_clean(controller, hud, loop, onboarding, _onb_hold, _onb_shown.size(), _modal_has_focus(), settings.text_scale):
+	var depth_sig: Array = []
+	if loop != null and hud != null:
+		var sd_c: Dictionary = loop.short_desk_state()
+		var cp_c: Dictionary = loop.baron_counterplay_state(hud.active_station)
+		depth_sig = [
+			int(sd_c.get("open_count", 0)),
+			int(sd_c.get("unrealized_pnl_cr", 0)),
+			bool(sd_c.get("can_open", false)),
+			int(sd_c.get("margin_required_cr", 0)),
+			str(cp_c.get("recommended_action", "")),
+			bool(cp_c.get("short_opportunity", false)),
+			int(cp_c.get("corner_have_qty", 0)),
+		]
+	if depth_sig == _card_depth_sig and trading_deck_view.card_is_clean(controller, hud, loop, onboarding, _onb_hold, _onb_shown.size(), _modal_has_focus(), settings.text_scale):
 		return
+	if depth_sig != _card_depth_sig:
+		_card_dirty = true
+	_card_depth_sig = depth_sig
 	trading_deck_view.refresh_card(controller, hud, loop, onboarding, _onb_hold, _onb_shown.size(), _modal_has_focus(), settings.text_scale, _card_notes())
 
 
