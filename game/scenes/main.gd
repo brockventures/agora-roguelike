@@ -1839,7 +1839,9 @@ func _build_route_card() -> void:
 	_route_card["hedge"] = kit.label(c, "RouteCardHedge", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 	# #139: the lane's two risks as one line, then the black_market_corridors perk line and the open alignment window's hazard cut.
 	_route_card["risk"] = kit.label(c, "RouteCardRisk", HudTheme.ROLE_TITLE, 13, PAPER_TEXT_COLOR)
+	_route_card["edge"] = kit.label(c, "RouteCardEdge", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 	_route_card["escort"] = kit.label(c, "RouteCardEscort", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
+	_route_card["insure"] = kit.label(c, "RouteCardInsure", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 	_route_card["market"] = kit.label(c, "RouteCardMarket", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 	_route_card["aligned"] = kit.label(c, "RouteCardAligned", HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
 
@@ -1872,8 +1874,11 @@ func _refresh_route_card() -> void:
 	var fuel_key: Array = [int(plan["fuel_units"]), int(plan["fuel_hold"]), int(plan["fuel_buy"]), int(plan["fuel_cr"]), int(plan["fuel_bps"]), str(plan["reason"])]
 	var escort_on: bool = loop != null and loop.escort_enabled
 	var eq: Dictionary = loop.escort_quote(dest) if loop != null else {}
+	var insure_on: bool = loop != null and loop.insurance_enabled
+	var iq: Dictionary = loop.cargo_insurance_quote(dest) if loop != null else {}
+	var edge: Dictionary = hud.best_route_edge(dest, str(plan.get("lane", "")))
 	var risk: Dictionary = Corridors.quote(controller, origin, dest, str(plan.get("lane", "")), escort_on)
-	if not _changed("route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, Loc.current(), settings.text_scale]):
+	if not _changed("route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, insure_on, iq, edge, Loc.current(), settings.text_scale]):
 		return
 	var pad: float = ROUTE_CARD_PAD
 	var inner_max: float = ROUTE_CARD_MAX_W - 2.0 * pad
@@ -1892,6 +1897,22 @@ func _refresh_route_card() -> void:
 	# empty hold is not worth raiding.
 	var risk_line: Label = _route_card["risk"]
 	var risk_w: float = kit.fit_text(risk_line, tr("MAP_CARD_RISK") % [_risk_pct(int(risk["piracy_bps"])), _risk_pct(int(risk["hazard_bps"]))], inner_max)
+	# Best last-seen net CR/round route edge respecting CME fog/staleness (#266).
+	var edge_line: Label = _route_card["edge"]
+	var show_edge: bool = bool(edge.get("ok", false)) or bool(edge.get("cme_fog", false))
+	edge_line.visible = show_edge
+	var edge_w: float = 0.0
+	if show_edge:
+		if bool(edge.get("ok", false)):
+			var cpr: int = int(edge.get("cr_per_round", 0))
+			var sign_s: String = "+" if cpr >= 0 else ""
+			var com_name: String = Loc.commodity(str(edge.get("commodity", "")))
+			var edge_text: String = (tr("MAP_CARD_EDGE_STALE") % [sign_s, cpr, com_name, int(edge.get("seen_round", 0))]) if (bool(edge.get("stale", false)) and int(edge.get("seen_round", -1)) >= 0) else (tr("MAP_CARD_EDGE_LIVE") % [sign_s, cpr, com_name])
+			edge_w = kit.fit_text(edge_line, edge_text, inner_max)
+			edge_line.add_theme_color_override("font_color", HudTheme.SLATE if bool(edge.get("cme_fog", false)) else (HudTheme.TEAL_DARK if cpr >= 0 else HudTheme.RUST_DARK))
+		else:
+			edge_w = kit.fit_text(edge_line, tr("MAP_CARD_EDGE_FOG"), inner_max)
+			edge_line.add_theme_color_override("font_color", HudTheme.RUST_DARK)
 	var short_fuel: bool = str(plan["reason"]) == "INSUFFICIENT_FUEL"
 	(_route_card["fuel_val"] as Label).add_theme_color_override("font_color", HudTheme.RUST_DARK if short_fuel else PAPER_TEXT_COLOR)
 	var cap_w: float = 0.0
@@ -1958,6 +1979,22 @@ func _refresh_route_card() -> void:
 		var escort_text: String = (tr("MAP_CARD_ESCORT_ON") if escort_on else tr("MAP_CARD_ESCORT_OFF")) % [int(eq.get("fee", 0)), escort_cut_pct]
 		escort_w = kit.fit_text(escort_line, escort_text, inner_max)
 		escort_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if escort_on else (HudTheme.INK if bool(eq.get("affordable", false)) else HudTheme.RUST_DARK))
+	# Pre-departure cargo insurance toggle (#266).
+	var insure_line: Label = _route_card["insure"]
+	var show_insure: bool = bool(iq.get("eligible", false))
+	insure_line.visible = show_insure
+	var insure_w: float = 0.0
+	if show_insure:
+		var ins_pct: int = int(iq.get("payout_bps", Hazards.INSURANCE_PAYOUT_BPS)) / 100
+		var ins_text: String
+		if bool(iq.get("waived", false)) and insure_on:
+			ins_text = tr("MAP_CARD_INSURE_WAIVED") % ins_pct
+		elif insure_on:
+			ins_text = tr("MAP_CARD_INSURE_ON") % [int(iq.get("premium_cr", 0)), ins_pct]
+		else:
+			ins_text = tr("MAP_CARD_INSURE_OFF") % [int(iq.get("premium_cr", 0)), ins_pct]
+		insure_w = kit.fit_text(insure_line, ins_text, inner_max)
+		insure_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if insure_on else (HudTheme.INK if bool(iq.get("affordable", false)) else HudTheme.RUST_DARK))
 	# An open alignment window halves the lane's hazard odds (data: hazard.aligned_bps).
 	var aligned_line: Label = _route_card["aligned"]
 	var aligned_on: bool = bool(risk["aligned"])
@@ -1965,7 +2002,7 @@ func _refresh_route_card() -> void:
 	var aligned_w: float = 0.0
 	if aligned_on:
 		aligned_w = kit.fit_text(aligned_line, tr("MAP_CARD_ALIGNED") % ((Corridors.BPS - int((Corridors.data().get("hazard", {}) as Dictionary).get("aligned_bps", Corridors.BPS))) / 100), inner_max)
-	var inner_w: float = maxf(maxf(maxf(maxf(maxf(maxf(maxf(title_w, belt_w), hedge_w), market_w), escort_w), aligned_w), risk_w), cap_w + ROUTE_CARD_GAP + val_w)
+	var inner_w: float = maxf(maxf(maxf(maxf(maxf(maxf(maxf(maxf(maxf(title_w, belt_w), hedge_w), market_w), escort_w), insure_w), edge_w), aligned_w), risk_w), cap_w + ROUTE_CARD_GAP + val_w)
 	var y: float = pad
 	title.position = Vector2(pad, y)
 	title.size = Vector2(inner_w, HudKit.line_height(title))
@@ -1981,6 +2018,11 @@ func _refresh_route_card() -> void:
 	risk_line.position = Vector2(pad, y)
 	risk_line.size = Vector2(inner_w, HudKit.line_height(risk_line))
 	y += risk_line.size.y + 2.0
+	if show_edge:
+		var edh: float = HudKit.wrapped_height(edge_line, edge_line.text, inner_w) if edge_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(edge_line)
+		edge_line.position = Vector2(pad, y)
+		edge_line.size = Vector2(inner_w, edh)
+		y += edh
 	if hedge_on:
 		hedge.position = Vector2(pad, y)
 		hedge.size = Vector2(inner_w, HudKit.line_height(hedge))
@@ -1994,6 +2036,11 @@ func _refresh_route_card() -> void:
 		escort_line.position = Vector2(pad, y)
 		escort_line.size = Vector2(inner_w, eh)
 		y += eh
+	if show_insure:
+		var ih: float = HudKit.wrapped_height(insure_line, insure_line.text, inner_w) if insure_line.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(insure_line)
+		insure_line.position = Vector2(pad, y)
+		insure_line.size = Vector2(inner_w, ih)
+		y += ih
 	if aligned_on:
 		aligned_line.position = Vector2(pad, y)
 		aligned_line.size = Vector2(inner_w, HudKit.line_height(aligned_line))
@@ -2007,11 +2054,12 @@ func _refresh_route_card() -> void:
 	_map_dirty = true
 
 
-## Handles clicking the route card's escort line to toggle pre-departure escort.
+## Handles clicking the route card's escort or insurance lines.
 func handle_route_card_mouse_event(event: InputEvent) -> bool:
 	var c: HudKit.Plate = _route_card.get("plate") as HudKit.Plate
 	var escort_line: Label = _route_card.get("escort") as Label
-	if c == null or escort_line == null or not c.visible or not escort_line.visible or loop == null or loop.tab != M0Loop.Tab.MAP or not (event is InputEventMouseButton):
+	var insure_line: Label = _route_card.get("insure") as Label
+	if c == null or not c.visible or loop == null or loop.tab != M0Loop.Tab.MAP or not (event is InputEventMouseButton):
 		return false
 	var mb := event as InputEventMouseButton
 	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -2019,8 +2067,10 @@ func handle_route_card_mouse_event(event: InputEvent) -> bool:
 	var local_pos: Vector2 = mb.position - c.position - (tactical_map_panel.position if tactical_map_panel != null else Vector2.ZERO)
 	if is_inside_tree():
 		local_pos = c.get_global_transform_with_canvas().affine_inverse() * mb.position
-	if Rect2(escort_line.position, escort_line.size).grow(4.0).has_point(local_pos):
+	if escort_line != null and escort_line.visible and Rect2(escort_line.position, escort_line.size).grow(4.0).has_point(local_pos):
 		return loop.toggle_escort()
+	if insure_line != null and insure_line.visible and Rect2(insure_line.position, insure_line.size).grow(4.0).has_point(local_pos):
+		return loop.toggle_insurance()
 	return false
 
 
@@ -2097,6 +2147,9 @@ func _map_text() -> String:
 		var info: Dictionary = controller.transit_info()
 		out.append(tr("MAP_TRANSIT") % [Loc.station(str(info["origin"])), Loc.station(str(info["destination"]))])
 		out.append(tr("MAP_TRANSIT_ETA") % Loc.rounds_text(int(info["eta_rounds"])))
+		var ob: Dictionary = loop.storm_delay_info() if loop != null else {}
+		if bool(ob.get("active", false)):
+			out.append(tr("MAP_OVERBURN_HINT") % [int(ob.get("fuel_units", 0)), int(ob.get("hull_pct", 0))])
 		return "\n".join(out)
 	out.append(tr("HUD_MAP_DOCKED") % Loc.station(controller.docked_at))
 	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
@@ -2935,6 +2988,8 @@ func _card_notes() -> Array:
 		else:
 			out.append({"kind": "line", "text": takeover[i], "color": HudTheme.INK})
 	# Rival fleets' cash health (#134): all of them at a baron's station, the strained ones anywhere.
+	for line in loop.baron_distress_lines(st):
+		out.append({"kind": "line", "text": line, "color": HudTheme.RUST_DARK})
 	for line in loop.fleet_health_lines(st):
 		out.append({"kind": "line", "text": line, "color": HudTheme.INK})
 	# The player's levers on the baron anchoring this station (task 8).

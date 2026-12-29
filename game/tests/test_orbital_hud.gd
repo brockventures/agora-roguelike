@@ -310,3 +310,45 @@ func test_to_dict_serialization() -> String:
 		return "removed HUD v1 keys leaked into OrbitalHUD.to_dict(): %s" % str(snap.keys())
 
 	return "ok"
+
+
+func test_best_route_edge_respects_cme_fog_and_staleness() -> String:
+	var rc := RunController.new(null, 42)
+	rc.docked_at = "earth"
+	var mkt := StationMarket.new(["earth", "mars", "ceres"])
+	var hud := OrbitalHUD.new(rc, "earth", "ORE")
+	hud.set_market(mkt)
+	# Ensure Mars book is seen cleanly at round 0.
+	var mars_ore: Dictionary = mkt.ladder("mars", "ORE", 1)
+	hud.record_seen_quote("mars", "ORE", float(mars_ore["best_bid"]), float(mars_ore["best_ask"]), 0)
+	var live_edge: Dictionary = hud.best_route_edge("mars")
+	if not bool(live_edge.get("ok", false)) or bool(live_edge.get("cme_fog", true)):
+		return "expected live mars route edge when CME inactive: %s" % str(live_edge)
+
+	# Activate CME relay blackout, inject a huge bait bid into Mars live ORE book.
+	var mars_book: OrderBook = mkt.books[StationMarket.book_key("mars", "ORE")]
+	mars_book.bids.clear()
+	mars_book.bids.append(Order.new("1", "bait", "ORE", "bid", 10, 999))
+	hud.cme_active_override = true
+	rc.sim_clock.total_ticks = 3 * rc.ticks_per_round
+	var fog_edge: Dictionary = hud.best_route_edge("mars")
+	if not bool(fog_edge.get("ok", false)) or not bool(fog_edge.get("stale", false)) or not bool(fog_edge.get("cme_fog", false)):
+		return "CME fog edge must mark stale and cme_fog: %s" % str(fog_edge)
+	if int(fog_edge.get("seen_round", -1)) != 0 or int(fog_edge.get("age_rounds", 0)) != 3:
+		return "CME fog edge staleness metadata wrong: %s" % str(fog_edge)
+	if float(fog_edge.get("sell_px", 0.0)) >= 900.0:
+		return "CME fog leaked live remote price 999 into route edge: %s" % str(fog_edge)
+
+	# Clearing all last-seen Mars quotes under CME fog must return CME_FOG (no leak).
+	for com in Transit.COMMODITIES:
+		hud._last_seen_quotes.erase(StationMarket.book_key("mars", com))
+	var blind_edge: Dictionary = hud.best_route_edge("mars")
+	if bool(blind_edge.get("ok", true)) or not bool(blind_edge.get("cme_fog", false)) or str(blind_edge.get("reason", "")) != "CME_FOG":
+		return "unseen CME-blinded station must fail with CME_FOG: %s" % str(blind_edge)
+
+	# Hardened comms bypasses CME blackout.
+	hud.hardened_comm_override = true
+	var bypass_edge: Dictionary = hud.best_route_edge("mars")
+	if not bool(bypass_edge.get("ok", false)) or bool(bypass_edge.get("cme_fog", true)) or str(bypass_edge.get("commodity", "")) != "ORE":
+		return "hardened comm must bypass CME fog: %s" % str(bypass_edge)
+	return "ok"

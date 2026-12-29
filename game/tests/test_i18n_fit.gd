@@ -1625,3 +1625,63 @@ func test_piracy_modal_fits_at_every_text_scale() -> String:
 	if judged < 40:
 		return "judged only %d piracy modal labels" % judged
 	return "ok" if bad.is_empty() else "piracy modal overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]
+
+
+func test_chunk2_fleet_and_route_card_fit_at_every_text_scale() -> String:
+	var bad: Array = []
+	var judged: int = 0
+	for locale in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(locale)
+		for scale in AccessibilitySettings.TEXT_SCALES:
+			var scene := _scene()
+			scene.settings.text_scale = scale
+			scene.apply_text_scale()
+			var rc: RunController = scene.controller
+			var lp: M0Loop = scene.loop
+			rc.cr = 30000
+			rc.cargo = {"MACHINERY": 25, "FUEL": 25}
+			rc.attach_macro_regime("credit_crunch")
+			rc.active_mandate = "predatory_credit"
+			# 1. Map RouteCard with live/stale edge, insurance and escort.
+			lp.dock_at("mars")
+			scene.hud.set_station("ceres")
+			lp.escort_enabled = false
+			lp.insurance_enabled = false
+			lp.set_tab(M0Loop.Tab.MAP)
+			scene._refresh_readouts()
+			_seen = {}
+			var rows: Array = []
+			_snap(scene, "route_card", rows)
+			for row in rows:
+				if not _node_path(row[1]).contains("RouteCard"):
+					continue
+				judged += 1
+				for f in row[5]:
+					bad.append("%s %.2fx: %s" % [locale, scale, f])
+			# 2. FleetPanel with wingman selected, fenced lot at Ceres, regime/mandate indicator.
+			lp.dock_at("ceres")
+			rc.buy_wingman(RunController.WINGMAN_ROLE_ESCORT)
+			var desk := Piracy.new(true)
+			desk.record_fenced_lot("t-fence-fit", "MACHINERY", 8, 1, "surrender", "mars", "ceres")
+			rc.fenced_lots = desk.export_fenced_lots()
+			lp.fleet_cursor = 1
+			lp.set_tab(M0Loop.Tab.FLEET)
+			scene._refresh_readouts()
+			_seen = {}
+			rows = []
+			_snap(scene, "fleet_chunk2", rows)
+			for row in rows:
+				if not _node_path(row[1]).contains("FleetPanel"):
+					continue
+				judged += 1
+				for f in row[5]:
+					bad.append("%s %.2fx: %s" % [locale, scale, f])
+			var f_bot: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
+			var t_top: float = scene.ticker_panel.position.y
+			if f_bot > t_top + 0.5:
+				bad.append("%s %.2fx: FleetPanel bottom %.1f overlaps ticker %.1f" % [locale, scale, f_bot, t_top])
+			scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	if judged < 120:
+		return "judged only %d chunk2 labels" % judged
+	return "ok" if bad.is_empty() else "chunk2 overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]

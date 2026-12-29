@@ -458,3 +458,96 @@ func test_fleet_panel_four_contract_rows_and_offer_clicks() -> String:
 	if not row2_text.contains("OFFER") or not row3_text.contains("OFFER"):
 		return "rows 2 and 3 should show remaining station offers: '%s' | '%s'" % [row2_text, row3_text]
 	return "ok"
+
+
+func test_fleet_panel_wingman_buy_role_toggle_fence_overburn_and_regime() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 25000
+	rc.attach_macro_regime("belt_boom")
+	rc.active_mandate = "austerity_charter"
+	lp.dock_at("ceres")
+	var desk := Piracy.new(true)
+	desk.record_fenced_lot("t-fence-1", "ORE", 6, 2, "surrender", "mars", "ceres")
+	rc.fenced_lots = desk.export_fenced_lots()
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+
+	var reg_lbl: Label = scene._fleet["regime_lbl"]
+	if not reg_lbl.visible or not reg_lbl.text.contains("BELT BOOM") or not reg_lbl.text.contains("AUSTERITY CHARTER"):
+		scene.free()
+		return "regime/mandate indicator missing or wrong: vis=%s text='%s'" % [str(reg_lbl.visible), reg_lbl.text]
+
+	# Click Wingman buy button -> acquires Escort Corvette.
+	var buy_bg: HudKit.Plate = scene._fleet["wm_buy_bg"]
+	var click_buy := InputEventMouseButton.new()
+	click_buy.button_index = MOUSE_BUTTON_LEFT
+	click_buy.pressed = true
+	click_buy.position = scene.fleet_panel.position + buy_bg.position + buy_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_buy) or rc.wingman_count() != 1:
+		scene.free()
+		return "clicking wm_buy_bg failed to buy wingman (count=%d)" % rc.wingman_count()
+	lp.fleet_cursor = 1
+	scene._refresh_readouts()
+
+	# Role toggle plate appears for selected auxiliary hull.
+	var role_bg: HudKit.Plate = scene._fleet["wm_role_bg"]
+	if not role_bg.visible:
+		scene.free()
+		return "wm_role_bg must be visible when auxiliary wingman is selected"
+	var click_role := InputEventMouseButton.new()
+	click_role.button_index = MOUSE_BUTTON_LEFT
+	click_role.pressed = true
+	click_role.position = scene.fleet_panel.position + role_bg.position + role_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_role) or str(rc.ships[1].get("role", "")) != RunController.WINGMAN_ROLE_SHUTTLE:
+		scene.free()
+		return "clicking wm_role_bg failed to toggle role to auto_shuttle: %s" % str(rc.ships[1])
+
+	# Ceres Fenced-Loot lot claim button visible and clickable at Ceres.
+	var fence_bg: HudKit.Plate = scene._fleet["fence_bg"]
+	if not fence_bg.visible:
+		scene.free()
+		return "fence_bg must be visible at Ceres with fenced lots"
+	var click_fence := InputEventMouseButton.new()
+	click_fence.button_index = MOUSE_BUTTON_LEFT
+	click_fence.pressed = true
+	click_fence.position = scene.fleet_panel.position + fence_bg.position + fence_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_fence) or int(rc.cargo.get("ORE", 0)) != 6:
+		scene.free()
+		return "clicking fence_bg failed to claim ORE lot: cargo=%s" % str(rc.cargo)
+
+	# Mid-transit storm delay shows overburn button and clicking it clears the delay.
+	rc.cargo["FUEL"] = 10
+	rc.depart("mars", lp.market)
+	rc.transit["delay_rounds"] = 1
+	rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + rc.ticks_per_round
+	scene._refresh_readouts()
+	var ob_bg: HudKit.Plate = scene._fleet["overburn_bg"]
+	if not ob_bg.visible:
+		scene.free()
+		return "overburn_bg must be visible during delayed transit"
+	var click_ob := InputEventMouseButton.new()
+	click_ob.button_index = MOUSE_BUTTON_LEFT
+	click_ob.pressed = true
+	click_ob.position = scene.fleet_panel.position + ob_bg.position + ob_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_ob) or int(rc.transit.get("delay_rounds", 0)) != 0:
+		scene.free()
+		return "clicking overburn_bg failed to clear storm delay: transit=%s" % str(rc.transit)
+
+	# Ensure all visible FleetPanel labels remain strictly in bounds and above ticker.
+	var p_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	for c in scene.fleet_panel.find_children("*", "Label", true, false):
+		var l := c as Label
+		if not l.visible or l.text == "":
+			continue
+		if not p_rect.encloses(Rect2(l.position, l.size)):
+			var err: String = "%s escapes FleetPanel %s: %s" % [l.name, str(p_rect), str(Rect2(l.position, l.size))]
+			scene.free()
+			return err
+	var bottom: float = scene.fleet_panel.position.y + scene.fleet_panel.size.y
+	var ticker_top: float = scene.ticker_panel.position.y
+	scene.free()
+	if bottom > ticker_top:
+		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
+	return "ok"

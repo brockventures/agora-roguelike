@@ -198,6 +198,76 @@ static func takeover_lines(controller: RunController, station: String) -> Array:
 	return out
 
 
+## Exact CR and market pressure remaining to crack the baron anchoring `station` (#266).
+static func baron_distress_summary(controller: RunController, station: String) -> Dictionary:
+	if controller == null or controller.world == null:
+		return {}
+	var w: Barons = controller.world
+	var id: String = w.baron_at(station)
+	var s: BaronState = w.state(id) if id != "" else null
+	if s == null or s.holder != "":
+		return {}
+	var a: Dictionary = Takeover.assess(w, id)
+	var t: Dictionary = Takeover.settings(w)
+	var insolvent: bool = bool(a.get("insolvent", false))
+	var liq: int = int(a.get("liquidation_value", 0))
+	var debt: int = int(a.get("total_debt", 0))
+	var shortfall: int = int(a.get("shortfall", 0))
+	var cr_to_crack: int = 0 if insolvent else (maxi(0, liq - debt) + 1)
+	var cfg: Dictionary = Levers.settings(w)["margin"]
+	var maint_bps: int = int(cfg["maintenance_bps"])
+	var per_unit_bps: int = maxi(1, int(cfg["pressure_per_unit_bps"]))
+	var has_margin: bool = s.margin_debt_cr > 0
+	var margin_maint_cr: int = 0
+	var margin_cushion_cr: int = 0
+	var pressure_pct_to_call: int = 0
+	var pressure_units_to_call: int = 0
+	if has_margin:
+		var coll: int = Levers.collateral(w, id)
+		var coll_raw: int = 0
+		for c in s.inventory.keys():
+			coll_raw += Piracy.cargo_value(str(c), int(s.inventory[c]))
+		margin_maint_cr = (s.margin_debt_cr * maint_bps + 9999) / 10000
+		margin_cushion_cr = maxi(0, coll - margin_maint_cr)
+		if margin_cushion_cr > 0:
+			var avg_bps: int = mini(10000, (margin_cushion_cr * 10000 + maxi(1, coll_raw) - 1) / maxi(1, coll_raw))
+			pressure_pct_to_call = maxi(1, (avg_bps + 99) / 100)
+			pressure_units_to_call = (avg_bps + per_unit_bps - 1) / per_unit_bps
+	return {
+		"baron_id": id,
+		"insolvent": insolvent,
+		"liquidation_value": liq,
+		"total_debt": debt,
+		"shortfall": shortfall,
+		"cr_to_crack": cr_to_crack,
+		"has_margin": has_margin,
+		"margin_maint_cr": margin_maint_cr,
+		"margin_cushion_cr": margin_cushion_cr,
+		"pressure_pct_to_call": pressure_pct_to_call,
+		"pressure_units_to_call": pressure_units_to_call,
+		"strain": s.strain,
+		"bankrupt_rounds": int(t["bankrupt_rounds"]),
+	}
+
+
+## Sidebar rows reporting exact CR and market pressure remaining to crack a baron's solvency threshold (#266).
+static func baron_distress_lines(controller: RunController, station: String) -> Array:
+	var out: Array = []
+	var d: Dictionary = baron_distress_summary(controller, station)
+	if d.is_empty():
+		return out
+	if bool(d["insolvent"]):
+		out.append(Loc.format_grouped("SIDE_BARON_CRACKED", [Loc.group_digits(int(d["shortfall"]))]))
+	else:
+		out.append(Loc.format_grouped("SIDE_BARON_CRACK", [Loc.group_digits(int(d["cr_to_crack"]))]))
+	if bool(d["has_margin"]):
+		if int(d["margin_cushion_cr"]) <= 0:
+			out.append(Loc.t("SIDE_BARON_PRESSURE_PRIMED"))
+		else:
+			out.append(Loc.format_grouped("SIDE_BARON_PRESSURE", [Loc.group_digits(int(d["margin_cushion_cr"])), int(d["pressure_pct_to_call"]), int(d["pressure_units_to_call"])]))
+	return out
+
+
 ## Sidebar rows for the rival fleets' cash health (#134): strained fleets anywhere, and the
 ## solvent fleets' cash/debt summary only at a baron's station with an open distress auction
 ## or when at least one rival fleet is under strain; else empty.

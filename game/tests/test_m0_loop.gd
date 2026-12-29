@@ -1106,3 +1106,82 @@ func test_ceres_distress_tow_and_doomsday_tribute_actions() -> String:
 		return "tribute did not deduct 500 CR / extend clock: cr=%d ticks=%d->%d" % [rc.cr, ticks_before, dd.ticks_remaining]
 	return "ok"
 
+
+func test_chunk2_wingman_insurance_overburn_fence_and_baron_distress() -> String:
+	var rc := RunController.new(null, 29)
+	rc.world = Barons.for_new_run()
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	lp.dock_at("mars")
+	rc.cr = 30000
+	rc.cargo = {"MACHINERY": 20, "FUEL": 20}
+
+	# 1. Cargo insurance toggle and departure deduction + headline.
+	hud.set_station("earth")
+	var iq: Dictionary = lp.cargo_insurance_quote("earth")
+	if not bool(iq.get("eligible", false)) or int(iq.get("premium_cr", 0)) <= 0:
+		return "expected eligible cargo insurance quote: %s" % str(iq)
+	if not lp.dispatch_action(M0Loop.ACT_TOGGLE_INSURANCE) or not lp.insurance_enabled:
+		return "ACT_TOGGLE_INSURANCE failed to enable insurance"
+	var cr_before_dep: int = rc.cr
+	if not lp.depart_to_selected():
+		return "insured departure failed: %s" % lp.last_depart_reason
+	if lp.insurance_enabled or not bool(rc.transit.get("insured", false)):
+		return "insured transit flag wrong or toggle not cleared after depart"
+	if rc.cr >= cr_before_dep:
+		return "insured departure did not deduct premium/costs"
+	var saw_ins_hl := false
+	for item in hud.galnet_headlines:
+		if str(item.get("key", "")) == "HL_INSURANCE_BOUND":
+			saw_ins_hl = true
+	if not saw_ins_hl:
+		return "missing HL_INSURANCE_BOUND headline on insured departure"
+
+	# 2. Mid-transit storm delay overburn action.
+	rc.transit["delay_rounds"] = 1
+	rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + rc.ticks_per_round
+	var arr_before: int = int(rc.transit["arrive_tick"])
+	if not lp.dispatch_action(M0Loop.ACT_OVERBURN):
+		return "ACT_OVERBURN failed to clear storm delay"
+	if int(rc.transit.get("delay_rounds", 0)) != 0 or int(rc.transit["arrive_tick"]) >= arr_before:
+		return "overburn did not reduce arrive_tick/clear delay: %s" % str(rc.transit)
+
+	# 3. Wingman purchase and role toggle actions.
+	rc.transit = {}
+	lp.dock_at("ceres")
+	lp.set_tab(M0Loop.Tab.FLEET)
+	if not lp.dispatch_action(M0Loop.ACT_BUY_WINGMAN) or rc.wingman_count() != 1:
+		return "ACT_BUY_WINGMAN failed"
+	lp.fleet_cursor = 1
+	if not lp.dispatch_action(M0Loop.ACT_TOGGLE_WINGMAN_ROLE) or str(rc.ships[1].get("role", "")) != RunController.WINGMAN_ROLE_SHUTTLE:
+		return "ACT_TOGGLE_WINGMAN_ROLE failed"
+
+	# 4. Ceres fenced-loot lot claim action.
+	var desk := Piracy.new(true)
+	desk.record_fenced_lot("t-fence-2", "FOOD", 5, 1, "surrender", "earth", "ceres")
+	rc.fenced_lots = desk.export_fenced_lots()
+	if not lp.dispatch_action(M0Loop.ACT_CLAIM_FENCED_LOT) or int(rc.cargo.get("FOOD", 0)) != 5:
+		return "ACT_CLAIM_FENCED_LOT failed: cargo=%s" % str(rc.cargo)
+
+	# 5. Baron distress solvency cushion & margin pressure exact readout.
+	var bid: String = rc.world.baron_at("mars")
+	var bs: BaronState = rc.world.state(bid)
+	var d0: Dictionary = DeskNotesView.baron_distress_summary(rc, "mars")
+	if d0.is_empty() or bool(d0["insolvent"]):
+		return "expected solvent mars baron distress summary: %s" % str(d0)
+	var expected_crack: int = maxi(0, int(d0["liquidation_value"]) - int(d0["total_debt"])) + 1
+	if int(d0["cr_to_crack"]) != expected_crack:
+		return "cr_to_crack mismatch: want %d got %d" % [expected_crack, int(d0["cr_to_crack"])]
+	var lines0: Array = DeskNotesView.baron_distress_lines(rc, "mars")
+	if lines0.is_empty() or not str(lines0[0]).contains("TO CRACK"):
+		return "baron_distress_lines missing solvency cushion text: %s" % str(lines0)
+	# Push baron past threshold -> insolvent shortfall line.
+	bs.debt_cr = int(d0["liquidation_value"]) + 500
+	var d1: Dictionary = DeskNotesView.baron_distress_summary(rc, "mars")
+	if not bool(d1["insolvent"]) or int(d1["shortfall"]) != 500:
+		return "expected insolvent baron shortfall 500: %s" % str(d1)
+	var lines1: Array = DeskNotesView.baron_distress_lines(rc, "mars")
+	if lines1.is_empty() or not str(lines1[0]).contains("SHORTFALL"):
+		return "baron_distress_lines missing shortfall text: %s" % str(lines1)
+	return "ok"
+

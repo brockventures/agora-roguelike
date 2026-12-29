@@ -72,6 +72,9 @@ var order_book_depth_levels: int = 5
 var _ticker_clock: Dictionary = {}
 var _headline_seq: int = 0
 var _last_mid: Dictionary = {}
+var _last_seen_quotes: Dictionary = {}
+var cme_active_override: bool = false
+var hardened_comm_override: bool = false
 var _market_version: int = 0
 var _ladder_cache_key: Array = []
 var _ladder_cache: Dictionary = {}
@@ -524,10 +527,13 @@ func set_market(m: StationMarket) -> void:
 	_ladder_cache_key = []
 	_ladder_cache = {}
 	_last_mid.clear()
+	_last_seen_quotes.clear()
 	if market != null:
 		for key in market.books.keys():
 			var parts: PackedStringArray = str(key).split(":")
 			_last_mid[str(key)] = _book_mid(parts[0], parts[1])
+			if not is_cme_blinded(parts[0]):
+				record_seen_quote_from_book(parts[0], parts[1])
 		market.book_changed.connect(_on_book_changed)
 
 ## Feeds hazard rolls recorded on a Hazards engine into the ticker.
@@ -637,6 +643,8 @@ func _on_book_changed(station: String, commodity: String) -> void:
 	_market_version += 1
 	_ladder_cache_key = []
 	_ladder_cache = {}
+	if not is_cme_blinded(station):
+		record_seen_quote_from_book(station, commodity)
 	var key: String = StationMarket.book_key(station, commodity)
 	var mid: float = _book_mid(station, commodity)
 	var prev: float = float(_last_mid.get(key, 0.0))
@@ -647,6 +655,146 @@ func _on_book_changed(station: String, commodity: String) -> void:
 	if absf(change) < MARKET_MOVE_THRESHOLD:
 		return
 	post_headline_tr("HL_MOVE_UP" if change > 0.0 else "HL_MOVE_DOWN", [Loc.commodity_arg(commodity), absf(change) * 100.0, mid, Loc.station_arg(station)], "MARKET", "INFO")
+
+# --- CME Fog, Last-Seen Quotes & Net CR/round Route Edge (#266) ---
+
+func is_cme_active() -> bool:
+	if cme_active_override:
+		return true
+	var deck: CrisisDeck = _crisis_deck if _crisis_deck != null else (controller.crisis_deck if controller != null else null)
+	if deck != null:
+		for c in deck.active:
+			if c is Dictionary:
+				var cid: String = str(c.get("id", "")).to_lower()
+				var ckind: String = str(c.get("kind", "")).to_lower()
+				if cid.contains("cme") or cid.contains("solar_storm") or ckind == "cme":
+					return true
+	return false
+
+func has_hardened_comm() -> bool:
+	if hardened_comm_override:
+		return true
+	return false
+
+func is_cme_blinded(target_station: String) -> bool:
+	var st: String = target_station.strip_edges().to_lower()
+	var origin: Variant = null
+	var docked_stations: Array = []
+	if controller != null and not controller.is_in_transit() and controller.docked_at != "":
+		origin = controller.docked_at
+		docked_stations.append(controller.docked_at)
+	var res: Dictionary = Hazards.check_cme_relay_interference(
+		is_cme_active(),
+		StationMarket.PLAYER_ID,
+		st,
+		origin,
+		docked_stations,
+		has_hardened_comm()
+	)
+	return bool(res.get("interfered", false))
+
+func record_seen_quote(station: String, commodity: String, bid: float, ask: float, round_num: int = -1) -> void:
+	var st: String = station.strip_edges().to_lower()
+	var com: String = _normalize_commodity(commodity)
+	if st == "" or com == "" or bid <= 0.0 or ask <= 0.0:
+		return
+	var rd: int = round_num if round_num >= 0 else (controller.get_current_round() if controller != null else 0)
+	_last_seen_quotes[StationMarket.book_key(st, com)] = {
+		"bid": bid,
+		"ask": ask,
+		"round": rd,
+	}
+
+func record_seen_quote_from_book(station: String, commodity: String) -> void:
+	if market == null or not market.has_book(station, commodity):
+		return
+	var lad: Dictionary = market.ladder(station, commodity, 1)
+	var b: float = float(lad.get("best_bid", 0.0))
+	var a: float = float(lad.get("best_ask", 0.0))
+	if b > 0.0 and a > 0.0:
+		record_seen_quote(station, commodity, b, a)
+
+func last_seen_quote(station: String, commodity: String) -> Dictionary:
+	var key: String = StationMarket.book_key(station.strip_edges().to_lower(), _normalize_commodity(commodity))
+	return (_last_seen_quotes[key] as Dictionary).duplicate() if _last_seen_quotes.has(key) else {}
+
+func _quote_for_edge(station: String, commodity: String, cur_round: int) -> Dictionary:
+	var st: String = station.strip_edges().to_lower()
+	var com: String = _normalize_commodity(commodity)
+	var blinded: bool = is_cme_blinded(st)
+	if not blinded and market != null and market.has_book(st, com):
+		var lad: Dictionary = market.ladder(st, com, 1)
+		var live_bid: float = float(lad.get("best_bid", 0.0))
+		var live_ask: float = float(lad.get("best_ask", 0.0))
+		if live_bid > 0.0 and live_ask > 0.0:
+			record_seen_quote(st, com, live_bid, live_ask, cur_round)
+			return {"ok": true, "bid": live_bid, "ask": live_ask, "round": cur_round, "age_rounds": 0, "stale": false, "cme_fog": false}
+	var seen: Dictionary = last_seen_quote(st, com)
+	if not seen.is_empty():
+		var sr: int = int(seen.get("round", 0))
+		var age: int = maxi(0, cur_round - sr)
+		return {"ok": true, "bid": float(seen["bid"]), "ask": float(seen["ask"]), "round": sr, "age_rounds": age, "stale": blinded or age > 0, "cme_fog": blinded}
+	if blinded:
+		return {"ok": false, "cme_fog": true, "reason": "CME_FOG"}
+	if Transit.BASE_PRICES.has(st) and (Transit.BASE_PRICES[st] as Dictionary).has(com):
+		var base_px: float = float(Transit.BASE_PRICES[st][com])
+		return {"ok": true, "bid": base_px, "ask": base_px, "round": -1, "age_rounds": 0, "stale": true, "cme_fog": false}
+	return {"ok": false, "cme_fog": false, "reason": "NO_QUOTE"}
+
+## Best last-seen net CR/round arbitrage edge from docked station to `dest`.
+## Strictly respects CME relay fog: blinded remote stations never read live books.
+func best_route_edge(dest: String, lane: String = "") -> Dictionary:
+	if controller == null or controller.is_in_transit() or controller.docked_at == "":
+		return {"ok": false, "reason": "NOT_DOCKED", "cme_fog": false}
+	var origin: String = controller.docked_at.strip_edges().to_lower()
+	var target: String = dest.strip_edges().to_lower()
+	if target == "" or target == origin:
+		return {"ok": false, "reason": "SAME_STATION", "cme_fog": false}
+	var plan: Dictionary = controller.can_depart(target, market, lane)
+	var rounds: int = int(plan.get("rounds", 0))
+	if rounds <= 0:
+		return {"ok": false, "reason": "NO_ROUTE", "cme_fog": false}
+	var cur_round: int = controller.get_current_round()
+	var toll: int = int(plan.get("toll", 0))
+	var fuel_cost: int = int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	var fuel_units: int = int(plan.get("fuel_units", 0))
+	var cap: int = maxi(1, controller.cargo_capacity - fuel_units)
+	var blinded_dest: bool = is_cme_blinded(target)
+	var found: bool = false
+	var best: Dictionary = {}
+	for com in Transit.COMMODITIES:
+		var oq: Dictionary = _quote_for_edge(origin, com, cur_round)
+		var dq: Dictionary = _quote_for_edge(target, com, cur_round)
+		if not bool(oq.get("ok", false)) or not bool(dq.get("ok", false)):
+			continue
+		var buy_px: float = float(oq["ask"])
+		var sell_px: float = float(dq["bid"])
+		var net_cr: int = int(round((sell_px - buy_px) * float(cap))) - toll - fuel_cost
+		var cpr: int = int(round(float(net_cr) / float(maxi(1, rounds))))
+		if not found or cpr > int(best["cr_per_round"]):
+			found = true
+			best = {
+				"ok": true,
+				"reason": "",
+				"origin": origin,
+				"destination": target,
+				"commodity": com,
+				"buy_px": buy_px,
+				"sell_px": sell_px,
+				"qty": cap,
+				"rounds": rounds,
+				"toll": toll,
+				"fuel_cost": fuel_cost,
+				"net_cr": net_cr,
+				"cr_per_round": cpr,
+				"stale": bool(dq.get("stale", false)) or bool(oq.get("stale", false)),
+				"cme_fog": blinded_dest,
+				"age_rounds": int(dq.get("age_rounds", 0)),
+				"seen_round": int(dq.get("round", -1)),
+			}
+	if not found:
+		return {"ok": false, "reason": "CME_FOG" if blinded_dest else "NO_QUOTE", "cme_fog": blinded_dest}
+	return best
 
 # --- Ticker marquee (headless-safe: pure state, no nodes) ---
 
