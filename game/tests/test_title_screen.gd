@@ -220,3 +220,88 @@ func test_title_gamepad_a_selects_b_closes_settings_and_stick_debounces() -> Str
 	if not closed:
 		return "JOY_BUTTON_B inside SettingsMenu did not close settings"
 	return "ok"
+
+
+func test_title_drift_syncs_reduced_motion_and_settings_open() -> String:
+	var store := _store()
+	var t := _title(store, [])
+	if t._stage.handle_input_locally:
+		_release(t)
+		_cleanup(store)
+		return "title SubViewport must set handle_input_locally = false"
+	if t._settings_panel.size.x != TitleScreen.SETTINGS_MODAL_W:
+		var got_w: float = t._settings_panel.size.x
+		_release(t)
+		_cleanup(store)
+		return "expected settings panel width %.1f, got %.1f" % [TitleScreen.SETTINGS_MODAL_W, got_w]
+	if t._settings_panel.size.y < t._settings_view.required_height():
+		var got_h: float = t._settings_panel.size.y
+		var req_h: float = t._settings_view.required_height()
+		_release(t)
+		_cleanup(store)
+		return "settings panel height %.1f < required %.1f" % [got_h, req_h]
+	# Opening settings shows _dim backdrop and stops drift.
+	t._on_settings_pressed()
+	var dim_open: bool = t._dim != null and t._dim.visible
+	var drift_open: bool = t._drift == null
+	# Mouse motion and non-pressed non-stick events are ignored while settings are open.
+	var cur_before: int = t.settings_menu.cursor
+	var mm := InputEventMouseMotion.new()
+	t._input(mm)
+	var rel := InputEventKey.new()
+	rel.keycode = KEY_DOWN
+	rel.pressed = false
+	t._input(rel)
+	var cur_after: int = t.settings_menu.cursor
+	# Enable reduced_motion -> resets art transform and zeroes CRT flicker_intensity.
+	t._art.scale = Vector2(1.05, 1.05)
+	t._art.position = Vector2(-10.0, -5.0)
+	t.settings.set_reduced_motion(true)
+	t._on_settings_changed()
+	var art_scale: Vector2 = t._art.scale
+	var art_pos: Vector2 = t._art.position
+	var flicker: float = float(t._crt.get_shader_parameter("flicker_intensity"))
+	t.settings_menu.close()
+	var dim_closed: bool = t._dim != null and not t._dim.visible
+	var drift_rm: bool = t._drift == null
+	_release(t)
+	_cleanup(store)
+	if not dim_open or not dim_closed:
+		return "settings _dim visibility wrong: open=%s closed=%s" % [str(dim_open), str(dim_closed)]
+	if not drift_open or not drift_rm:
+		return "drift must stop while settings open or reduced_motion on (open=%s rm=%s)" % [str(drift_open), str(drift_rm)]
+	if cur_after != cur_before:
+		return "ignored event moved settings cursor %d -> %d" % [cur_before, cur_after]
+	if art_scale != Vector2.ONE or art_pos != Vector2.ZERO:
+		return "reduced_motion did not reset _art transform: scale=%s pos=%s" % [str(art_scale), str(art_pos)]
+	if flicker != 0.0:
+		return "reduced_motion did not zero CRT flicker_intensity (got %.4f)" % flicker
+	return "ok"
+
+
+func test_title_text_scale_and_footer_clearance() -> String:
+	var store := _store()
+	var t := _title(store, [])
+	if t._capture_label.offset_bottom > t._foot_label.offset_top:
+		var cap_b: float = t._capture_label.offset_bottom
+		var foot_t: float = t._foot_label.offset_top
+		_release(t)
+		_cleanup(store)
+		return "capture label overlaps footer: %.1f > %.1f" % [cap_b, foot_t]
+	t.settings.text_scale = 1.3
+	t._on_settings_changed()
+	var wm_sz: int = t._word_label.get_theme_font_size("font_size")
+	var sub_sz: int = t._sub_label.get_theme_font_size("font_size")
+	var btn_sz: int = t.menu_buttons[0].get_theme_font_size("font_size")
+	var foot_sz: int = t._foot_label.get_theme_font_size("font_size")
+	_release(t)
+	_cleanup(store)
+	if wm_sz != int(round(float(TitleScreen.WORDMARK_SIZE) * 1.3)):
+		return "wordmark did not scale to 1.3x: %d" % wm_sz
+	if sub_sz != int(round(float(TitleScreen.SUBTITLE_SIZE) * 1.3)):
+		return "subtitle did not scale to 1.3x: %d" % sub_sz
+	if btn_sz != int(round(float(TitleScreen.BUTTON_FONT_SIZE) * 1.3)):
+		return "menu button did not scale to 1.3x: %d" % btn_sz
+	if foot_sz != int(round(float(TitleScreen.FOOTER_SIZE) * 1.3)):
+		return "footer did not scale to 1.3x: %d" % foot_sz
+	return "ok"

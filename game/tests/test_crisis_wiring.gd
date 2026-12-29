@@ -236,3 +236,59 @@ func test_main_scene_renders_the_crisis_modal() -> String:
 	var ok: bool = text.contains("Antitrust Audit") and text.contains("Acknowledge") and text.contains("capped at 20")
 	scene.free()
 	return "ok" if ok else "modal text: %s" % text
+
+
+func test_shortage_dilemma_modal_surfaces_choices_and_queue_hint() -> String:
+	var scene := MainScene.new()
+	scene.start_new_run(11)
+	var lp: M0Loop = scene.loop
+	var rc: RunController = scene.controller
+	_only(lp.crisis_deck, "localized_shortage")
+	lp.crisis_deck.bags.force("crisis", true)
+	var c: Dictionary = lp.crisis_deck.advance_round(3, 0, RICH)
+	# Queue a second unacknowledged crisis to exercise the queue count hint.
+	lp.crisis_deck.awaiting_ack.append(9999)
+	lp._raise_crisis_if_pending()
+	var model: Dictionary = scene._resolution_model()
+	var text: String = str(model)
+	if not text.contains("RELIEVE SHORTAGE") or not text.contains("PROFITEER") or not text.contains("+1 more queued"):
+		scene.free()
+		return "missing dilemma choices or queue hint: %s" % text
+	if lp.crisis_cursor != 1:
+		scene.free()
+		return "expected default crisis_cursor=1 (Profiteer), got %d" % lp.crisis_cursor
+	# Move up to Relieve without enough cargo: SUBMIT must refuse and keep modal open.
+	if not lp.dispatch_action(M0Loop.ACT_UP) or lp.crisis_cursor != 0:
+		scene.free()
+		return "ACT_UP did not move crisis_cursor to 0"
+	if lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.overlay_state != M0Loop.OVERLAY_CRISIS:
+		scene.free()
+		return "Relieve should refuse when cargo is insufficient"
+	# Provide the required cargo and relieve the shortage.
+	var com: String = str(c["commodity"])
+	var dil: Dictionary = lp.crisis_deck.dilemma_for("localized_shortage")
+	rc.cargo[com] = int(dil.get("relieve_qty", 5))
+	var cr_before: int = rc.cr
+	lp.crisis_deck.awaiting_ack.erase(9999)
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT):
+		scene.free()
+		return "ACT_SUBMIT did not relieve shortage with sufficient cargo"
+	var relieved: bool = lp.overlay_state == M0Loop.OVERLAY_NONE and lp.crisis_deck.active.is_empty() and rc.cr == cr_before + int(dil.get("relieve_reward_cr", 650))
+	scene.free()
+	return "ok" if relieved else "relieve did not clear shortage or grant reward"
+
+
+func test_shortage_dilemma_profiteer_acknowledges() -> String:
+	var scene := MainScene.new()
+	scene.start_new_run(13)
+	var lp: M0Loop = scene.loop
+	_only(lp.crisis_deck, "localized_shortage")
+	lp.crisis_deck.bags.force("crisis", true)
+	lp.crisis_deck.advance_round(3, 0, RICH)
+	lp._raise_crisis_if_pending()
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT):
+		scene.free()
+		return "default Profiteer submit failed"
+	var ok: bool = lp.overlay_state == M0Loop.OVERLAY_NONE and not lp.crisis_deck.active.is_empty()
+	scene.free()
+	return "ok" if ok else "Profiteer should close modal while keeping shortage active"

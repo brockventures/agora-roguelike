@@ -167,6 +167,8 @@ var _hearing_done: bool = false
 var policy_cursor: int = 0
 ## The Sovereign Decree modal's cursor: an index into counter options (UI state, never saved).
 var sovereign_cursor: int = 0
+## The Crisis Shortage Dilemma modal's cursor: 0 = Relieve, 1 = Profiteer (UI state, never saved).
+var crisis_cursor: int = 1
 ## Cursor over controller.ships on the Fleet tab (Epic 6 #122). UI only: never saved.
 var fleet_cursor: int = 0
 var parachutes: Parachutes = null
@@ -320,6 +322,7 @@ func _raise_crisis_if_pending() -> void:
 		return
 	if overlay_state != OVERLAY_NONE:
 		return
+	crisis_cursor = 1
 	controller.sim_clock.pause()
 	_set_overlay(OVERLAY_CRISIS)
 
@@ -327,6 +330,35 @@ func _raise_crisis_if_pending() -> void:
 ## The crisis awaiting acknowledgement ({} when none).
 func current_crisis() -> Dictionary:
 	return crisis_deck.pending_crisis() if crisis_deck != null else {}
+
+
+## Tactical dilemma config for the pending crisis ({} when none).
+func current_crisis_dilemma() -> Dictionary:
+	var c: Dictionary = current_crisis()
+	if c.is_empty() or crisis_deck == null:
+		return {}
+	return crisis_deck.dilemma_for(str(c.get("id", "")))
+
+
+## True when the player holds enough cargo to choose Relieve on the pending shortage dilemma.
+func can_relieve_current_crisis() -> bool:
+	var c: Dictionary = current_crisis()
+	var dil: Dictionary = current_crisis_dilemma()
+	if c.is_empty() or dil.is_empty() or controller == null:
+		return false
+	var com: String = str(c.get("commodity", ""))
+	var need: int = int(dil.get("relieve_qty", 5))
+	return int(controller.cargo.get(com, 0)) >= need
+
+
+## D-pad: moves the cursor between Relieve (0) and Profiteer (1) on a shortage dilemma.
+func move_crisis_cursor(delta: int) -> bool:
+	if overlay_state != OVERLAY_CRISIS or current_crisis_dilemma().is_empty():
+		return false
+	var next: int = clampi(crisis_cursor + delta, 0, 1)
+	var moved: bool = next != crisis_cursor
+	crisis_cursor = next
+	return moved
 
 
 ## Checks pending overlays in priority order and resumes the clock only when none remain.
@@ -1817,12 +1849,26 @@ func dispatch_action(action: String) -> bool:
 			action_handled.emit(action)
 		return won
 	if overlay_state == OVERLAY_CRISIS and action != ACT_CHAPTER_11:
-		# A acknowledges; nothing else is live behind the modal.
-		var acked: bool = action == ACT_SUBMIT and acknowledge_crisis()
-		if acked:
+		# Shortage dilemmas allow D-pad selection (0 = Relieve, 1 = Profiteer).
+		# Default cursor is 1 (Profiteer / acknowledge) so single-submit golden replays stay intact.
+		var crisis_handled: bool = false
+		if not current_crisis_dilemma().is_empty():
+			match action:
+				ACT_UP:
+					crisis_handled = move_crisis_cursor(-1)
+				ACT_DOWN:
+					crisis_handled = move_crisis_cursor(1)
+				ACT_SUBMIT:
+					if crisis_cursor == 0:
+						crisis_handled = bool(resolve_crisis_choice("relieve").get("ok", false))
+					else:
+						crisis_handled = bool(resolve_crisis_choice("profiteer").get("ok", false))
+		else:
+			crisis_handled = action == ACT_SUBMIT and acknowledge_crisis()
+		if crisis_handled:
 			_click()
 			action_handled.emit(action)
-		return acked
+		return crisis_handled
 	if overlay_state == OVERLAY_MONOPOLY and action != ACT_CHAPTER_11:
 		# A continues; nothing else is live behind the modal.
 		var carried: bool = action == ACT_SUBMIT and acknowledge_monopoly()

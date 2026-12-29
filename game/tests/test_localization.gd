@@ -338,3 +338,15 @@ func test_policy_numbers_are_computed_from_the_effects() -> String:
 	if Loc.policy_args(pol.perks["training_module"], 30)[0] != 60:
 		return "grace did not follow the round length"
 	return "ok"
+
+
+func test_hearing_and_dilemma_copy_present() -> String:
+	var rows := csv_rows()
+	if rows.has("COMM_ACT_PARACHUTES"):
+		return "COMM_ACT_PARACHUTES should be removed in favor of PERK_START"
+	if str(rows.get("COMM_TAG_LOCKED", "")) != "NEED %d SKELETON":
+		return "COMM_TAG_LOCKED should be 'NEED %%d SKELETON', got '%s'" % str(rows.get("COMM_TAG_LOCKED", ""))
+	for k in ["CRISIS_QUEUE_HINT", "CRISIS_ACT_RELIEVE", "CRISIS_RELIEVE_COST", "CRISIS_RELIEVE_REWARD", "CRISIS_ACT_PROFITEER", "CRISIS_PROFITEER_BRANCH", "SUM_SOV_BUYOUT_EYEBROW", "SUM_SOV_BUYOUT_TITLE"]:
+		if not rows.has(k):
+			return "missing CSV key %s" % k
+	return "ok"

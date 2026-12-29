@@ -1328,3 +1328,55 @@ func test_policy_chip_and_lines_fit_at_every_text_scale() -> String:
 	if judged < 20:
 		return "judged only %d policy note labels" % judged
 	return "ok" if bad.is_empty() else "policy notes overflow (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 10)))]
+
+
+func test_crisis_dilemma_and_hearing_fit_at_every_text_scale() -> String:
+	var bad: Array = []
+	var judged: int = 0
+	for locale in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(locale)
+		for scale in AccessibilitySettings.TEXT_SCALES:
+			var scene := _scene()
+			scene.settings.text_scale = scale
+			scene.apply_text_scale()
+			# Shortage crisis dilemma + queue hint.
+			var deck: CrisisDeck = scene.loop.crisis_deck
+			var c_def: Dictionary = {}
+			for def in deck.data["crises"]:
+				if str(def["id"]) == "localized_shortage":
+					c_def = def
+					break
+			var c: Dictionary = _fake_crisis(c_def, deck)
+			deck.active = [c]
+			deck.awaiting_ack = [c["uid"], 9999]
+			scene.loop.overlay_state = M0Loop.OVERLAY_CRISIS
+			scene._refresh_readouts()
+			_seen = {}
+			var rows: Array = []
+			_snap(scene, "dilemma", rows)
+			for row in rows:
+				if not _node_path(row[1]).contains("ResolutionPanel"):
+					continue
+				judged += 1
+				for f in row[5]:
+					bad.append("%s %.2fx: %s" % [locale, scale, f])
+			# Ministry hearing phase.
+			deck.active = []
+			deck.awaiting_ack = []
+			scene.controller.profile.skeletons = 1
+			scene.loop.open_hearing()
+			scene._refresh_readouts()
+			_seen = {}
+			rows = []
+			_snap(scene, "hearing", rows)
+			for row in rows:
+				if not _node_path(row[1]).contains("ResolutionPanel"):
+					continue
+				judged += 1
+				for f in row[5]:
+					bad.append("%s %.2fx: %s" % [locale, scale, f])
+			scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	if judged < 40:
+		return "judged only %d dilemma/hearing labels" % judged
+	return "ok" if bad.is_empty() else "dilemma/hearing overflow (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]

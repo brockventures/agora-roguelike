@@ -26,14 +26,14 @@ static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dic
 		rows.append({"kind": "text", "text": Loc.t("COMM_TRUE_BODY")})
 		rows.append({"kind": "kv", "key": Loc.t("COMM_CAPTURE_KEY"), "value": Loc.t("COMM_CAPTURE_VALUE") % [pct, p.consultants.size(), Commission.ids().size()]})
 		rows.append({"kind": "kv", "key": Loc.t("COMM_TRUE_TICKER_KEY"), "value": Loc.t("COMM_TRUE_TICKER_VAL")})
-		rows.append({"kind": "start", "cursor": true, "text": Loc.t("COMM_ACT_PARACHUTES")})
+		rows.append({"kind": "start", "cursor": true, "text": Loc.t("PERK_START")})
 		return {
 			"eyebrow": Loc.t("COMM_TRUE_EYEBROW"),
 			"title": Loc.t("COMM_TRUE_TITLE"),
 			"band": "teal",
 			"wide": true,
 			"rows": rows,
-			"actions": [[Loc.t("HUD_PAD_A"), Loc.t("HUD_ACT_CONTINUE")], [Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_BACK")]],
+			"actions": [[Loc.t("HUD_PAD_A"), Loc.t("PERK_START")], [Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_BACK")]],
 		}
 	rows.append({"kind": "text", "text": Loc.t("COMM_HEARING_BODY")})
 	var c_rows: Array = loop.commission_rows() if loop != null else []
@@ -51,17 +51,20 @@ static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dic
 			"branch": Loc.t("COMM_PORTFOLIO_" + cid),
 			"tag": tag,
 		})
+	var a_action: String = Loc.t("PERK_START")
 	if cursor_idx < c_rows.size() and not c_rows.is_empty():
-		var cur_id: String = str(c_rows[clampi(cursor_idx, 0, c_rows.size() - 1)]["id"]).to_upper()
+		var cur_row: Dictionary = c_rows[clampi(cursor_idx, 0, c_rows.size() - 1)]
+		var cur_id: String = str(cur_row["id"]).to_upper()
 		rows.append({"kind": "muted", "text": Loc.t("COMM_DESC_" + cur_id)})
-	rows.append({"kind": "start", "cursor": cursor_idx >= c_rows.size(), "text": Loc.t("COMM_ACT_PARACHUTES")})
+		a_action = Loc.t("COMM_ACT_RETAIN") if bool(cur_row["can_retain"]) else Loc.t("HUD_ACT_LOCKED")
+	rows.append({"kind": "start", "cursor": cursor_idx >= c_rows.size(), "text": Loc.t("PERK_START")})
 	return {
 		"eyebrow": Loc.t("COMM_HEARING_EYEBROW") % [p.skeletons, pct],
 		"title": Loc.t("COMM_HEARING_TITLE"),
 		"band": "teal",
 		"wide": true,
 		"rows": rows,
-		"actions": [[Loc.t("HUD_PAD_DPAD"), Loc.t("HUD_ACT_SELECT")], [Loc.t("HUD_PAD_A"), Loc.t("COMM_ACT_RETAIN")], [Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_BACK")]],
+		"actions": [[Loc.t("HUD_PAD_DPAD"), Loc.t("HUD_ACT_SELECT")], [Loc.t("HUD_PAD_A"), a_action], [Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_BACK")]],
 	}
 
 

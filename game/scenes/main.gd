@@ -1125,10 +1125,14 @@ func _step_offset(view: Dictionary, off: float, over: float) -> float:
 	cover.visible = over > 0.0 and cut
 	if cover.visible:
 		var sb: StyleBox = card_panel.get_theme_stylebox("panel")
-		cover.fill = (sb as StyleBoxFlat).bg_color if sb is StyleBoxFlat else HudTheme.PAPER
-		cover.position = Vector2(0.0, whole)
-		cover.size = Vector2((view["clip"] as Control).size.x, h - whole)
-		cover.queue_redraw()
+		var next_fill: Color = (sb as StyleBoxFlat).bg_color if sb is StyleBoxFlat else HudTheme.PAPER
+		var next_pos: Vector2 = Vector2(0.0, whole)
+		var next_size: Vector2 = Vector2((view["clip"] as Control).size.x, h - whole)
+		if cover.fill != next_fill or cover.position != next_pos or cover.size != next_size:
+			cover.fill = next_fill
+			cover.position = next_pos
+			cover.size = next_size
+			cover.queue_redraw()
 	return stepped
 
 
@@ -1253,6 +1257,7 @@ func _refresh_header() -> void:
 	var pulsing: bool = round_pulse_timer > 0.0 and not settings.reduced_motion
 	if not _changed("header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current()]):
 		return
+	wordmark_label.text = tr("HUD_TITLE")
 	var chips: Array = _hdr["chips"]
 	var dd_chip: Dictionary = {}
 	for i in chips.size():
@@ -2292,6 +2297,7 @@ func _build_card() -> void:
 	_card["rule"] = kit.plate(p, Rect2(), HudTheme.INK)
 	var art: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 3.0)
 	art.hatch = true
+	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_card["art"] = art
 	_card["art_l"] = kit.label(art, "CardArtLabel", HudTheme.ROLE_LABEL, 12, HudTheme.INK, HORIZONTAL_ALIGNMENT_CENTER)
 	var crisis: Dictionary = _make_scroller(p, "CardCrisis")
@@ -3101,9 +3107,44 @@ func _crisis_model() -> Dictionary:
 	var rows: Array = [{"kind": "text", "text": Loc.crisis_text(c)}, {"kind": "muted", "text": tr("CRISIS_DURATION") % [int(c["rounds"]), int(c["expires_round"])]}]
 	for line in CrisisDeck.describe(c):
 		rows.append({"kind": "text", "text": tr("HUD_BULLET") % str(line)})
+	var queued_more: int = maxi(0, controller.crisis_deck.awaiting_ack.size() - 1) if (controller != null and controller.crisis_deck != null) else 0
+	if queued_more > 0:
+		rows.append({"kind": "muted", "text": tr("CRISIS_QUEUE_HINT") % queued_more})
+	var dil: Dictionary = controller.crisis_deck.dilemma_for(str(c.get("id", ""))) if (controller != null and controller.crisis_deck != null) else {}
+	var actions: Array = [[tr("HUD_PAD_A"), tr("HUD_ACT_ACK")]]
+	if not dil.is_empty():
+		var com_id: String = str(c.get("commodity", ""))
+		var com_name: String = Loc.commodity(com_id)
+		var need_qty: int = int(dil.get("relieve_qty", 5))
+		var have_qty: int = int(controller.cargo.get(com_id, 0)) if controller != null else 0
+		var reward_cr: int = int(dil.get("relieve_reward_cr", 650))
+		var heat_relief: int = int(dil.get("heat_relief", 15))
+		var can_relieve: bool = have_qty >= need_qty
+		rows.append({
+			"kind": "perk",
+			"cursor": loop.crisis_cursor == 0,
+			"dim": not can_relieve,
+			"branch_share": 0.28,
+			"tier": "",
+			"name": tr("CRISIS_ACT_RELIEVE"),
+			"branch": tr("CRISIS_RELIEVE_COST") % [need_qty, com_name],
+			"tag": tr("CRISIS_RELIEVE_REWARD") % [reward_cr, heat_relief],
+		})
+		rows.append({
+			"kind": "perk",
+			"cursor": loop.crisis_cursor == 1,
+			"dim": false,
+			"branch_share": 0.28,
+			"tier": "",
+			"name": tr("CRISIS_ACT_PROFITEER"),
+			"branch": tr("CRISIS_PROFITEER_BRANCH"),
+			"tag": tr("HUD_ACT_ACK"),
+		})
+		var a_label: String = tr("HUD_ACT_ACK") if loop.crisis_cursor == 1 else (tr("CRISIS_ACT_RELIEVE") if can_relieve else tr("HUD_ACT_LOCKED"))
+		actions = [[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")], [tr("HUD_PAD_A"), a_label]]
 	rows.append({"kind": "muted", "text": tr("HUD_CLOCK_HALTED")})
 	return {"eyebrow": tr("HUD_CRISIS_MODAL_EYEBROW") % tier_label, "title": Loc.crisis_name(c), "band": "alert", "wide": true, "art": tr("HUD_CARD_ART"), "art_id": str(c.get("id", "")), "rows": rows,
-		"actions": [[tr("HUD_PAD_A"), tr("HUD_ACT_ACK")]]}
+		"actions": actions}
 
 
 ## The defense contract offer modal (Epic 3 task 4): what is asked, what it pays,
@@ -3213,9 +3254,14 @@ func _summary_model() -> Dictionary:
 	if int(r.get("severance_sovereign_pts", 0)) > 0:
 		rows.append({"kind": "kv", "key": tr("SUM_SEV_SOVEREIGN"), "value": tr("SUM_SEV_VALUE") % int(r["severance_sovereign_pts"])})
 	rows.append({"kind": "kv", "key": tr("SUM_SEVERANCE"), "value": tr("SUM_SEVERANCE_VALUE") % [int(r["severance_awarded"]), int(r["severance_balance"])]})
-	var won: bool = is_win  # a rescued run's summary is a win, not a collapse
-	var art_id: String = "card_earth" if won else "cme_flare"
-	return {"eyebrow": tr("RESC_SUM_EYEBROW" if won else "SUM_EYEBROW"), "title": tr("RESC_SUM_TITLE" if won else "SUM_TITLE"), "band": "teal" if won else "alert", "wide": true, "art": tr("SUM_ART"), "art_id": art_id,
+	var is_buyout: bool = str(r["reason"]) == "sovereign_buyout"
+	var is_demo: bool = str(r["reason"]) == "demo_limit"
+	var won: bool = is_win or is_buyout
+	var eyebrow_key: String = "RESC_SUM_EYEBROW" if is_win else ("SUM_SOV_BUYOUT_EYEBROW" if is_buyout else ("DEMO_SUM_EYEBROW" if is_demo else "SUM_EYEBROW"))
+	var title_key: String = "RESC_SUM_TITLE" if is_win else ("SUM_SOV_BUYOUT_TITLE" if is_buyout else ("DEMO_SUM_TITLE" if is_demo else "SUM_TITLE"))
+	var band_kind: String = "teal" if (won or is_demo) else "alert"
+	var art_id: String = "card_earth" if (won or is_demo) else "cme_flare"
+	return {"eyebrow": tr(eyebrow_key), "title": tr(title_key), "band": band_kind, "wide": true, "art": tr("SUM_ART"), "art_id": art_id,
 		"rows": rows, "actions": [[tr("HUD_PAD_A"), tr("HUD_ACT_PARACHUTES")]]}
 
 
@@ -3393,6 +3439,7 @@ func _refresh_resolution() -> void:
 	var ti: int = 0
 	var ki: int = 0
 	var pi: int = 0
+	var perks_below_art: bool = false
 	var cursor_rect: Rect2 = Rect2()
 	for r in model["rows"]:
 		match str(r["kind"]):
@@ -3404,11 +3451,15 @@ func _refresh_resolution() -> void:
 				l.visible = true
 				l.text = str(r["text"])
 				l.add_theme_color_override("font_color", HudTheme.BONE_DIM if str(r["kind"]) == "muted" else HUD_TEXT_COLOR)
-				var h: float = HudKit.wrapped_height(l, l.text, binner)
-				l.position = Vector2(bx, y)
-				l.size = Vector2(binner, h)
+				var rx: float = x0 if perks_below_art else bx
+				var rinner: float = inner if perks_below_art else binner
+				var h: float = HudKit.wrapped_height(l, l.text, rinner)
+				l.position = Vector2(rx, y)
+				l.size = Vector2(rinner, h)
 				y += h + 8.0
 			"kv":
+				if ki >= kvs.size():
+					continue
 				var kv: Dictionary = kvs[ki]
 				ki += 1
 				var k: Label = kv["key"]
@@ -3433,17 +3484,19 @@ func _refresh_resolution() -> void:
 				v.size = Vector2(vw + 2.0, vh)
 				y += rh + 8.0
 			"perk", "start":
+				if pi >= perks.size():
+					continue
+				if art_on and not perks_below_art:
+					y = maxf(y, art_bottom) + 6.0
+					perks_below_art = true
 				var pr: Dictionary = perks[pi]
 				pi += 1
 				for key in ["marker", "tier", "name", "branch", "tag"]:
 					(pr[key] as CanvasItem).visible = true
 				var mk: Label = pr["marker"]
 				var nm: Label = pr["name"]
-				var rh: float = maxf(30.0, HudKit.line_height(nm) + 8.0)
 				mk.text = tr("HUD_LADDER_MARKER") if bool(r["cursor"]) else ""
-				mk.position = Vector2(x0 + 4.0, y)
 				var mark_w: float = maxf(16.0, kit.natural_width(mk, tr("HUD_LADDER_MARKER")) + 2.0)
-				mk.size = Vector2(mark_w, rh)
 				var is_perk: bool = str(r["kind"]) == "perk"
 				var tr_l: Label = pr["tier"]
 				var br: Label = pr["branch"]
@@ -3458,21 +3511,30 @@ func _refresh_resolution() -> void:
 				var w_tag: float = maxf(maxf(0.0 if r.has("branch_share") else kit.natural_width(tg, "999 locked"), kit.natural_width(tg, tg.text)), 80.0) if is_perk else 0.0
 				var w_branch: float = minf(kit.natural_width(br, br.text) + 8.0, inner * float(r.get("branch_share", 0.3))) if is_perk else 0.0
 				var x: float = x0 + 4.0 + mark_w + 8.0
-				tr_l.position = Vector2(x, y + (rh - HudKit.line_height(tr_l)) * 0.5)
-				tr_l.size = Vector2(w_tier, HudKit.line_height(tr_l))
+				var tx: float = x
 				x += w_tier + (8.0 if has_tier else 0.0)
 				var name_w: float = inner - (x - x0) - w_tag - w_branch - 24.0 if is_perk else inner - (x - x0)
-				kit.fit_text(nm, str(r["name"]) if is_perk else str(r["text"]), name_w)
-				nm.position = Vector2(x, y + (rh - HudKit.line_height(nm)) * 0.5)
-				nm.size = Vector2(name_w, HudKit.line_height(nm))
+				var name_text: String = str(r["name"]) if is_perk else str(r["text"])
+				kit.fit_text(nm, name_text, name_w)
+				var nm_h: float = HudKit.wrapped_height(nm, name_text, name_w) if nm.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(nm)
+				var br_h: float = 0.0
 				# The branch is fitted into its column (narrower type before it would wrap), so a long
 				# branch name in the pseudo locale cannot run past the column into the tag.
 				if is_perk:
 					kit.fit_text(br, br.text, w_branch)
-				br.position = Vector2(x0 + inner - w_tag - w_branch - 12.0, y + (rh - HudKit.line_height(br)) * 0.5)
-				br.size = Vector2(w_branch, HudKit.line_height(br))
-				tg.position = Vector2(x0 + inner - w_tag - 4.0, y + (rh - HudKit.line_height(tg)) * 0.5)
-				tg.size = Vector2(w_tag, HudKit.line_height(tg))
+					br_h = HudKit.wrapped_height(br, br.text, w_branch) if br.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(br)
+				var tg_h: float = HudKit.line_height(tg)
+				var rh: float = maxf(30.0, maxf(maxf(nm_h, br_h), tg_h) + 8.0)
+				mk.position = Vector2(x0 + 4.0, y)
+				mk.size = Vector2(mark_w, rh)
+				tr_l.position = Vector2(tx, y + (rh - HudKit.line_height(tr_l)) * 0.5)
+				tr_l.size = Vector2(w_tier, HudKit.line_height(tr_l))
+				nm.position = Vector2(x, y + (rh - nm_h) * 0.5)
+				nm.size = Vector2(name_w, nm_h)
+				br.position = Vector2(x0 + inner - w_tag - w_branch - 12.0, y + (rh - br_h) * 0.5)
+				br.size = Vector2(w_branch, br_h)
+				tg.position = Vector2(x0 + inner - w_tag - 4.0, y + (rh - tg_h) * 0.5)
+				tg.size = Vector2(w_tag, tg_h)
 				for key in ["tier", "branch", "tag"]:
 					(pr[key] as CanvasItem).visible = is_perk
 				# A dimmed row (a policy an owned one forecloses) reads as unavailable; the pooled
@@ -3496,7 +3558,7 @@ func _refresh_resolution() -> void:
 	var h_total: float = _layout_footer(_res, w, y, model["actions"])
 	resolution_modal.size = Vector2(w, h_total)
 	resolution_modal.position = Vector2(rect.position.x, maxf(72.0, 64.0 + (736.0 - h_total) * 0.5))
-	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE
+	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE or (loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty())
 	resolution_focus_bar.visible = perks_on and cursor_rect.size != Vector2.ZERO
 	if resolution_focus_bar.visible:
 		HudTheme.place_focus_bar(resolution_focus_bar, cursor_rect)
@@ -3659,13 +3721,16 @@ func _refresh_toasts() -> void:
 			body.queue_redraw()
 		host.position = Vector2(TOAST_RIGHT - frame.size.x - HudTheme.SHADOW_OFFSET.x, y)
 		# The design's stepped pop (filled, notice) and shake (rejected) while the toast is young.
-		var step: int = ToastTray.anim_step(float(t["age"]))
 		host.pivot_offset = frame.size * 0.5
-		if str(t["kind"]) == ToastTray.KIND_REJECTED:
+		if settings.reduced_motion:
 			host.scale = Vector2.ONE
-			host.position.x += ToastTray.shake_offset(step)
 		else:
-			host.scale = Vector2.ONE * ToastTray.pop_scale(step)
+			var step: int = ToastTray.anim_step(float(t["age"]))
+			if str(t["kind"]) == ToastTray.KIND_REJECTED:
+				host.scale = Vector2.ONE
+				host.position.x += ToastTray.shake_offset(step)
+			else:
+				host.scale = Vector2.ONE * ToastTray.pop_scale(step)
 		y += frame.size.y + TOAST_GAP
 
 
@@ -3781,10 +3846,14 @@ func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: floa
 	var step: float = (8.0 + 6.0) / radius
 	var on: float = 8.0 / radius
 	# The march slides the pattern along the ring (stroke-dashoffset); one dash behind the
-	# start keeps the seam covered.
-	var a: float = march_px / radius - step if march_px > 0.0 else 0.0
+	# start keeps the seam covered. Clamp every segment strictly to [0.0, TAU] so wrapped
+	# dashes never double-draw over the 3-o'clock seam.
+	var a: float = fposmod(march_px / radius, step) - step if march_px > 0.0 else 0.0
 	while a < TAU:
-		tactical_map_panel.draw_arc(center, radius, a, minf(a + on, TAU), 6, color, width, true)
+		var seg_start: float = maxf(a, 0.0)
+		var seg_end: float = minf(a + on, TAU)
+		if seg_end > seg_start:
+			tactical_map_panel.draw_arc(center, radius, seg_start, seg_end, 6, color, width, true)
 		a += step
 
 
@@ -4035,11 +4104,19 @@ func _draw_map() -> void:
 			continue  # Luna orbits Earth: no ring of its own at all
 		var pos_m: Vector2 = tactical_map.get_station_screen_pos(st, round_num)
 		_draw_orbit(pos_m.distance_to(SolTacticalMap.MAP_CENTER), ring_color, Vector2(discs[st]), ring_active)
-	# The lane the route card describes: dashed from home to the pick, rust across the belt.
+	# Lane pass: route preview, rival lanes and player transit lane stay under planets/labels.
 	var plan: Dictionary = _route_card_plan()
 	if not plan.is_empty() and discs.has(hud.active_station) and discs.has(controller.docked_at):
 		var belt_lane: bool = int(plan["toll"]) > 0
 		tactical_map_panel.draw_dashed_line(Vector2(discs[controller.docked_at]), Vector2(discs[hud.active_station]), HudTheme.TEAL_DARK if hud.active_lane != "" else (HudTheme.RUST if belt_lane else HudTheme.INK), 3.0, 10.0, true)
+	for v in layout["rivals"]:
+		tactical_map_panel.draw_dashed_line(Vector2(v["start"]), Vector2(v["end"]), HudTheme.SLATE, 2.0, 8.0, true)
+	var player_voyage: Dictionary = tactical_map.get_player_transit(round_num)
+	if not player_voyage.is_empty():
+		var pa: Vector2 = _map_point(Vector2(player_voyage["start_pos"]))
+		var pb: Vector2 = _map_point(Vector2(player_voyage["end_pos"]))
+		var plane: Color = HudTheme.RUST if bool(player_voyage["is_belt"]) else HudTheme.INK
+		tactical_map_panel.draw_dashed_line(pa, pb, plane, 3.0, 10.0, true)
 	var font: Font = HudTheme.role_font(HudTheme.ROLE_LABEL)
 	var fs: int = scaled_size(MAP_FONT_SIZE)
 	var docked: String = controller.docked_at if controller != null else ""
@@ -4110,8 +4187,6 @@ func _draw_rival_fleets(layout: Dictionary) -> void:
 	var fs: int = scaled_size(MAP_FONT_SIZE)
 	var rivals: Array = layout["rivals"]
 	for v in rivals:
-		tactical_map_panel.draw_dashed_line(Vector2(v["start"]), Vector2(v["end"]), HudTheme.SLATE, 2.0, 8.0, true)
-	for v in rivals:
 		var start_pt: Vector2 = Vector2(v["start"])
 		var end_pt: Vector2 = Vector2(v["end"])
 		var heading: float = (end_pt - start_pt).angle() + PI * 0.5
@@ -4126,17 +4201,15 @@ func _draw_rival_fleets(layout: Dictionary) -> void:
 			tactical_map_panel.draw_string(font, spot, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, HudTheme.SLATE)
 
 
-## The player's ship on its lane, drawn over the stations: a dashed ink lane
-## (rust across the belt), an illustrated vessel transit marker (or small ochre disc fallback),
-## and a YOU tag. (The home station's dashed ring is drawn with the nodes.)
+## The player's ship on its lane, drawn over the stations (its dashed lane was drawn in
+## the lane pass beneath nodes and labels): an illustrated vessel transit marker (or small
+## ochre disc fallback), and a YOU tag.
 func _draw_player_ship(round_num: int, font: Font, _discs: Dictionary, layout: Dictionary) -> void:
 	var voyage: Dictionary = tactical_map.get_player_transit(round_num)
 	if voyage.is_empty():
 		return
 	var a: Vector2 = _map_point(Vector2(voyage["start_pos"]))
 	var b: Vector2 = _map_point(Vector2(voyage["end_pos"]))
-	var lane: Color = HudTheme.RUST if bool(voyage["is_belt"]) else HudTheme.INK
-	tactical_map_panel.draw_dashed_line(a, b, lane, 3.0, 10.0, true)
 	var ship: Vector2 = _map_point(Vector2(voyage["pos"]))
 	var heading: float = (b - a).angle() + PI * 0.5
 	var arch: String = FleetView.HAULER
@@ -4174,7 +4247,7 @@ func _refresh_readouts() -> void:
 	_refresh_resolution()
 	_refresh_sleep()
 	_refresh_settings()
-	_dim.visible = resolution_modal.visible or settings_modal.visible
+	_dim.visible = resolution_modal.visible or settings_modal.visible or sleep_modal.visible
 	_blocker.visible = _modal_has_focus()
 	_refresh_toasts()
 	_update_ladder_focus()

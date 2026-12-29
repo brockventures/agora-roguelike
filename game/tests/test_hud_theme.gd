@@ -515,3 +515,60 @@ func test_modal_art_wires_card_art_texture_with_fallback() -> String:
 	if not fallback_ok:
 		return "ModalArt did not fall back to hatched placeholder when art_id has no texture"
 	return "ok"
+
+
+func test_summary_modal_distinguishes_buyout_and_demo_limit() -> String:
+	var scene := _scene()
+	scene.loop._set_overlay(M0Loop.OVERLAY_COLLAPSED)
+	scene.loop.collapse_phase = M0Loop.PHASE_SUMMARY
+	scene.controller.end_reason = "sovereign_buyout"
+	var buyout_m: Dictionary = scene._summary_model()
+	scene.controller.end_reason = "demo_limit"
+	var demo_m: Dictionary = scene._summary_model()
+	scene.free()
+	if str(buyout_m.get("title", "")) != Loc.t("SUM_SOV_BUYOUT_TITLE") or str(buyout_m.get("band", "")) != "teal" or str(buyout_m.get("art_id", "")) != "card_earth":
+		return "sovereign_buyout summary mislabeled: %s" % str(buyout_m)
+	if str(demo_m.get("title", "")) != Loc.t("DEMO_SUM_TITLE") or str(demo_m.get("band", "")) != "teal" or str(demo_m.get("art_id", "")) != "card_earth":
+		return "demo_limit summary mislabeled: %s" % str(demo_m)
+	return "ok"
+
+
+func test_sleep_dim_reduced_motion_toasts_mipmaps_and_wordmark_locale() -> String:
+	var scene := _scene()
+	if scene._card["art"].texture_filter != CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS:
+		scene.free()
+		return "card art missing TEXTURE_FILTER_LINEAR_WITH_MIPMAPS"
+	# Sleep modal dims backdrop.
+	scene.loop.sleep_pause_active = true
+	scene.controller.sim_clock.paused = true
+	scene._refresh_readouts()
+	var dim_on_sleep: bool = scene.sleep_modal.visible and scene._dim.visible
+	scene.loop.sleep_pause_active = false
+	scene.controller.sim_clock.paused = false
+	# Reduced motion disables toast pop scale and shake offset.
+	scene.settings.reduced_motion = true
+	scene.toasts.push(ToastTray.KIND_FILLED, "FILLED")
+	scene.toasts.push(ToastTray.KIND_REJECTED, "REJECTED")
+	scene._refresh_readouts()
+	var h0: Control = scene._toast_rows[0]["host"]
+	var h1: Control = scene._toast_rows[1]["host"]
+	var f1: Control = scene._toast_rows[1]["frame"]
+	var rest_x1: float = MainScene.TOAST_RIGHT - f1.size.x - HudTheme.SHADOW_OFFSET.x
+	var no_pop: bool = h0.scale == Vector2.ONE
+	var no_shake: bool = is_equal_approx(h1.position.x, rest_x1)
+	# Wordmark refreshes on locale swap.
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	scene._refresh_header()
+	var wm_pseudo: String = scene.wordmark_label.text
+	var want_pseudo: String = Loc.t("HUD_TITLE")
+	Loc.set_locale(Loc.LOCALE_EN)
+	scene._refresh_header()
+	var wm_en: String = scene.wordmark_label.text
+	scene.free()
+	if not dim_on_sleep:
+		return "sleep_modal visible must show _dim backdrop"
+	if not no_pop or not no_shake:
+		return "reduced_motion left toast pop/shake active (pop=%s shake=%s)" % [str(no_pop), str(no_shake)]
+	if wm_pseudo != want_pseudo or wm_en != "AGORA":
+		return "wordmark did not refresh on locale swap: pseudo=%s en=%s" % [wm_pseudo, wm_en]
+	return "ok"

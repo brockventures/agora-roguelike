@@ -36,6 +36,8 @@ const BUTTON_PRESSED_FILL: Color = HudTheme.OCHRE_DARK
 const FOOTER_SIZE: int = 14
 const FOOTER_ALPHA: float = 0.6
 const SHADE_COLOR: Color = Color(0.07, 0.06, 0.05)
+const SETTINGS_MODAL_W: float = 1000.0
+const CRT_FLICKER_INTENSITY: float = 0.015
 ## Settings rows shown at once; SettingsMenu.text() scrolls the rest with the cursor.
 
 ## How the menu leaves the title. The default is the real scene change; tests replace it.
@@ -51,13 +53,18 @@ var _stage: SubViewport = null
 var _page: Control = null
 var _crt: ShaderMaterial = null
 var _art: TextureRect = null
+var _word_label: Label = null
+var _sub_label: Label = null
+var _foot_label: Label = null
 var _continue_button: Button = null
 var _settings_button: Button = null
+var _dim: HudKit.Plate = null
 var _settings_panel: Panel = null
 var _settings_view: SettingsView = null
 var _capture_label: Label = null
 var kit: HudKit = HudKit.new()
 var _drift: Tween = null
+var _last_text_scale: float = -1.0
 var _held: Dictionary = {}
 var cursor: int = 0
 
@@ -94,9 +101,10 @@ func build_screen() -> void:
 	_build_footer()
 	_build_settings_panel()
 	_apply_crt()
+	_apply_title_scale()
 	_continue_button.disabled = not has_usable_run()
 	_focus_first()
-	_start_drift()
+	_sync_drift()
 
 
 ## True when there is an autosaved run that Main would resume. Same check as
@@ -109,6 +117,11 @@ func has_usable_run() -> bool:
 
 func _input(event: InputEvent) -> void:
 	if settings_menu.is_open:
+		if event is InputEventMouseMotion:
+			return
+		var is_stick: bool = event is InputEventJoypadMotion
+		if not is_stick and not event.is_pressed():
+			return
 		settings_menu.handle_event(event)
 		_refresh_settings()
 		if is_inside_tree():
@@ -161,6 +174,7 @@ func _build_stage() -> void:
 	add_child(view)
 	_stage = SubViewport.new()
 	_stage.size = VIEW_SIZE
+	_stage.handle_input_locally = false
 	view.add_child(_stage)
 	_page = Control.new()
 	_page.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -216,24 +230,24 @@ func _build_column() -> void:
 	col.add_theme_constant_override("separation", 6)
 	_page.add_child(col)
 
-	var word := Label.new()
-	word.text = Loc.t("TITLE_WORDMARK")
-	word.add_theme_font_override("font", HudTheme.role_font(HudTheme.ROLE_DISPLAY))
-	word.add_theme_font_size_override("font_size", WORDMARK_SIZE)
-	word.add_theme_color_override("font_color", WORDMARK_COLOR)
-	word.add_theme_color_override("font_outline_color", WORDMARK_OUTLINE)
-	word.add_theme_constant_override("outline_size", WORDMARK_OUTLINE_SIZE)
-	col.add_child(word)
+	_word_label = Label.new()
+	_word_label.text = Loc.t("TITLE_WORDMARK")
+	_word_label.add_theme_font_override("font", HudTheme.role_font(HudTheme.ROLE_DISPLAY))
+	_word_label.add_theme_font_size_override("font_size", WORDMARK_SIZE)
+	_word_label.add_theme_color_override("font_color", WORDMARK_COLOR)
+	_word_label.add_theme_color_override("font_outline_color", WORDMARK_OUTLINE)
+	_word_label.add_theme_constant_override("outline_size", WORDMARK_OUTLINE_SIZE)
+	col.add_child(_word_label)
 
-	var sub := Label.new()
-	sub.text = Loc.t("TITLE_SUBTITLE")
+	_sub_label = Label.new()
+	_sub_label.text = Loc.t("TITLE_SUBTITLE")
 	var spaced := FontVariation.new()
 	spaced.base_font = load(HudTheme.FONT_PATH)
 	spaced.spacing_glyph = SUBTITLE_SPACING
-	sub.add_theme_font_override("font", spaced)
-	sub.add_theme_font_size_override("font_size", SUBTITLE_SIZE)
-	sub.add_theme_color_override("font_color", SUBTITLE_COLOR)
-	col.add_child(sub)
+	_sub_label.add_theme_font_override("font", spaced)
+	_sub_label.add_theme_font_size_override("font_size", SUBTITLE_SIZE)
+	_sub_label.add_theme_color_override("font_color", SUBTITLE_COLOR)
+	col.add_child(_sub_label)
 
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0.0, 36.0)
@@ -305,23 +319,23 @@ func _build_footer() -> void:
 	_capture_label.anchor_top = 1.0
 	_capture_label.anchor_bottom = 1.0
 	_capture_label.offset_left = 80.0
-	_capture_label.offset_top = -74.0
+	_capture_label.offset_top = -82.0
 	_capture_label.offset_right = 900.0
-	_capture_label.offset_bottom = -46.0
+	_capture_label.offset_bottom = -54.0
 	_capture_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_page.add_child(_capture_label)
-	var foot := Label.new()
-	foot.text = Loc.t("TITLE_FOOTER")
-	foot.add_theme_font_size_override("font_size", FOOTER_SIZE)
-	foot.add_theme_color_override("font_color", Color(WORDMARK_COLOR, FOOTER_ALPHA))
-	foot.anchor_top = 1.0
-	foot.anchor_bottom = 1.0
-	foot.offset_left = 80.0
-	foot.offset_top = -48.0
-	foot.offset_right = 900.0
-	foot.offset_bottom = -16.0
-	foot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_page.add_child(foot)
+	_foot_label = Label.new()
+	_foot_label.text = Loc.t("TITLE_FOOTER")
+	_foot_label.add_theme_font_size_override("font_size", FOOTER_SIZE)
+	_foot_label.add_theme_color_override("font_color", Color(WORDMARK_COLOR, FOOTER_ALPHA))
+	_foot_label.anchor_top = 1.0
+	_foot_label.anchor_bottom = 1.0
+	_foot_label.offset_left = 80.0
+	_foot_label.offset_top = -48.0
+	_foot_label.offset_right = 900.0
+	_foot_label.offset_bottom = -16.0
+	_foot_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_page.add_child(_foot_label)
 
 
 ## Regulatory Capture readout for the title screen; "" before any rescue or consultant is on file.
@@ -335,25 +349,61 @@ func capture_text() -> String:
 
 
 func _build_settings_panel() -> void:
+	_dim = HudKit.Plate.new()
+	_dim.name = "SettingsDim"
+	_dim.fill = Color(HudTheme.INK.r, HudTheme.INK.g, HudTheme.INK.b, 0.55)
+	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dim.visible = false
+	_page.add_child(_dim)
 	_settings_panel = Panel.new()
 	HudTheme.style_panel(_settings_panel, "ModalPanel")
-	_settings_panel.anchor_left = 0.5
-	_settings_panel.anchor_right = 0.5
-	_settings_panel.anchor_top = 0.5
-	_settings_panel.anchor_bottom = 0.5
-	_settings_panel.offset_left = -520.0
-	_settings_panel.offset_right = 520.0
-	_settings_panel.offset_top = -310.0
-	_settings_panel.offset_bottom = 310.0
 	_settings_panel.visible = false
 	_page.add_child(_settings_panel)
 	_settings_view = SettingsView.new()
 	_settings_panel.add_child(_settings_view)
-	_settings_view.setup(settings_menu, kit, Vector2(1040.0, 620.0))
+	_settings_view.setup(settings_menu, kit, Vector2(SETTINGS_MODAL_W, HudLayout.MODAL_WIDE_RECT.size.y + 60.0))
+	_last_text_scale = settings.text_scale
+	kit.apply_scale(settings.text_scale)
+	_layout_settings_panel()
 
 
-func _start_drift() -> void:
-	if settings.reduced_motion:
+func _layout_settings_panel() -> void:
+	if _settings_panel == null or _settings_view == null:
+		return
+	var w: float = SETTINGS_MODAL_W
+	_settings_view.size = Vector2(w, _settings_view.size.y)
+	var h_total: float = maxf(HudLayout.MODAL_WIDE_RECT.size.y + 60.0, _settings_view.required_height())
+	_settings_view.size = Vector2(w, h_total)
+	_settings_panel.size = Vector2(w, h_total)
+	_settings_panel.position = Vector2((float(VIEW_SIZE.x) - w) * 0.5, maxf(40.0, (float(VIEW_SIZE.y) - h_total) * 0.5))
+
+
+func _apply_title_scale() -> void:
+	var s: float = settings.text_scale
+	if _word_label != null:
+		_word_label.add_theme_font_size_override("font_size", int(round(float(WORDMARK_SIZE) * s)))
+	if _sub_label != null:
+		_sub_label.add_theme_font_size_override("font_size", int(round(float(SUBTITLE_SIZE) * s)))
+	for b in menu_buttons:
+		b.add_theme_font_size_override("font_size", int(round(float(BUTTON_FONT_SIZE) * s)))
+	if _capture_label != null:
+		_capture_label.add_theme_font_size_override("font_size", int(round(float(FOOTER_SIZE) * s)))
+	if _foot_label != null:
+		_foot_label.add_theme_font_size_override("font_size", int(round(float(FOOTER_SIZE) * s)))
+
+
+func _sync_drift() -> void:
+	var should_stop: bool = settings.reduced_motion or (settings_menu != null and settings_menu.is_open)
+	if should_stop:
+		if _drift != null:
+			_drift.kill()
+			_drift = null
+		if settings.reduced_motion and _art != null:
+			_art.scale = Vector2.ONE
+			_art.position = Vector2.ZERO
+		return
+	if _drift != null or _art == null:
 		return
 	_drift = create_tween().set_loops()
 	_drift.tween_property(_art, "scale", Vector2.ONE * DRIFT_SCALE, DRIFT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -365,6 +415,7 @@ func _start_drift() -> void:
 func _apply_crt() -> void:
 	if _crt != null:
 		_crt.set_shader_parameter("enabled", settings.crt_filter)
+		_crt.set_shader_parameter("flicker_intensity", 0.0 if settings.reduced_motion else CRT_FLICKER_INTENSITY)
 
 
 func _focus_first() -> void:
@@ -409,21 +460,34 @@ func _move_focus(dir: int) -> void:
 func _refresh_settings() -> void:
 	if _settings_panel == null:
 		return
+	if _dim != null:
+		_dim.visible = settings_menu.is_open
 	_settings_panel.visible = settings_menu.is_open
 	if settings_menu.is_open:
-		kit.apply_scale(settings.text_scale)
+		if not is_equal_approx(_last_text_scale, settings.text_scale):
+			_last_text_scale = settings.text_scale
+			kit.apply_scale(settings.text_scale)
+			_apply_title_scale()
+		_layout_settings_panel()
 		_settings_view.refresh()
 
 
 func _on_settings_changed() -> void:
 	settings.apply_all(not _locale_pinned_by_env())
+	if not is_equal_approx(_last_text_scale, settings.text_scale):
+		_last_text_scale = settings.text_scale
+		kit.apply_scale(settings.text_scale)
+		_apply_title_scale()
+		_layout_settings_panel()
 	_apply_crt()
+	_sync_drift()
 	if save_store != null:
 		settings.save(save_store)
 
 
 func _on_settings_closed() -> void:
 	_refresh_settings()
+	_sync_drift()
 	var idx: int = menu_buttons.find(_settings_button)
 	if idx >= 0:
 		cursor = idx
@@ -441,6 +505,7 @@ func _on_continue_pressed() -> void:
 
 func _on_settings_pressed() -> void:
 	settings_menu.open()
+	_sync_drift()
 	_refresh_settings()
 
 
