@@ -113,7 +113,8 @@ func test_header_map_sidebar_and_ticker_use_the_theme() -> String:
 			continue
 		var box := HudTheme.panel_style(variation) as StyleBoxFlat
 		var edge: int = box.border_width_top if variation == "TickerPanel" else box.border_width_left
-		if edge < (2 if variation == "TickerPanel" else 4) or not (_near(box.border_color, HudTheme.INK) or _near(box.border_color, HudTheme.OCHRE)):
+		var valid_border: bool = _near(box.border_color, HudTheme.INK) or _near(box.border_color, HudTheme.OCHRE) or (variation == "HeaderPanelPaused" and _near(box.border_color, HudTheme.RUST_LIGHT))
+		if edge < (2 if variation == "TickerPanel" else 4) or not valid_border:
 			err = "%s lacks an ink contour" % (panel as Panel).name
 	scene.free()
 	return "ok" if err == "" else err
@@ -403,8 +404,9 @@ func test_palette_constants_match_the_design_system_tokens() -> String:
 	for k in pairs:
 		if not Color(css[k]).is_equal_approx(pairs[k]):
 			return "%s: tokens %s, HudTheme %s" % [k, css[k], pairs[k].to_html(false)]
-	if not Palette.bid_color(Palette.DEFAULT).is_equal_approx(Color(css["ag-bid"])) or not Palette.ask_color(Palette.DEFAULT).is_equal_approx(Color(css["ag-ask"])):
-		return "default bid/ask differ from tokens %s / %s" % [css["ag-bid"], css["ag-ask"]]
+	# Default ask is darkened from CSS --ag-ask (#c74d24) to #a83b18 (#237) to clear WCAG 1.4.11 >= 3.0:1 on PAPER/PAPER_DEEP.
+	if not Palette.bid_color(Palette.DEFAULT).is_equal_approx(Color(css["ag-bid"])) or not Palette.ask_color(Palette.DEFAULT).is_equal_approx(Color("a83b18")):
+		return "default bid/ask mismatch: %s / %s" % [Palette.bid_color(Palette.DEFAULT).to_html(false), Palette.ask_color(Palette.DEFAULT).to_html(false)]
 	var pal := RegEx.create_from_string("data-palette=\"(\\w+)\"\\] \\{ --ag-bid: (#\\w+); --ag-ask: (#\\w+);")
 	var f := FileAccess.open(TOKENS_DIR + "colors.css", FileAccess.READ)
 	var seen: int = 0
@@ -570,4 +572,94 @@ func test_sleep_dim_reduced_motion_toasts_mipmaps_and_wordmark_locale() -> Strin
 		return "reduced_motion left toast pop/shake active (pop=%s shake=%s)" % [str(no_pop), str(no_shake)]
 	if wm_pseudo != want_pseudo or wm_en != "SHORT THE SUN":
 		return "wordmark did not refresh on locale swap: pseudo=%s en=%s" % [wm_pseudo, wm_en]
+	return "ok"
+
+
+func test_wcag_ask_depth_bars_shadows_and_paused_header() -> String:
+	# 1. Default ask darkened to #a83b18 clears 3:1 on PAPER and PAPER_DEEP.
+	var ask_def: Color = Palette.ask_color(Palette.DEFAULT)
+	if not ask_def.is_equal_approx(Color("a83b18")):
+		return "DEFAULT ask expected #a83b18, got #%s" % ask_def.to_html(false)
+	if HudTheme.contrast(ask_def, HudTheme.PAPER) < HudTheme.MIN_GRAPHIC_CONTRAST or HudTheme.contrast(ask_def, HudTheme.PAPER_DEEP) < HudTheme.MIN_GRAPHIC_CONTRAST:
+		return "DEFAULT ask contrast below 3.0:1 on paper"
+
+	# 2. ModalPanel and AlertPanel drop blurred shadow_size = 1.
+	for v in ["ModalPanel", "AlertPanel"]:
+		var sb := HudTheme.panel_style(v) as StyleBoxFlat
+		if sb == null or sb.shadow_size != 0:
+			return "%s shadow_size should be 0 (no blur), got %s" % [v, str(sb.shadow_size if sb != null else -1)]
+
+	# 3. HeaderPanelPaused is visually distinct from FocusFrameOchre and HeaderPanel.
+	var hdr := HudTheme.panel_style("HeaderPanel") as StyleBoxFlat
+	var paused := HudTheme.panel_style("HeaderPanelPaused") as StyleBoxFlat
+	var focus_ochre := HudTheme.panel_style("FocusFrameOchre") as StyleBoxFlat
+	if _near(paused.border_color, focus_ochre.border_color):
+		return "HeaderPanelPaused border matches FocusFrameOchre"
+	if _near(paused.bg_color, hdr.bg_color):
+		return "HeaderPanelPaused bg matches running HeaderPanel"
+	if HudTheme.contrast(paused.border_color, paused.bg_color) < HudTheme.MIN_GRAPHIC_CONTRAST:
+		return "HeaderPanelPaused border contrast below 3.0:1"
+	if HudTheme.contrast(HudTheme.BONE, paused.bg_color) < HudTheme.MIN_TEXT_CONTRAST:
+		return "HeaderPanelPaused BONE text contrast below 4.5:1"
+
+	# 4. Market Board and Order Ladder depth bars use Palette colors on >= 3.0:1 tracks for every palette.
+	var scene := _scene()
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	for id in Palette.CHOICES:
+		scene.settings.set_palette(id)
+		scene._refresh_readouts()
+		var live_bars: int = 0
+		for row in scene._board["rows"]:
+			var bb: HudKit.Plate = row["bid_bar"]
+			var ab: HudKit.Plate = row["ask_bar"]
+			if not bb.visible or not ab.visible:
+				continue
+			live_bars += 1
+			if bb.bar_color != Palette.bid_color(id) or ab.bar_color != Palette.ask_color(id):
+				scene.free()
+				Palette.set_current(Palette.DEFAULT)
+				return "%s board depth bar colors do not match Palette" % id
+			if HudTheme.contrast(bb.bar_color, bb.fill) < HudTheme.MIN_GRAPHIC_CONTRAST:
+				scene.free()
+				Palette.set_current(Palette.DEFAULT)
+				return "%s board bid bar contrast %.2f < 3.0 on track" % [id, HudTheme.contrast(bb.bar_color, bb.fill)]
+			if HudTheme.contrast(ab.bar_color, ab.fill) < HudTheme.MIN_GRAPHIC_CONTRAST:
+				scene.free()
+				Palette.set_current(Palette.DEFAULT)
+				return "%s board ask bar contrast %.2f < 3.0 on track" % [id, HudTheme.contrast(ab.bar_color, ab.fill)]
+		if live_bars == 0:
+			scene.free()
+			Palette.set_current(Palette.DEFAULT)
+			return "%s market board rendered zero live depth bars" % id
+		var ladder_bars: int = 0
+		for row in scene._ladder["rows"]:
+			var lb: HudKit.Plate = row["bar"]
+			if not lb.visible:
+				continue
+			ladder_bars += 1
+			if HudTheme.contrast(lb.bar_color, lb.fill) < HudTheme.MIN_GRAPHIC_CONTRAST:
+				scene.free()
+				Palette.set_current(Palette.DEFAULT)
+				return "%s ladder bar contrast %.2f < 3.0 on track" % [id, HudTheme.contrast(lb.bar_color, lb.fill)]
+		if ladder_bars == 0:
+			scene.free()
+			Palette.set_current(Palette.DEFAULT)
+			return "%s ladder rendered zero depth bars" % id
+	scene.settings.set_palette(Palette.DEFAULT)
+	scene.free()
+
+	# 5. TitleScreen.sync_audio_buses() syncs alert volume & mute to AudioServer.
+	var title := TitleScreen.new()
+	title.settings.alert_volume = 0.4
+	title.settings.alert_mute = true
+	title.sync_audio_buses()
+	var alerts_idx: int = AudioServer.get_bus_index(TactileAudio.BUS_ALERTS)
+	var bus_ok: bool = true
+	if alerts_idx >= 0:
+		bus_ok = AudioServer.is_bus_mute(alerts_idx) and absf(AudioServer.get_bus_volume_db(alerts_idx) - linear_to_db(0.4)) < 0.05
+		AudioServer.set_bus_mute(alerts_idx, false)
+		AudioServer.set_bus_volume_db(alerts_idx, 0.0)
+	title.free()
+	if not bus_ok:
+		return "TitleScreen.sync_audio_buses() did not sync Alerts bus"
 	return "ok"

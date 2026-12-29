@@ -106,6 +106,7 @@ func build_screen() -> void:
 	_build_settings_panel()
 	_apply_crt()
 	_apply_title_scale()
+	sync_audio_buses()
 	_last_locale = Loc.current()
 	_continue_button.disabled = not has_usable_run()
 	_focus_first()
@@ -514,10 +515,19 @@ func _refresh_settings() -> void:
 		_settings_view.refresh()
 
 
+## Syncs the player's alert volume and mute settings to the AudioServer Alerts bus.
+func sync_audio_buses() -> void:
+	var idx: int = AudioServer.get_bus_index(TactileAudio.BUS_ALERTS)
+	if idx >= 0:
+		AudioServer.set_bus_volume_db(idx, linear_to_db(maxf(0.0001, settings.alert_volume)))
+		AudioServer.set_bus_mute(idx, settings.alert_mute)
+
+
 func _on_settings_changed() -> void:
 	settings.apply_all(not _locale_pinned_by_env())
 	if _sync_settings_display():
 		_layout_settings_panel()
+	sync_audio_buses()
 	_apply_crt()
 	_sync_drift()
 	if save_store != null:

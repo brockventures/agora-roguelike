@@ -19,9 +19,9 @@ const BID_GLYPH: String = "+"
 const ASK_GLYPH: String = "-"
 
 const _COLORS: Dictionary = {
-	# Default: the HUD's oxidized teal for bids, rust red for asks (#105). Hex values are
-	# the design system's tokens/colors.css --ag-bid / --ag-ask.
-	DEFAULT: {"bid": Color("1a6b75"), "ask": Color("c74d24")},
+	# Default: oxidized teal for bids, darkened rust red for asks (#105, #237) so both
+	# clear WCAG 1.4.11 >= 3.0:1 on PAPER (3.91 / 4.03) and PAPER_DEEP (3.39 / 3.50).
+	DEFAULT: {"bid": Color("1a6b75"), "ask": Color("a83b18")},
 	# Okabe-Ito sky blue 56B4E9 and orange E69F00.
 	DEUTERANOPIA: {"bid": Color("56B4E9"), "ask": Color("E69F00")},
 	# Okabe-Ito sky blue 56B4E9 and yellow F0E442 (red is dark to a protanope).

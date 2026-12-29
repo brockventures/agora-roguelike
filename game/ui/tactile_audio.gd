@@ -140,6 +140,14 @@ const MIN_COOLDOWN_MSEC: int = 25
 var sound_last_played_msec: Dictionary = {}
 var _time_offset_msec: int = 0
 
+## Same-frame burst stagger to prevent simultaneous attack-transient stacking
+const BURST_WINDOW_MSEC: int = 8
+const BURST_STAGGER_MSEC: int = 35
+const MAX_BURST_STAGGER: int = 3
+var _last_any_played_msec: int = -100000
+var _burst_count: int = 0
+var last_stagger_msec: int = 0
+
 ## Ambient pad state. The pad stream is rendered at PAD_BASE_HZ; the stage
 ## frequency sets its pitch_scale. All stage pitches stay mid-range (see
 ## DRONE_STAGE_HZ), well above the old 41-110 Hz sub-bass drone.
@@ -186,6 +194,8 @@ func play_sfx(sound_id: String, pitch_scale: float = 1.0, volume_offset_db: floa
 	var bus_name := get_sound_bus(sound_id)
 	if is_bus_muted(bus_name) or is_bus_muted(BUS_MASTER):
 		return false
+	if get_bus_volume(bus_name) <= 0.0 or (bus_name != BUS_MASTER and get_bus_volume(BUS_MASTER) <= 0.0):
+		return false
 
 	# Enforce rate-limiting cooldown per sound_id against wall-clock time
 	var now_ms: int = get_current_time_msec()
@@ -193,6 +203,16 @@ func play_sfx(sound_id: String, pitch_scale: float = 1.0, volume_offset_db: floa
 	if (now_ms - last_ms) < MIN_COOLDOWN_MSEC:
 		return false
 	sound_last_played_msec[sound_id] = now_ms
+
+	# Stagger same-frame burst SFX so simultaneous attacks do not stack/clip
+	var stagger_ms: int = 0
+	if now_ms >= _last_any_played_msec and (now_ms - _last_any_played_msec) < BURST_WINDOW_MSEC:
+		_burst_count = mini(_burst_count + 1, MAX_BURST_STAGGER)
+		stagger_ms = _burst_count * BURST_STAGGER_MSEC
+	else:
+		_burst_count = 0
+		_last_any_played_msec = now_ms
+	last_stagger_msec = stagger_ms
 
 	# Calculate volume in dB from bus linear volume + offset
 	var base_db: float = get_bus_base_db(bus_name)
@@ -212,7 +232,8 @@ func play_sfx(sound_id: String, pitch_scale: float = 1.0, volume_offset_db: floa
 		"sound_id": sound_id,
 		"bus": bus_name,
 		"volume_db": snappedf(final_db, 0.1),
-		"pitch": snappedf(final_pitch, 0.01)
+		"pitch": snappedf(final_pitch, 0.01),
+		"stagger_ms": stagger_ms,
 	}
 	recent_sound_events.push_front(event)
 	if recent_sound_events.size() > 20:
@@ -498,38 +519,53 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		ROUND_PULSE:
-			# Tactile round commit double-pulse (80ms, 180Hz -> 270Hz)
+			# Tactile round commit double-pulse (80ms, 180Hz -> 270Hz), phase-continuous
 			sample_count = 1764
+			var phase: float = 0.0
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
 				var second: bool = t >= 0.04
 				var tn := t - (0.04 if second else 0.0)
 				var freq := 270.0 if second else 180.0
-				var env := exp(-tn * 45.0)
-				var val := int(sin(t * TAU * freq) * env * 22000.0)
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, tn * 400.0)
+				var seg_fade := minf(1.0, maxf(0.0, 0.04 - tn) * 400.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 110.0)
+				var env := attack * seg_fade * fade * exp(-tn * 45.0)
+				var val := clampi(int(sin(phase) * env * 22000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		TRANSIT_BURN:
-			# Orbital thruster ignition sweep (180ms, 110Hz -> 240Hz harmonic swell)
+			# Orbital thruster ignition sweep (180ms, 110Hz -> 240Hz harmonic swell), phase-continuous
 			sample_count = 3969
+			var phase: float = 0.0
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
-				var freq := 110.0 + (130.0 * (t / 0.18))
-				var env := sin((t / 0.18) * PI) * exp(-t * 6.0)
-				var wave := 0.7 * sin(t * TAU * freq) + 0.3 * sin(t * TAU * freq * 1.5)
-				var val := int(wave * env * 22000.0)
+				var p := clampf(t / 0.18, 0.0, 1.0)
+				var freq := 110.0 + 130.0 * p
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, t * 250.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 160.0)
+				var env := attack * fade * sin(p * PI) * exp(-t * 6.0)
+				var wave := 0.7 * sin(phase) + 0.3 * sin(phase * 1.5)
+				var val := clampi(int(wave * env * 22000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		PIRATE_RAID:
-			# Interdiction dual-staccato siren pulse (200ms, 740Hz / 554Hz)
+			# Interdiction dual-staccato siren pulse (200ms, 740Hz / 554Hz), phase-continuous
 			sample_count = 4410
+			var phase: float = 0.0
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
 				var second: bool = t >= 0.10
 				var tn := t - (0.10 if second else 0.0)
 				var freq := 554.37 if second else 740.0
-				var env := exp(-tn * 18.0)
-				var val := int(sin(t * TAU * freq) * env * 23000.0)
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, tn * 400.0)
+				var seg_fade := minf(1.0, maxf(0.0, 0.10 - tn) * 300.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 160.0)
+				var env := attack * seg_fade * fade * exp(-tn * 18.0)
+				var val := clampi(int(sin(phase) * env * 23000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		BARON_TAKEOVER:
@@ -561,13 +597,16 @@ func get_or_generate_waveform(sound_id: String) -> AudioStreamWAV:
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		ALARM_CRITICAL:
-			# One-shot emergency dual-tone pulse (120ms), faded out so it ends without a click
+			# One-shot emergency dual-tone pulse (120ms), phase-continuous with smooth attack/release
 			sample_count = 2646
+			var phase: float = 0.0
 			for i in range(sample_count):
 				var t := float(i) / 22050.0
 				var freq := 880.0 if (int(t * 16.0) % 2 == 0) else 660.0
-				var fade := minf(1.0, float(sample_count - i) / 220.0)
-				var val := int(sin(t * TAU * freq) * fade * 22000.0)
+				phase += TAU * freq / 22050.0
+				var attack := minf(1.0, t * 400.0)
+				var fade := minf(1.0, float(sample_count - 1 - i) / 220.0)
+				var val := clampi(int(sin(phase) * attack * fade * 22000.0), -32767, 32767)
 				raw_bytes.append(val & 0xFF)
 				raw_bytes.append((val >> 8) & 0xFF)
 		ALARM_WARNING:

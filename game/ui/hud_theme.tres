@@ -35,12 +35,12 @@ border_width_bottom = 4
 border_color = Color(0.1098, 0.1020, 0.0902, 1)
 
 [sub_resource type="StyleBoxFlat" id="plate_paused"]
-bg_color = Color(0.1725, 0.2078, 0.2314, 1)
+bg_color = Color(0.1412, 0.1294, 0.0941, 1)
 border_width_left = 4
 border_width_top = 4
 border_width_right = 4
-border_width_bottom = 4
-border_color = Color(0.7882, 0.6039, 0.1804, 1)
+border_width_bottom = 6
+border_color = Color(0.9098, 0.5804, 0.4314, 1)
 
 [sub_resource type="StyleBoxFlat" id="modal"]
 bg_color = Color(0.1725, 0.2078, 0.2314, 1)
@@ -50,7 +50,7 @@ border_width_right = 4
 border_width_bottom = 4
 border_color = Color(0.1098, 0.1020, 0.0902, 1)
 shadow_color = Color(0.1098, 0.1020, 0.0902, 1)
-shadow_size = 1
+shadow_size = 0
 shadow_offset = Vector2(4, 4)
 
 [sub_resource type="StyleBoxFlat" id="alert"]
@@ -61,7 +61,7 @@ border_width_right = 4
 border_width_bottom = 4
 border_color = Color(0.1098, 0.1020, 0.0902, 1)
 shadow_color = Color(0.1098, 0.1020, 0.0902, 1)
-shadow_size = 1
+shadow_size = 0
 shadow_offset = Vector2(4, 4)
 
 [sub_resource type="StyleBoxFlat" id="frame_rust"]

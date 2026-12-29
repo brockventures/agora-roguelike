@@ -635,15 +635,31 @@ func _on_sound_played(sound_id: String, bus: String, volume_db: float, pitch: fl
 	if not should_route_to_sfx(sound_id) or not is_inside_tree():
 		return
 	var priority: bool = tactile_audio.is_priority_sound(sound_id)
+	var stream: AudioStreamWAV = tactile_audio.get_or_generate_waveform(sound_id)
+	var bus_target: String = _bus_or_master(bus)
+	# The AudioServer bus applies the model's bus/master volume; only the offset
+	# (and pitch jitter) belongs on the player. Without the bus, keep the full dB.
+	var play_db: float = volume_db - (tactile_audio.get_bus_base_db(bus) if AudioServer.get_bus_index(bus) >= 0 else 0.0)
+	var stagger_ms: int = tactile_audio.last_stagger_msec
+	if stagger_ms > 0 and get_tree() != null:
+		var epoch: int = audio_rearm_count
+		get_tree().create_timer(float(stagger_ms) / 1000.0).timeout.connect(func() -> void:
+			if epoch != audio_rearm_count or not is_inside_tree():
+				return
+			_play_sfx_now(priority, stream, bus_target, play_db, pitch)
+		)
+		return
+	_play_sfx_now(priority, stream, bus_target, play_db, pitch)
+
+
+func _play_sfx_now(priority: bool, stream: AudioStreamWAV, bus_target: String, play_db: float, pitch: float) -> void:
 	var v: int = pick_sfx_voice(priority)
 	if v < 0:
 		return
 	var p: AudioStreamPlayer = sfx_players[v]
-	p.stream = tactile_audio.get_or_generate_waveform(sound_id)
-	p.bus = _bus_or_master(bus)
-	# The AudioServer bus applies the model's bus/master volume; only the offset
-	# (and pitch jitter) belongs on the player. Without the bus, keep the full dB.
-	p.volume_db = volume_db - (tactile_audio.get_bus_base_db(bus) if AudioServer.get_bus_index(bus) >= 0 else 0.0)
+	p.stream = stream
+	p.bus = bus_target
+	p.volume_db = play_db
 	p.pitch_scale = pitch
 	p.play()
 	_voice_counter += 1
@@ -1936,6 +1952,13 @@ static func _ink_on(fill: Color) -> Color:
 	return HudTheme.INK if HudTheme.contrast(HudTheme.INK, fill) >= HudTheme.contrast(HudTheme.BONE, fill) else HudTheme.BONE
 
 
+## High-contrast track colour behind a bid/ask depth bar (WCAG 1.4.11 >= 3.0:1).
+## Uses SLATE for bright Okabe-Ito colorblind fills (5.42..9.46:1) and PAPER for
+## dark default fills (3.91..4.03:1).
+static func _depth_bar_track(fill: Color) -> Color:
+	return HudTheme.SLATE if HudTheme.contrast(fill, HudTheme.SLATE) >= HudTheme.contrast(fill, HudTheme.PAPER) else HudTheme.PAPER
+
+
 ## A book maker's display name, through Loc: the default Ares Heavy or a baron
 ## from the attached world's registry.
 func _maker_name(id: String) -> String:
@@ -2080,6 +2103,7 @@ func _refresh_ladder() -> void:
 		var bar: HudKit.Plate = row["bar"]
 		bar.position = Vector2(x, y + (row_h - 14.0) * 0.5)
 		bar.size = Vector2(w_bar, 14.0)
+		bar.fill = _depth_bar_track(col)
 		bar.bar_frac = float(data["quantity"]) / maxq
 		bar.bar_color = col
 		bar.queue_redraw()
@@ -2630,6 +2654,8 @@ func _build_board() -> void:
 			"chip": kit.tag(p, "BoardTag%d" % i),
 			"bid": kit.label(p, "BoardBid%d" % i, HudTheme.ROLE_READOUT, 17, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
 			"ask": kit.label(p, "BoardAsk%d" % i, HudTheme.ROLE_READOUT, 17, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
+			"bid_bar": kit.plate(p, Rect2(), HudTheme.SLATE, HudTheme.INK, 1.0),
+			"ask_bar": kit.plate(p, Rect2(), HudTheme.SLATE, HudTheme.INK, 1.0),
 		})
 	_board["rows"] = rows
 
@@ -2643,6 +2669,10 @@ func _refresh_board() -> void:
 			var lad: Dictionary = loop.market.ladder(st, c, 1)
 			e["bid"] = float(lad["best_bid"])
 			e["ask"] = float(lad["best_ask"])
+			var lad_bids: Array = lad.get("bids", [])
+			var lad_asks: Array = lad.get("asks", [])
+			e["bid_qty"] = float(lad_bids[0].get("quantity", 0)) if not lad_bids.is_empty() else 0.0
+			e["ask_qty"] = float(lad_asks[0].get("quantity", 0)) if not lad_asks.is_empty() else 0.0
 			var crisis_tag: String = loop.crisis_deck.tag_for(st, c) if loop.crisis_deck != null else ""
 			var tag: String = crisis_tag
 			# A squeezed, hoarded or auctioned book shows that tag in place of its pipeline tag
@@ -2749,6 +2779,10 @@ func _refresh_board() -> void:
 	cn.size.x = maxf(0.0, x_bid - name_x - 8.0)
 	var name_w: float = x_bid - 8.0 - name_x
 	var row_pad_v: float = 3.0 if tight else 5.0
+	var maxq: float = 1.0
+	for en in entries:
+		if bool(en["live"]):
+			maxq = maxf(maxq, maxf(float(en.get("bid_qty", 0.0)), float(en.get("ask_qty", 0.0))))
 	for i in rows.size():
 		var r: Dictionary = rows[i]
 		var e: Dictionary = entries[i]
@@ -2809,6 +2843,28 @@ func _refresh_board() -> void:
 		bidl.size = Vector2(w_px, vh)
 		askl.position = Vector2(x_ask, y + row_pad_v)
 		askl.size = Vector2(w_px, vh)
+		var bar_h: float = 5.0 if tight else 6.0
+		var live_row: bool = bool(e["live"])
+		var bid_bar: HudKit.Plate = r["bid_bar"]
+		var ask_bar: HudKit.Plate = r["ask_bar"]
+		bid_bar.visible = live_row
+		ask_bar.visible = live_row
+		if live_row:
+			rh = maxf(rh, row_pad_v + vh + 1.0 + bar_h + 2.0)
+			var bid_col: Color = Palette.bid_color()
+			var ask_col: Color = Palette.ask_color()
+			bid_bar.position = Vector2(x_bid, y + row_pad_v + vh + 1.0)
+			bid_bar.size = Vector2(w_px, bar_h)
+			bid_bar.fill = _depth_bar_track(bid_col)
+			bid_bar.bar_color = bid_col
+			bid_bar.bar_frac = float(e.get("bid_qty", 0.0)) / maxq
+			bid_bar.queue_redraw()
+			ask_bar.position = Vector2(x_ask, y + row_pad_v + vh + 1.0)
+			ask_bar.size = Vector2(w_px, bar_h)
+			ask_bar.fill = _depth_bar_track(ask_col)
+			ask_bar.bar_color = ask_col
+			ask_bar.bar_frac = float(e.get("ask_qty", 0.0)) / maxq
+			ask_bar.queue_redraw()
 		if sel:
 			_board["sel_rect"] = Rect2(x0, y, w, rh)
 		y += rh + (2.0 if tight else 4.0)
@@ -3884,9 +3940,13 @@ func _map_depth(p: Vector2) -> float:
 
 
 ## A dashed ring (the MapNode "docked" ring: 8 on, 6 off).
+## Strokes below WCAG 1.4.11 (3:1) against the paper ground receive a heavy INK
+## casing so the ring remains clearly readable on PAPER and PAPER_DEEP.
 func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: float, march_px: float = 0.0) -> void:
 	var step: float = (8.0 + 6.0) / radius
 	var on: float = 8.0 / radius
+	var needs_casing: bool = HudTheme.contrast(color, HudTheme.PAPER_DEEP) < HudTheme.MIN_GRAPHIC_CONTRAST
+	var pad_a: float = 2.0 / radius
 	# The march slides the pattern along the ring (stroke-dashoffset); one dash behind the
 	# start keeps the seam covered. Clamp every segment strictly to [0.0, TAU] so wrapped
 	# dashes never double-draw over the 3-o'clock seam.
@@ -3895,6 +3955,8 @@ func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: floa
 		var seg_start: float = maxf(a, 0.0)
 		var seg_end: float = minf(a + on, TAU)
 		if seg_end > seg_start:
+			if needs_casing:
+				tactical_map_panel.draw_arc(center, radius, maxf(0.0, seg_start - pad_a), minf(TAU, seg_end + pad_a), 6, HudTheme.INK, width + 4.0, true)
 			tactical_map_panel.draw_arc(center, radius, seg_start, seg_end, 6, color, width, true)
 		a += step
 
@@ -4289,7 +4351,7 @@ func _refresh_readouts() -> void:
 		_refresh_board()
 	if fleet_panel.visible:
 		_refresh_fleet()
-	# A paused game wears an ochre header contour.
+	# A paused game wears a distinct warm-slate plate and rust-light contour (separate from FocusFrameOchre).
 	var header_variation: String = "HeaderPanelPaused" if controller.sim_clock.paused else "HeaderPanel"
 	if String(header_panel.theme_type_variation) != header_variation:
 		HudTheme.style_panel(header_panel, header_variation)

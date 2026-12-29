@@ -445,3 +445,64 @@ func test_round_advance_no_duplicate_market_bell() -> String:
 	if recent.is_empty() or str(recent[0].get("key", "")) != "HL_REFINANCE":
 		return "round 4 should still post HL_REFINANCE headline, got %s" % str(recent)
 	return "ok"
+
+
+func _sample_at(pcm: PackedByteArray, idx: int) -> int:
+	var v: int = pcm[idx * 2] | (pcm[idx * 2 + 1] << 8)
+	return v - 65536 if v >= 32768 else v
+
+
+func test_phase_continuous_envelopes_zero_volume_guard_and_burst_stagger() -> String:
+	var audio := TactileAudio.new()
+	# 1. Phase-continuous waveforms with smooth attack/release (no click/pop step jumps).
+	var limits: Dictionary = {
+		TactileAudio.ALARM_CRITICAL: 6500,
+		TactileAudio.ROUND_PULSE: 2500,
+		TactileAudio.PIRATE_RAID: 6000,
+		TactileAudio.TRANSIT_BURN: 2500,
+	}
+	for sid in limits:
+		var wav: AudioStreamWAV = audio.get_or_generate_waveform(sid)
+		var count: int = wav.data.size() / 2
+		if count < 100:
+			return "%s waveform too short: %d samples" % [sid, count]
+		var first_abs: int = absi(_sample_at(wav.data, 0))
+		var last_abs: int = absi(_sample_at(wav.data, count - 1))
+		if first_abs > 100 or last_abs > 100:
+			return "%s missing smooth attack/release envelope (first=%d last=%d)" % [sid, first_abs, last_abs]
+		var max_delta: int = 0
+		var prev: int = _sample_at(wav.data, 0)
+		for i in range(1, count):
+			var cur: int = _sample_at(wav.data, i)
+			max_delta = maxi(max_delta, absi(cur - prev))
+			prev = cur
+		if max_delta > int(limits[sid]):
+			return "%s has phase/envelope step jump: max_delta=%d > %d" % [sid, max_delta, int(limits[sid])]
+		if _pcm_rms(wav.data) < 1000.0:
+			return "%s RMS too low after envelope fix: %.1f" % [sid, _pcm_rms(wav.data)]
+
+	# 2. Zero bus volume skips play_sfx() cleanly.
+	var emitted: Array = []
+	audio.sound_played.connect(func(id, _bus, _db, _p): emitted.append(id))
+	audio.set_bus_volume(TactileAudio.BUS_UI, 0.0)
+	if audio.play_sfx(TactileAudio.KEY_CLICK_DOWN):
+		return "play_sfx should return false when UI bus volume is 0.0"
+	audio.set_bus_volume(TactileAudio.BUS_UI, 0.85)
+	audio.set_bus_volume(TactileAudio.BUS_MASTER, 0.0)
+	if audio.play_sfx(TactileAudio.MARKET_BELL):
+		return "play_sfx should return false when Master bus volume is 0.0"
+	if not emitted.is_empty() or audio.sounds_played_count != 0:
+		return "zero-volume play_sfx emitted events: %s" % str(emitted)
+	audio.set_bus_volume(TactileAudio.BUS_MASTER, 1.0)
+
+	# 3. Same-frame burst SFX stagger progressively and reset after burst window.
+	if not audio.play_sfx(TactileAudio.TRANSIT_BURN) or audio.last_stagger_msec != 0:
+		return "first burst sound should have stagger_ms=0, got %d" % audio.last_stagger_msec
+	if not audio.play_sfx(TactileAudio.TICKER_BLIP) or audio.last_stagger_msec != TactileAudio.BURST_STAGGER_MSEC:
+		return "second burst sound should stagger by %dms, got %d" % [TactileAudio.BURST_STAGGER_MSEC, audio.last_stagger_msec]
+	if not audio.play_sfx(TactileAudio.ORDER_BUY) or audio.last_stagger_msec != TactileAudio.BURST_STAGGER_MSEC * 2:
+		return "third burst sound should stagger by %dms, got %d" % [TactileAudio.BURST_STAGGER_MSEC * 2, audio.last_stagger_msec]
+	audio.advance_time(0.05)
+	if not audio.play_sfx(TactileAudio.KEY_CLICK_DOWN) or audio.last_stagger_msec != 0:
+		return "post-window sound should reset stagger_ms to 0, got %d" % audio.last_stagger_msec
+	return "ok"
