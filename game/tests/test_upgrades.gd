@@ -254,3 +254,42 @@ func test_core_run_controller_bankruptcy_forfeits_upgrades_and_capacity() -> Str
 	if RunSave.capture(rc, StationMarket.new(), Bags.new()).has("upgrades"):
 		return "forfeited upgrades must not be serialized in RunSave.capture()"
 	return "ok"
+
+
+func test_buy_upgrade_would_bankrupt_guard() -> String:
+	var ctx := _loop(246)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	var price: int = Upgrades.price_for_tier(Upgrades.ID_CARGO_HOLD, 1)  # 2500 CR
+	# Solvent before purchase (liquidation = 3000 CR, debt = 2000 CR).
+	# After spending 2500 CR with 50% hull haircut: cr=500 + hull/2=1250 -> 1750 < 2000 => insolvent!
+	rc.cr = 3000
+	rc.doomsday.clear_debt()
+	rc.doomsday.add_principal(2000)
+	if bool(rc.assess()["insolvent"]):
+		return "fixture must start solvent"
+	var direct: Dictionary = rc.buy_upgrade(Upgrades.ID_CARGO_HOLD)
+	if bool(direct.get("ok", true)) or str(direct.get("reason", "")) != "WOULD_BANKRUPT":
+		return "expected WOULD_BANKRUPT from buy_upgrade, got %s" % str(direct)
+	if rc.cr != 3000 or rc.upgrades != null or rc.cargo_capacity != RunController.DEFAULT_CARGO_CAPACITY:
+		return "refused buy_upgrade mutated controller state"
+	if int(rc.ships[0].get("hull_value_cr", 0)) != 0:
+		return "refused buy_upgrade mutated hull_value_cr: %s" % str(rc.ships[0])
+	# Verify M0Loop delegates to controller.buy_upgrade and surfaces WOULD_BANKRUPT.
+	lp.set_tab(M0Loop.Tab.FLEET)
+	if lp.buy_selected_upgrade() or lp.last_upgrade_reason != "WOULD_BANKRUPT":
+		return "M0Loop.buy_selected_upgrade did not enforce WOULD_BANKRUPT: reason=%s" % lp.last_upgrade_reason
+	# Raise CR so post-haircut liquidation value (250 + 1250? no, 1000 + 1250 = 2250 >= 2000) stays solvent.
+	rc.cr = 3500
+	var bought_events: Array = []
+	rc.upgrade_purchased.connect(func(id: String, tier: int, p: int): bought_events.append([id, tier, p]))
+	var ok_res: Dictionary = rc.buy_upgrade(Upgrades.ID_CARGO_HOLD)
+	if not bool(ok_res.get("ok", false)) or rc.cr != 3500 - price:
+		return "expected solvent buy_upgrade to succeed: %s cr=%d" % [str(ok_res), rc.cr]
+	if bool(rc.assess()["insolvent"]):
+		return "approved buy_upgrade must leave corp solvent"
+	if int(rc.ships[0].get("hull_value_cr", 0)) != price or rc.cargo_capacity != RunController.DEFAULT_CARGO_CAPACITY + Upgrades.cargo_bonus_for_tier(1):
+		return "approved buy_upgrade did not capitalize hull or raise capacity"
+	if bought_events.size() != 1 or bought_events[0] != [Upgrades.ID_CARGO_HOLD, 1, price]:
+		return "upgrade_purchased signal mismatch: %s" % str(bought_events)
+	return "ok"

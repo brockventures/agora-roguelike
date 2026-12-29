@@ -77,7 +77,7 @@ func test_counter_strategy_bribe() -> String:
 		return "50,000 CR should satisfy 45,000 base bribe cost"
 
 	# With regulatory perk: 25% discount -> 33,750 CR
-	rc.perk_modifiers["corrupt_regulator"] = true
+	rc.profile.add_unlock("corrupt_regulator")
 	var discounted: int = rc.sovereign.get_bribe_cost(true)
 	if discounted != 33750:
 		return "expected discounted bribe cost 33,750, got %d" % discounted
@@ -119,7 +119,7 @@ func test_counter_strategy_debt_choke() -> String:
 		return "should not be able to debt choke with 10k debt"
 
 	# With debt leverage perk (threshold 20,000, discounted cost 18,750)
-	rc.perk_modifiers["hostile_buyout_line"] = true
+	rc.profile.add_unlock("hostile_buyout_line")
 	if not rc.has_debt_leverage():
 		return "expected has_debt_leverage() to be true"
 	if rc.sovereign.can_debt_choke(rc.cr, rc.doomsday.principal_debt, true):
@@ -168,7 +168,7 @@ func test_counter_strategy_privatize_and_victory() -> String:
 		return "80,000 CR should satisfy 75,000 base privatize cost"
 
 	# With buyout perk: 33.33% discount -> 50,002 CR
-	rc.perk_modifiers["hostile_buyout_line"] = true
+	rc.profile.add_unlock("hostile_buyout_line")
 	var discounted: int = rc.sovereign.get_privatize_cost(true)
 	if discounted > 51000:
 		return "expected discounted privatize cost ~50,000 CR, got %d" % discounted
@@ -230,7 +230,7 @@ func test_sovereign_save_load_roundtrip() -> String:
 
 
 func test_m0_loop_sovereign_overlay_actions() -> String:
-	var rc := _make_monopoly_rc(60000, 30000)
+	var rc := _make_monopoly_rc(75000, 30000)
 	var hud := OrbitalHUD.new(rc)
 	var loop := M0Loop.new(hud)
 
@@ -393,4 +393,37 @@ func test_real_golden_parachutes_unlocks_grant_sovereign_discounts() -> String:
 	var bare_next: RunController = bare_lp.start_next_run()
 	if bare_next == null or bare_next.sovereign_enabled:
 		return "bare M0Loop without sovereign must not gain sovereign_enabled on start_next_run()"
+	return "ok"
+
+
+func test_sovereign_dead_perk_modifiers_ignored_and_would_bankrupt_guards() -> String:
+	# Dead unlock-id keys in perk_modifiers must not grant sovereign perks.
+	var rc := _make_monopoly_rc(100000, 0)
+	rc.perk_modifiers["corrupt_regulator"] = true
+	rc.perk_modifiers["hostile_buyout_line"] = true
+	if rc.has_regulatory_perk() or rc.has_debt_leverage() or rc.has_buyout_perk():
+		return "dead perk_modifiers keys must not grant sovereign perks"
+
+	# Bribe WOULD_BANKRUPT guard: CR 45000 >= cost 45000, debt 1000 -> post-bribe cr=0 < debt=1000.
+	var rc_bribe := _make_monopoly_rc(45000, 1000)
+	rc_bribe.open_rescue()
+	if bool(rc_bribe.assess()["insolvent"]):
+		return "bribe fixture must start solvent"
+	if rc_bribe.resolve_sovereign_bribe():
+		return "resolve_sovereign_bribe must refuse when post-bribe state would be insolvent"
+	if rc_bribe.cr != 45000 or not rc_bribe.sovereign.is_active():
+		return "refused bribe mutated state"
+
+	# Debt choke WOULD_BANKRUPT guard: when cost exceeds relief and pushes CR below remaining debt.
+	var rc_choke := _make_monopoly_rc(36000, 35000)
+	rc_choke.open_rescue()
+	rc_choke.sovereign.debt_choke_cost_cr = 36000
+	rc_choke.sovereign.debt_choke_required_debt = 35000
+	rc_choke.doomsday.accrued_interest = 500
+	if bool(rc_choke.assess()["insolvent"]):
+		return "choke fixture must start solvent"
+	if rc_choke.resolve_sovereign_debt_choke():
+		return "resolve_sovereign_debt_choke must refuse when post-choke state would be insolvent"
+	if rc_choke.cr != 36000 or rc_choke.doomsday.principal_debt != 35000 or not rc_choke.sovereign.is_active():
+		return "refused debt choke mutated state"
 	return "ok"

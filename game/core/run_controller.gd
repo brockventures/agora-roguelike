@@ -342,6 +342,11 @@ var _banked_corp: int = 0
 var severance_award: int = 0
 ## Barons this corp held when it was banked (Epic 3 task 9); saved only when non-zero.
 var barons_broken_award: int = 0
+## Baron ids already awarded SEVERANCE_PER_BARON in this run (prevents Ch.11 retake farming).
+## Saved only when non-empty.
+var _barons_scored: Array[String] = []
+## Transient salvage-claim tracker used only when crisis_deck is null.
+var _salvage_claimed_fallback: Dictionary = {}
 ## rounds_survived_award: rounds survived by this corp when it ended, for Severance (#97).
 var rounds_survived_award: int = 0
 ## Transient: the monopoly signal fired for this corp (derived from holders, not saved).
@@ -540,6 +545,9 @@ func resolve_crisis_dilemma(choice: String) -> Dictionary:
 					break
 		if c.is_empty():
 			return {"ok": false, "reason": "NO_ACTIVE_SHORTAGE"}
+		var target_station: String = str(c.get("station", "")).strip_edges().to_lower()
+		if target_station != "" and target_station != "*" and docked_at.strip_edges().to_lower() != target_station:
+			return {"ok": false, "reason": "WRONG_STATION", "station": target_station}
 		var dil: Dictionary = crisis_deck.dilemma_for(str(c.get("id", "")))
 		var com: String = str(c.get("commodity", ""))
 		var need_qty: int = int(dil.get("relieve_qty", 5))
@@ -570,15 +578,82 @@ func resolve_crisis_dilemma(choice: String) -> Dictionary:
 		}
 	return {"ok": false, "reason": "INVALID_CHOICE"}
 
-## Resolves a derelict salvage beacon encounter and applies delta_cr to liquid CR (#218).
+## Fits the next tier of ship upgrade `upg_id` while docked (#214, #246).
+## Evaluates the post-purchase snapshot (CR spent and price capitalized into hull_value_cr)
+## through Chapter11.assess so the 50% hull haircut cannot trigger instant Chapter 11.
+func buy_upgrade(upg_id: String) -> Dictionary:
+	var tiers: Dictionary = upgrades.tiers if upgrades != null else {}
+	var docked: bool = not is_in_transit() and docked_at != ""
+	var over: bool = is_run_over() or pending_bankruptcy
+	var check: Dictionary = Upgrades.can_buy_for(tiers, upg_id, get_current_round(), cr, docked, over)
+	if not bool(check.get("ok", false)):
+		return check
+	var price: int = int(check.get("price", 0))
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - price
+	var snap_ships: Array = snap.get("ships", [])
+	if not snap_ships.is_empty() and snap_ships[0] is Dictionary:
+		snap_ships[0]["hull_value_cr"] = maxi(0, int(snap_ships[0].get("hull_value_cr", 0)) + price)
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		check["ok"] = false
+		check["reason"] = "WOULD_BANKRUPT"
+		return check
+	if upgrades == null:
+		upgrades = Upgrades.new()
+	var rec: Dictionary = upgrades.record_purchase(upg_id, get_current_round())
+	if rec.is_empty():
+		check["ok"] = false
+		check["reason"] = "UNKNOWN_UPGRADE"
+		return check
+	var actual_price: int = int(rec["price"])
+	var cargo_delta: int = int(rec.get("cargo_delta", 0))
+	cr -= actual_price
+	if cargo_delta != 0:
+		cargo_capacity = maxi(1, cargo_capacity + cargo_delta)
+	if not ships.is_empty() and ships[0] is Dictionary:
+		ships[0]["hull_value_cr"] = maxi(0, int(ships[0].get("hull_value_cr", 0)) + actual_price)
+	_track_peak(assess())
+	upgrade_purchased.emit(str(rec["id"]), int(rec["tier"]), actual_price)
+	check["ok"] = true
+	check["reason"] = ""
+	check["id"] = str(rec["id"])
+	check["tier"] = int(rec["tier"])
+	check["price"] = actual_price
+	check["cargo_delta"] = cargo_delta
+	return check
+
+## Resolves a derelict salvage beacon encounter and applies delta_cr/cargo_qty (#218, #246).
 func resolve_salvage_encounter(choice: String, station: String = "earth") -> Dictionary:
 	var deck: CrisisDeck = crisis_deck if crisis_deck != null else CrisisDeck.new(run_seed)
+	if crisis_deck == null:
+		deck.salvage_claimed = _salvage_claimed_fallback
 	var res: Dictionary = deck.resolve_salvage_beacon(choice, get_current_round(), station)
+	if not bool(res.get("ok", false)):
+		return res
 	var delta_cr: int = int(res.get("delta_cr", 0))
-	if delta_cr != 0:
-		cr = maxi(0, cr + delta_cr)
-		if delta_cr > 0:
-			_track_peak(assess())
+	if delta_cr > 0:
+		cr += delta_cr
+	elif delta_cr < 0:
+		var owed: int = -delta_cr
+		var paid: int = mini(owed, maxi(0, cr))
+		cr -= paid
+		var shortfall: int = owed - paid
+		if shortfall > 0 and doomsday != null:
+			doomsday.add_principal(shortfall)
+			res["shortfall_cr"] = shortfall
+		res["paid_cr"] = paid
+	var cargo_qty: int = int(res.get("cargo_qty", 0))
+	if cargo_qty > 0:
+		var fit_qty: int = mini(cargo_qty, get_remaining_cargo_capacity())
+		res["cargo_added"] = fit_qty
+		if fit_qty > 0:
+			var salvage_com: String = str(res.get("cargo_commodity", "ORE"))
+			if not Transit.COMMODITIES.has(salvage_com):
+				salvage_com = "ORE"
+			cargo[salvage_com] = int(cargo.get(salvage_com, 0)) + fit_qty
+			res["cargo_commodity"] = salvage_com
+	if delta_cr > 0 or int(res.get("cargo_added", 0)) > 0:
+		_track_peak(assess())
 	return res
 
 ## Net worth in CR: liquidation value minus total debt. May be negative.
@@ -711,8 +786,18 @@ func _bank_corp(reason: String, lost: Dictionary, filings: int, p_next_seed: int
 	end_reason = reason
 	profile.runs_completed += 1
 	# Breaking a baron = holding it as the corp ends. Counted here, before a filing's
-	# forfeit reverts the holdings, once per corp (the _banked_corp guard above).
-	barons_broken_award = world.held_by(Takeover.PLAYER).size() if world != null else 0
+	# forfeit reverts the holdings, once per corp (the _banked_corp guard above), and
+	# at most once per baron_id per run (_barons_scored prevents Ch.11 retake farming).
+	var held_ids: Array = world.held_by(Takeover.PLAYER) if world != null else []
+	var newly_broken: int = 0
+	for bid in held_ids:
+		var bid_str: String = str(bid)
+		if not _barons_scored.has(bid_str):
+			_barons_scored.append(bid_str)
+			newly_broken += 1
+	if newly_broken > 0:
+		_barons_scored.sort()
+	barons_broken_award = newly_broken
 	var corp_ticks: int = maxi(0, sim_clock.total_ticks - _corp_start_tick)
 	rounds_survived_award = int(corp_ticks / ticks_per_round) if ticks_per_round > 0 else 0
 	# The Rescue Project (#32): a win adds the rescue bonus, a collapse with phases built adds the
@@ -1065,6 +1150,8 @@ func to_dict() -> Dictionary:
 		out["transit"] = transit.duplicate()
 	if barons_broken_award > 0:
 		out["barons_broken_award"] = barons_broken_award
+	if not _barons_scored.is_empty():
+		out["barons_scored"] = _barons_scored.duplicate()
 	if rounds_survived_award > 0:
 		out["rounds_survived_award"] = rounds_survived_award
 	if rescue_severance_award > 0:
@@ -1103,6 +1190,13 @@ static func from_dict(d: Dictionary) -> RunController:
 	rc._banked_corp = maxi(0, int(d.get("banked_corp", 0)))
 	rc.severance_award = maxi(0, int(d.get("severance_award", 0)))
 	rc.barons_broken_award = maxi(0, int(d.get("barons_broken_award", 0)))
+	var bs = d.get("barons_scored", [])
+	if bs is Array:
+		for bid in bs:
+			var bid_str: String = str(bid)
+			if bid_str != "" and not rc._barons_scored.has(bid_str):
+				rc._barons_scored.append(bid_str)
+		rc._barons_scored.sort()
 	rc.rounds_survived_award = maxi(0, int(d.get("rounds_survived_award", 0)))
 	rc.rescue_severance_award = maxi(0, int(d.get("rescue_severance_award", 0)))
 	rc.consolation_severance_award = maxi(0, int(d.get("consolation_severance_award", 0)))
@@ -1240,47 +1334,34 @@ func is_nationalized() -> bool:
 func is_sovereign_buyout() -> bool:
 	return end_reason == "sovereign_buyout" and _banked_corp == corp_number
 
-func has_regulatory_perk() -> bool:
-	if profile != null and (profile.has_unlock("corrupt_regulator") or profile.has_patent("corrupt_regulator")):
-		return true
-	if perk_modifiers.has("corrupt_regulator"):
-		return true
-	if policies != null and (policies.picks.has("risk_transfer") or policies.picks.has("cost_containment")):
-		return true
+func _has_sovereign_perk(unlock_ids: Array[String], policy_ids: Array[String]) -> bool:
+	if profile != null:
+		for uid in unlock_ids:
+			if profile.has_unlock(uid) or profile.has_patent(uid):
+				return true
+	if policies != null:
+		for pid in policy_ids:
+			if policies.picks.has(pid):
+				return true
 	return false
+
+func has_regulatory_perk() -> bool:
+	return _has_sovereign_perk(["corrupt_regulator"], ["risk_transfer", "cost_containment"])
 
 func has_debt_leverage() -> bool:
-	if profile != null and (
-		profile.has_unlock("corrupt_regulator")
-		or profile.has_unlock("hostile_buyout_line")
-		or profile.has_patent("corrupt_regulator")
-		or profile.has_patent("hostile_buyout_line")
-	):
-		return true
-	if perk_modifiers.has("corrupt_regulator") or perk_modifiers.has("hostile_buyout_line"):
-		return true
-	if policies != null and (policies.picks.has("lbo_framework") or policies.picks.has("covenant_relief")):
-		return true
-	return false
+	return _has_sovereign_perk(["corrupt_regulator", "hostile_buyout_line"], ["lbo_framework", "covenant_relief"])
 
 func has_buyout_perk() -> bool:
-	if profile != null and (
-		profile.has_unlock("hostile_buyout_line")
-		or profile.has_unlock("corrupt_regulator")
-		or profile.has_patent("hostile_buyout_line")
-		or profile.has_patent("corrupt_regulator")
-	):
-		return true
-	if perk_modifiers.has("hostile_buyout_line") or perk_modifiers.has("corrupt_regulator"):
-		return true
-	if policies != null and (policies.picks.has("lbo_framework") or policies.picks.has("rollup_mandate")):
-		return true
-	return false
+	return _has_sovereign_perk(["hostile_buyout_line", "corrupt_regulator"], ["lbo_framework", "rollup_mandate"])
 
 func resolve_sovereign_bribe() -> bool:
 	if sovereign == null or not sovereign.can_bribe(cr, has_regulatory_perk()):
 		return false
 	var cost: int = sovereign.get_bribe_cost(has_regulatory_perk())
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - cost
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		return false
 	cr -= cost
 	var award: int = sovereign.resolve(SovereignTakeover.STATUS_BRIBED)
 	sovereign_severance_award = award
@@ -1292,8 +1373,18 @@ func resolve_sovereign_debt_choke() -> bool:
 	if sovereign == null or not sovereign.can_debt_choke(cr, debt, has_debt_leverage()):
 		return false
 	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
-	cr -= cost
 	var debt_relief: int = mini(debt, sovereign.debt_choke_leverage_debt if has_debt_leverage() else sovereign.debt_choke_required_debt)
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - cost
+	if doomsday != null and debt_relief > 0:
+		snap["doomsday"] = {
+			"principal_debt": maxi(0, doomsday.principal_debt - debt_relief),
+			"accrued_interest": doomsday.accrued_interest,
+			"accrued_burn": doomsday.accrued_burn,
+		}
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		return false
+	cr -= cost
 	if doomsday != null and debt_relief > 0:
 		doomsday.principal_debt = maxi(0, doomsday.principal_debt - debt_relief)
 	var award: int = sovereign.resolve(SovereignTakeover.STATUS_DEBT_CHOKED)

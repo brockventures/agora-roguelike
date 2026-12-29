@@ -56,6 +56,8 @@ var draw_count: int = 0
 ## Margin-call bps owed for the round that just advanced (set by advance_round,
 ## from crises that were already active before this round's draw).
 var last_margin_call_bps: int = 0
+## Claimed salvage beacons keyed by "<round>:<station>" so each beacon resolves once.
+var salvage_claimed: Dictionary = {}
 var _uid: int = 0
 
 
@@ -378,10 +380,15 @@ func relieve_shortage(uid: int = -1) -> Dictionary:
 
 ## Resolves a derelict salvage beacon encounter deterministically from (seed_val, station, round_num).
 func resolve_salvage_beacon(choice: String, round_num: int, station: String) -> Dictionary:
+	var norm_station: String = station.strip_edges().to_lower()
+	var key: String = "%d:%s" % [round_num, norm_station]
 	if choice.strip_edges().to_lower() != "salvage":
 		return {"ok": true, "choice": "ignore", "outcome": "ignored", "delta_cr": 0, "cargo_qty": 0}
+	if bool(salvage_claimed.get(key, false)):
+		return {"ok": false, "reason": "ALREADY_CLAIMED", "choice": "salvage", "outcome": "already_claimed", "delta_cr": 0, "cargo_qty": 0}
+	salvage_claimed[key] = true
 	var cfg: Dictionary = data.get("salvage_beacons", {}) if data.get("salvage_beacons") is Dictionary else {}
-	var rng := NativeDrawSource.new(StableHash.hash32("salvage-%d-%s-%d" % [seed_val, station.to_lower(), round_num]))
+	var rng := NativeDrawSource.new(StableHash.hash32("salvage-%d-%s-%d" % [seed_val, norm_station, round_num]))
 	if rng.random() < float(cfg.get("success_prob", 0.65)):
 		var rew_arr: Array = cfg.get("reward_cr", [350, 900]) if cfg.get("reward_cr") is Array else [350, 900]
 		var r_lo: int = int(rew_arr[0]) if not rew_arr.is_empty() else 350
@@ -504,7 +511,7 @@ static func describe(c: Dictionary, compact: bool = false) -> Array:
 # --- Serialization ---
 
 func to_dict() -> Dictionary:
-	return {
+	var out: Dictionary = {
 		"seed": seed_val,
 		"bags": bags.to_dict(),
 		"active": active.duplicate(true),
@@ -513,6 +520,9 @@ func to_dict() -> Dictionary:
 		"draw_count": draw_count,
 		"uid": _uid,
 	}
+	if not salvage_claimed.is_empty():
+		out["salvage_claimed"] = salvage_claimed.duplicate()
+	return out
 
 
 ## Rebuilds a deck from to_dict() output (also after a JSON round trip).
@@ -533,6 +543,11 @@ static func from_dict(d: Dictionary, p_data: Dictionary = {}) -> CrisisDeck:
 	if aw is Array:
 		for u in aw:
 			deck.awaiting_ack.append(int(u))
+	var sc = d.get("salvage_claimed", {})
+	if sc is Dictionary:
+		for k in sc:
+			if bool(sc[k]):
+				deck.salvage_claimed[str(k)] = true
 	return deck
 
 

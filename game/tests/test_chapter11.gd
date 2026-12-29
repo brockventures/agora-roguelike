@@ -183,3 +183,71 @@ func test_file_bankruptcy_resets_sovereign_severance_and_audit_units() -> String
 	if rc.severance_award < 500:
 		return "corp #1 should still receive its banked sovereign_severance_award, got %d" % rc.severance_award
 	return "ok"
+
+
+func test_forfeit_clears_player_state_on_rival_held_baron() -> String:
+	var w := Barons.for_new_run()
+	var ids: Array = w.ids()
+	var bid: String = str(ids[0])
+	var s: BaronState = w.state(bid)
+	s.holder = "rival_a"
+	s.treasury_shares = 50
+	s.debt_cr = 700
+	s.shares = {Takeover.PLAYER: 120, "rival_a": 500}
+	s.scratch["tendered"] = 40
+	s.scratch["tender"] = {"round": 3, "n": 40}
+	s.scratch["claims"] = {Takeover.PLAYER: 500, "rival_a": 200}
+	s.scratch["bids"] = {Takeover.PLAYER: {"qty": 10, "px": 5}, "rival_a": {"qty": 8, "px": 6}}
+	var events: Array = Takeover.forfeit(w)
+	if not events.is_empty():
+		return "rival-held baron must not emit forfeit event: %s" % str(events)
+	if s.holder != "rival_a" or s.treasury_shares != 50:
+		return "rival holder/treasury_shares altered: holder=%s ts=%d" % [s.holder, s.treasury_shares]
+	if s.shares.has(Takeover.PLAYER) or int(s.shares.get("rival_a", 0)) != 500:
+		return "player shares leaked or rival shares lost: %s" % str(s.shares)
+	if s.scratch.has("tendered") or s.scratch.has("tender"):
+		return "player tender scratch leaked on rival-held baron: %s" % str(s.scratch)
+	var cl: Dictionary = Takeover.claims(w, bid)
+	if cl.has(Takeover.PLAYER) or int(cl.get("rival_a", 0)) != 200 or s.debt_cr != 200:
+		return "player claim leaked or debt_cr wrong: claims=%s debt=%d" % [str(cl), s.debt_cr]
+	var bids = s.scratch.get("bids", {})
+	if not (bids is Dictionary) or (bids as Dictionary).has(Takeover.PLAYER) or not (bids as Dictionary).has("rival_a"):
+		return "player bid leaked or rival bid lost: %s" % str(bids)
+	return "ok"
+
+
+func test_bankruptcy_awards_severance_per_baron_once_per_run() -> String:
+	var rc := RunController.new(null, 99, null, {}, 30)
+	rc.world = Barons.for_new_run()
+	var bid1: String = str(rc.world.ids()[0])
+	var bid2: String = str(rc.world.ids()[1])
+	# Corp #1 holds bid1 and files Chapter 11 -> scores bid1 once.
+	rc.world.state(bid1).holder = Takeover.PLAYER
+	rc.doomsday.add_principal(500000)
+	rc.pending_bankruptcy = true
+	if rc.file_bankruptcy().is_empty():
+		return "corp #1 filing did not run"
+	if rc.barons_broken_award != 1 or rc.profile.barons_broken != 1:
+		return "corp #1 should score 1 baron, got award=%d profile=%d" % [rc.barons_broken_award, rc.profile.barons_broken]
+	# Persist/restore across JSON to confirm _barons_scored survives save/load.
+	var saved_rc: Dictionary = JSON.parse_string(JSON.stringify(rc.to_dict()))
+	var rc2 := RunController.from_dict(saved_rc)
+	rc2.world = Barons.for_new_run()
+	# Corp #2 retakes bid1 only and files Chapter 11 -> must NOT re-score bid1.
+	rc2.world.state(bid1).holder = Takeover.PLAYER
+	rc2.doomsday.add_principal(500000)
+	rc2.pending_bankruptcy = true
+	if rc2.file_bankruptcy().is_empty():
+		return "corp #2 filing did not run"
+	if rc2.barons_broken_award != 0 or rc2.profile.barons_broken != 1:
+		return "retaken baron was double-scored: award=%d profile=%d" % [rc2.barons_broken_award, rc2.profile.barons_broken]
+	# Corp #3 holds both bid1 (already scored) and bid2 (new) -> scores only bid2 (+1).
+	rc2.world.state(bid1).holder = Takeover.PLAYER
+	rc2.world.state(bid2).holder = Takeover.PLAYER
+	rc2.doomsday.add_principal(500000)
+	rc2.pending_bankruptcy = true
+	if rc2.file_bankruptcy().is_empty():
+		return "corp #3 filing did not run"
+	if rc2.barons_broken_award != 1 or rc2.profile.barons_broken != 2:
+		return "expected only newly broken baron scored: award=%d profile=%d" % [rc2.barons_broken_award, rc2.profile.barons_broken]
+	return "ok"

@@ -450,21 +450,77 @@ func test_salvage_beacon_deterministic_rolls() -> String:
 		return "expected both recovered and hazard across 40 rounds"
 
 	# RunController.resolve_salvage_encounter applies delta_cr deterministically at current_round().
+	var d_ref := _deck(42)
 	var rc_win := RunController.new(null, 42, null, {}, 4)
 	rc_win.sim_clock.total_ticks = recovered_round * 4
+	rc_win.cargo_capacity = 10
+	rc_win.cargo["FRAG"] = 8  # only 2 units of space left for a 4-unit salvage bonus
 	var cr0: int = rc_win.cr
 	var win_res: Dictionary = rc_win.resolve_salvage_encounter("salvage", "mars")
-	if win_res != d1.resolve_salvage_beacon("salvage", recovered_round, "mars"):
-		return "controller salvage mismatch on recovered round: %s" % str(win_res)
+	var ref_win: Dictionary = d_ref.resolve_salvage_beacon("salvage", recovered_round, "mars")
+	if str(win_res.get("outcome", "")) != str(ref_win.get("outcome", "")) or int(win_res.get("delta_cr", 0)) != int(ref_win.get("delta_cr", 0)) or int(win_res.get("cargo_qty", -1)) != int(ref_win.get("cargo_qty", -1)):
+		return "controller salvage mismatch on recovered round: %s vs %s" % [str(win_res), str(ref_win)]
 	if rc_win.cr != cr0 + int(win_res["delta_cr"]):
 		return "CR not credited on recovered salvage: %d vs %d" % [rc_win.cr, cr0 + int(win_res["delta_cr"])]
+	if rc_win.get_total_cargo() != 10 or int(win_res.get("cargo_added", -1)) != 2:
+		return "salvage cargo did not respect remaining capacity: total=%d res=%s" % [rc_win.get_total_cargo(), str(win_res)]
+	# Repeat claim on same (round, station) must be rejected without mutating CR or cargo.
+	var repeat_win: Dictionary = rc_win.resolve_salvage_encounter("salvage", "MARS")
+	if bool(repeat_win.get("ok", true)) or str(repeat_win.get("reason", "")) != "ALREADY_CLAIMED":
+		return "expected ALREADY_CLAIMED on repeat salvage: %s" % str(repeat_win)
+	if rc_win.cr != cr0 + int(win_res["delta_cr"]) or rc_win.get_total_cargo() != 10:
+		return "repeat salvage mutated CR or cargo"
 
 	var rc_haz := RunController.new(null, 42, null, {}, 4)
 	rc_haz.sim_clock.total_ticks = hazard_round * 4
-	var cr1: int = rc_haz.cr
+	rc_haz.cr = 100
+	var debt0: int = rc_haz.doomsday.principal_debt
 	var haz_res: Dictionary = rc_haz.resolve_salvage_encounter("salvage", "mars")
-	if haz_res != d1.resolve_salvage_beacon("salvage", hazard_round, "mars"):
-		return "controller salvage mismatch on hazard round: %s" % str(haz_res)
-	if rc_haz.cr != cr1 + int(haz_res["delta_cr"]):
-		return "CR not debited on hazard salvage: %d vs %d" % [rc_haz.cr, cr1 + int(haz_res["delta_cr"])]
+	var ref_haz: Dictionary = d_ref.resolve_salvage_beacon("salvage", hazard_round, "mars")
+	if str(haz_res.get("outcome", "")) != str(ref_haz.get("outcome", "")) or int(haz_res.get("delta_cr", 0)) != int(ref_haz.get("delta_cr", 0)):
+		return "controller salvage mismatch on hazard round: %s vs %s" % [str(haz_res), str(ref_haz)]
+	var expected_shortfall: int = (-int(haz_res["delta_cr"])) - 100
+	if rc_haz.cr != 0 or rc_haz.doomsday.principal_debt != debt0 + expected_shortfall:
+		return "hazard shortfall not moved to doomsday principal: cr=%d debt=%d want=%d" % [rc_haz.cr, rc_haz.doomsday.principal_debt, debt0 + expected_shortfall]
+	return "ok"
+
+
+func test_salvage_claimed_roundtrips_and_shortage_relieve_requires_station() -> String:
+	var deck := _deck(42)
+	var first: Dictionary = deck.resolve_salvage_beacon("salvage", 7, "Mars")
+	if not bool(first.get("ok", false)):
+		return "first salvage claim failed: %s" % str(first)
+	var again: Dictionary = deck.resolve_salvage_beacon("salvage", 7, "mars")
+	if bool(again.get("ok", true)) or str(again.get("reason", "")) != "ALREADY_CLAIMED":
+		return "repeat claim should be rejected: %s" % str(again)
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(deck.to_dict()))
+	if not saved.has("salvage_claimed"):
+		return "expected salvage_claimed persisted in to_dict()"
+	var back: CrisisDeck = CrisisDeck.from_dict(saved)
+	var after_load: Dictionary = back.resolve_salvage_beacon("salvage", 7, "MARS")
+	if bool(after_load.get("ok", true)) or str(after_load.get("reason", "")) != "ALREADY_CLAIMED":
+		return "salvage_claimed did not persist across JSON roundtrip: %s" % str(after_load)
+	if not bool(back.resolve_salvage_beacon("salvage", 8, "mars").get("ok", false)):
+		return "different round should remain claimable"
+	if not bool(back.resolve_salvage_beacon("salvage", 7, "earth").get("ok", false)):
+		return "different station should remain claimable"
+	# Relieve must require docked_at == c['station'].
+	var rc := RunController.new(null, 17, null, {}, 4)
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	var c: Dictionary = _force(lp.crisis_deck, "localized_shortage", 3, RICH)
+	if c.is_empty():
+		return "no shortage drawn"
+	var com: String = str(c["commodity"])
+	rc.cargo[com] = 5
+	lp.dock_at("earth")
+	var wrong_res: Dictionary = lp.resolve_crisis_choice("relieve")
+	if bool(wrong_res.get("ok", true)) or str(wrong_res.get("reason", "")) != "WRONG_STATION":
+		return "expected WRONG_STATION when docked at earth: %s" % str(wrong_res)
+	if int(rc.cargo.get(com, 0)) != 5 or lp.crisis_deck.active.size() != 1:
+		return "WRONG_STATION mutated cargo or cleared crisis"
+	lp.dock_at(str(c["station"]))
+	var ok_res: Dictionary = lp.resolve_crisis_choice("relieve")
+	if not bool(ok_res.get("ok", false)) or str(ok_res.get("choice", "")) != "relieve":
+		return "relieve at crisis station should succeed: %s" % str(ok_res)
 	return "ok"
