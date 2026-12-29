@@ -427,3 +427,70 @@ func test_sovereign_dead_perk_modifiers_ignored_and_would_bankrupt_guards() -> S
 	if rc_choke.cr != 36000 or rc_choke.doomsday.principal_debt != 35000 or not rc_choke.sovereign.is_active():
 		return "refused debt choke mutated state"
 	return "ok"
+
+
+func test_nationalized_end_run_order_and_pause_signals_and_post_end_interrupt() -> String:
+	var rc := _make_monopoly_rc(100000, 0)
+	rc.open_rescue()
+
+	var paused_events: Array[bool] = []
+	rc.sim_clock.paused_changed.connect(func(p: bool): paused_events.append(p))
+
+	var seen_reason: Array[String] = []
+	var seen_award: Array[int] = []
+	var seen_over: Array[bool] = []
+	var rc_ref: WeakRef = weakref(rc)
+	rc.sovereign_nationalized.connect(func():
+		var inst: RunController = rc_ref.get_ref()
+		if inst != null:
+			seen_reason.append(inst.end_reason)
+			seen_award.append(inst.severance_award)
+			seen_over.append(inst.is_run_over())
+	)
+
+	rc.sovereign.ticks_remaining = 1
+	rc.sim_clock.step(1.0 / 60.0 + 0.0001)
+
+	if seen_reason.size() != 1 or seen_reason[0] != "nationalized":
+		return "end_reason not populated before sovereign_nationalized signal: %s" % str(seen_reason)
+	if seen_over.size() != 1 or not seen_over[0]:
+		return "is_run_over() was false when sovereign_nationalized fired"
+	if seen_award.size() != 1 or seen_award[0] <= 0 or seen_award[0] != rc.severance_award:
+		return "severance_award not populated before sovereign_nationalized signal: %s vs %d" % [str(seen_award), rc.severance_award]
+	if paused_events.is_empty() or not paused_events.has(true):
+		return "expected paused_changed(true) on nationalization, got %s" % str(paused_events)
+
+	# _interrupt_check() must return true immediately when is_run_over() so SimClock halts post-end.
+	if not rc._interrupt_check():
+		return "_interrupt_check() must return true when is_run_over()"
+	rc.sim_clock.paused = false
+	rc.doomsday.add_principal(999999)
+	var bp_seen: Array[bool] = []
+	rc.bankruptcy_pending.connect(func(_a): bp_seen.append(true))
+	var ticks_before: int = rc.sim_clock.total_ticks
+	var executed: int = rc.sim_clock.step(0.1)
+	if executed != 1 or rc.sim_clock.total_ticks != ticks_before + 1 or not rc.sim_clock.paused:
+		return "SimClock did not immediately interrupt post-end: exec=%d paused=%s" % [executed, str(rc.sim_clock.paused)]
+	if not bp_seen.is_empty():
+		return "bankruptcy_pending fired after run was already over"
+
+	# finish_sovereign_buyout() must pause via sim_clock.pause() and emit paused_changed(true).
+	var rc2 := _make_monopoly_rc(120000, 0)
+	rc2.open_rescue()
+	if not rc2.resolve_sovereign_privatize():
+		return "resolve_sovereign_privatize failed"
+	var paused2: Array[bool] = []
+	rc2.sim_clock.paused_changed.connect(func(p: bool): paused2.append(p))
+	var award: int = rc2.finish_sovereign_buyout()
+	if award <= 0 or not rc2.sim_clock.paused or not paused2.has(true):
+		return "finish_sovereign_buyout did not emit paused_changed(true): award=%d paused=%s events=%s" % [award, str(rc2.sim_clock.paused), str(paused2)]
+
+	# _on_demo_limit_reached() must pause via sim_clock.pause() and emit paused_changed(true).
+	var rc3 := RunController.new(null, SEED + 5, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
+	var paused3: Array[bool] = []
+	rc3.sim_clock.paused_changed.connect(func(p: bool): paused3.append(p))
+	rc3._on_demo_limit_reached()
+	if not rc3.is_demo_completed() or not rc3.sim_clock.paused or not paused3.has(true):
+		return "_on_demo_limit_reached did not emit paused_changed(true): demo=%s paused=%s events=%s" % [str(rc3.is_demo_completed()), str(rc3.sim_clock.paused), str(paused3)]
+
+	return "ok"

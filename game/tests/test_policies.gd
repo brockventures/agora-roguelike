@@ -389,3 +389,31 @@ func test_threshold_reads_the_effective_modifiers() -> String:
 	_hold(rc, ["synergy_review", "rollup_mandate"])
 	rc._refresh_modifiers()
 	return "ok" if Takeover.threshold_for(w, Takeover.PLAYER, rc) == base - 50 else "threshold %d from %d" % [Takeover.threshold_for(w, Takeover.PLAYER, rc), base]
+
+
+func test_adopt_policy_evaluates_eligible_unheld_barons_on_threshold_drop() -> String:
+	var rc := RunController.new(null, 55, _clock())
+	rc.world = Barons.for_new_run()
+	var ids: Array = rc.world.ids()
+	if ids.size() < 3:
+		return "need at least 3 barons in shipped world"
+	var bid_take: String = str(ids[0])
+	var bid_short: String = str(ids[1])
+	var bid_held: String = str(ids[2])
+	var base_thresh: int = Takeover.threshold_for(rc.world, Takeover.PLAYER, rc)
+	# synergy_review drops takeover_threshold_shares by 20.
+	rc.world.state(bid_take).shares[Takeover.PLAYER] = base_thresh - 20
+	rc.world.state(bid_short).shares[Takeover.PLAYER] = base_thresh - 21
+	rc.world.state(bid_held).shares[Takeover.PLAYER] = base_thresh - 10
+	rc.world.state(bid_held).holder = "rival_a"
+	rc.attach_policies()
+	rc.policies.earned = 1
+	if not rc.adopt_policy("synergy_review"):
+		return "adopt_policy('synergy_review') returned false"
+	if rc.world.state(bid_take).holder != Takeover.PLAYER:
+		return "eligible unheld baron %s was not taken when threshold dropped" % bid_take
+	if rc.world.state(bid_short).holder != "":
+		return "baron %s below new threshold was wrongly taken" % bid_short
+	if rc.world.state(bid_held).holder != "rival_a":
+		return "already-held baron %s changed holder to %s" % [bid_held, rc.world.state(bid_held).holder]
+	return "ok"

@@ -1018,7 +1018,16 @@ func expire_overdue_contracts(round_num: int = -1) -> Dictionary:
 func adopt_policy(id: String) -> bool:
 	if policies == null or not policies.pick(id):
 		return false
+	var old_threshold: int = Takeover.threshold_for(world, Takeover.PLAYER, self) if world != null else 0
 	_refresh_modifiers()
+	if world != null:
+		var new_threshold: int = Takeover.threshold_for(world, Takeover.PLAYER, self)
+		if new_threshold < old_threshold:
+			for bid in world.ids():
+				var bid_str: String = str(bid)
+				var bs: BaronState = world.state(bid_str)
+				if bs != null and bs.holder == "" and Takeover.shares_of(world, bid_str, Takeover.PLAYER) >= new_threshold:
+					Takeover.take(world, bid_str, Takeover.PLAYER, self)
 	policy_adopted.emit(id)
 	return true
 
@@ -1057,6 +1066,7 @@ func file_bankruptcy() -> Dictionary:
 	insolvent_ticks = 0
 	audit_units_traded = 0
 	sovereign_severance_award = 0
+	sovereign = null
 	customs_waiver_used = false
 	treasury_waiver_used = false
 	if not _modifiers_explicit:
@@ -1235,6 +1245,7 @@ static func from_dict(d: Dictionary) -> RunController:
 	if not rc._doomsday_base.is_empty():
 		rc._refresh_modifiers()
 	rc._apply_commission()
+	rc.doomsday.stage = rc.doomsday._compute_stage(rc.doomsday.ticks_remaining, rc.doomsday.total_ticks)
 	rc._wire()
 	return rc
 
@@ -1310,7 +1321,7 @@ func _on_sub_ticked(total: int) -> void:
 func _on_demo_limit_reached() -> void:
 	if is_run_over():
 		return
-	sim_clock.paused = true
+	sim_clock.pause()
 	end_run("demo_limit")
 
 
@@ -1326,9 +1337,9 @@ func _trigger_sovereign_decree() -> void:
 func _on_sovereign_nationalized() -> void:
 	if is_run_over():
 		return
-	sim_clock.paused = true
-	sovereign_nationalized.emit()
+	sim_clock.pause()
 	end_run("nationalized")
+	sovereign_nationalized.emit()
 
 func is_nationalized() -> bool:
 	return end_reason == "nationalized" and _banked_corp == corp_number
@@ -1407,6 +1418,7 @@ func resolve_sovereign_privatize() -> bool:
 func finish_sovereign_buyout() -> int:
 	if sovereign == null or sovereign.status != SovereignTakeover.STATUS_PRIVATIZED or is_run_over():
 		return 0
+	sim_clock.pause()
 	return end_run("sovereign_buyout")
 
 func _advance_crisis_deck(round_num: int) -> void:
@@ -1428,6 +1440,8 @@ func _advance_crisis_deck(round_num: int) -> void:
 			margin_call_applied.emit(drain)
 
 func _interrupt_check() -> bool:
+	if is_run_over():
+		return true
 	var trip := doomsday.should_auto_pause()
 	# An unacknowledged crisis stops the clock on the sub-tick it was drawn.
 	if crisis_deck != null and crisis_deck.has_pending_ack():

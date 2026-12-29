@@ -452,3 +452,36 @@ func test_perk_purchase_and_commission_retain_persist_immediately_via_action_han
 	if not disk_rc.profile.has_unlock(bought_id) or not disk_rc.profile.consultants.has(retained_id):
 		return "saved restarted run missing persisted perk/retainer"
 	return "ok"
+
+
+func test_enforcement_commission_stage_roundtrip_no_drift_or_false_transition() -> String:
+	var prof := MetaProfile.new()
+	prof.consultants.append("enforcement")
+	var clock := DoomsdayClock.new(10000, 0, 0, 0)
+	var rc := RunController.new(prof, 77, clock)
+	if rc.doomsday.unstable_ratio_bps != 7000:
+		return "expected enforcement unstable_ratio_bps 7000, got %d" % rc.doomsday.unstable_ratio_bps
+	# 72% remaining: NORMAL under Enforcement (70%), UNSTABLE under default (75%).
+	rc.doomsday.step_ticks(2800)
+	if rc.doomsday.ticks_remaining != 7200 or rc.doomsday.stage != DoomsdayClock.Stage.NORMAL:
+		return "fixture unexpected state: rem=%d stage=%d" % [rc.doomsday.ticks_remaining, int(rc.doomsday.stage)]
+	var mkt := StationMarket.new()
+	var bags := Bags.new("n", null, 77)
+	var before_hash: String = RunSave.state_hash(rc, mkt, bags)
+	var restored: Dictionary = RunSave.restore(_json(RunSave.capture(rc, mkt, bags)))
+	if not bool(restored.get("ok", false)):
+		return "restore failed: %s" % str(restored.get("error", ""))
+	var rc2: RunController = restored["controller"]
+	if rc2.doomsday.unstable_ratio_bps != 7000:
+		return "restored unstable_ratio_bps=%d" % rc2.doomsday.unstable_ratio_bps
+	if rc2.doomsday.stage != DoomsdayClock.Stage.NORMAL:
+		return "restored stage drifted to %d (expected NORMAL)" % int(rc2.doomsday.stage)
+	var after_hash: String = RunSave.state_hash(rc2, restored["market"], restored["bags"])
+	if after_hash != before_hash:
+		return "state_hash drifted across Enforcement save/load"
+	var transitions: Array = []
+	rc2.stage_changed.connect(func(old_s: int, new_s: int): transitions.append([old_s, new_s]))
+	rc2.advance(FRAME)
+	if not transitions.is_empty():
+		return "false stage transition on tick 1 after Enforcement restore: %s" % str(transitions)
+	return "ok"

@@ -251,3 +251,29 @@ func test_bankruptcy_awards_severance_per_baron_once_per_run() -> String:
 	if rc2.barons_broken_award != 1 or rc2.profile.barons_broken != 2:
 		return "expected only newly broken baron scored: award=%d profile=%d" % [rc2.barons_broken_award, rc2.profile.barons_broken]
 	return "ok"
+
+
+func test_file_bankruptcy_clears_active_sovereign_takeover() -> String:
+	var rc := RunController.new(null, 123, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
+	rc.attach_sovereign()
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	if not rc.open_rescue() or rc.sovereign == null or not rc.sovereign.is_active():
+		return "failed to activate sovereign takeover before bankruptcy"
+	rc.sovereign.ticks_remaining = 1
+	rc.doomsday.add_principal(500000)
+	rc.pending_bankruptcy = true
+	var rep: Dictionary = rc.file_bankruptcy()
+	if rep.is_empty():
+		return "filing did not run"
+	if rc.sovereign != null:
+		return "active SovereignTakeover leaked onto Corp #2 after Chapter 11"
+	if not rc.sovereign_enabled:
+		return "sovereign_enabled should stay true on Corp #2"
+	# Advancing ticks on Corp #2 must not nationalize it from Corp #1's decree.
+	rc.sim_clock.resume()
+	rc.sim_clock.step(0.1)
+	if rc.is_nationalized() or rc.is_run_over():
+		return "Corp #2 was nationalized after Chapter 11 cleared sovereign"
+	return "ok"
