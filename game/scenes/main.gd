@@ -462,6 +462,8 @@ func _connect_dirty_signals() -> void:
 			for sig_name in ["order_executed", "order_rejected", "depth_level_snapped", "order_side_changed", "quantity_changed", "zone_changed"]:
 				if hud.gamepad_focus.has_signal(sig_name) and not hud.gamepad_focus.is_connected(sig_name, _mark_ui_dirty):
 					hud.gamepad_focus.connect(sig_name, _mark_ui_dirty)
+			if hud.gamepad_focus.has_signal("order_executed") and not hud.gamepad_focus.is_connected("order_executed", _on_trade_order_executed):
+				hud.gamepad_focus.connect("order_executed", _on_trade_order_executed)
 
 
 func _bind_steam_hooks() -> void:
@@ -834,12 +836,12 @@ func _apply_drone(volume_db: float) -> void:
 # --- UI motion (Epic 6 #124): the stepped ring march and the ticker wipe-in ---
 
 ## Drawings a second ("animated on twos", Motion.dc.html) and the beats built from them.
-const MOTION_FPS: float = 12.0
+const MOTION_FPS: float = HudMotion.FPS
 ## Ring march (ag-ring): the dash pattern slides 28 px over 4 drawings, then loops.
-const RING_MARCH_DRAWINGS: int = 4
-const RING_MARCH_PX: float = 28.0
+const RING_MARCH_DRAWINGS: int = HudMotion.RING_MARCH_DRAWINGS
+const RING_MARCH_PX: float = HudMotion.RING_MARCH_PX
 ## Ticker wipe (ag-wipe): three drawings (250 ms), a third of the row revealed per drawing.
-const WIPE_DRAWINGS: int = 3
+const WIPE_DRAWINGS: int = HudMotion.WIPE_DRAWINGS
 ## Seconds of UI frame time since the scene came up. Only advance_motion() moves it, with
 ## the raw frame delta, so it never depends on the sim clock, pause or game speed.
 var ui_time: float = 0.0
@@ -851,6 +853,19 @@ var _motion_held: bool = false
 ## refresh counts as old; later ones wipe in.
 var _wipe_born: Dictionary = {}
 var _wipe_primed: bool = false
+## Single active focus bar receiving HudMotion.boil_offset() in live 12 fps mode.
+var _active_focus_bar: ColorRect = null
+## Stepped modal drop tracking (ag-drop): ui_time when the modal opened (-1 when settled).
+var _res_drop_born: float = -1.0
+var _res_base_pos: Vector2 = Vector2.ZERO
+var _res_was_visible: bool = false
+var _settings_drop_born: float = -1.0
+var _settings_base_pos: Vector2 = Vector2.ZERO
+var _settings_was_visible: bool = false
+## Quantized 3-step trade fill flash on the order ticket.
+var _trade_flash_born: float = -1.0
+var _trade_flash_side: String = ""
+var _last_trade_flash_alpha: float = 0.0
 
 
 ## Whether the animations play. A scene driven by a script (the test runner and the shots
@@ -892,7 +907,7 @@ func motion_active() -> bool:
 
 ## The current drawing: UI time quantized to 12 per second.
 func motion_drawing() -> int:
-	return int(floor(ui_time * MOTION_FPS + 0.0001))
+	return HudMotion.step_index(ui_time, MOTION_FPS)
 
 
 ## How far the map ring's dashes have marched, in px along the ring (0 when settled).
@@ -907,8 +922,115 @@ func ring_march_px() -> float:
 func wipe_fraction(seq: int) -> float:
 	if not motion_active() or not _wipe_born.has(seq):
 		return 1.0
-	var drawings: int = int(floor((ui_time - float(_wipe_born[seq])) * MOTION_FPS + 0.0001))
+	var drawings: int = HudMotion.step_index(ui_time - float(_wipe_born[seq]), MOTION_FPS)
 	return clampf(float(drawings) / float(WIPE_DRAWINGS), 0.0, 1.0)
+
+
+## The single active focus bar eligible for 12 fps micro-boil (Motion.dc.html: one boiling
+## element per screen). Returns null when no focus bar is visible.
+func active_focus_bar() -> ColorRect:
+	if resolution_modal != null and resolution_modal.visible and resolution_focus_bar != null and resolution_focus_bar.visible:
+		return resolution_focus_bar
+	if market_modal != null and market_modal.visible and hud != null and hud.gamepad_focus != null and hud.gamepad_focus.current_zone == GamepadFocus.Zone.TRADING_OVERLAY and market_highlight != null and market_highlight.visible:
+		return market_highlight
+	if sidebar_focus_bar != null and sidebar_focus_bar.visible:
+		return sidebar_focus_bar
+	if market_modal != null and market_modal.visible and market_highlight != null and market_highlight.visible:
+		return market_highlight
+	return null
+
+
+## Quantized 3-drawing boil offset for the single active focus bar (ZERO when settled or reduced_motion).
+func focus_boil_offset() -> Vector2:
+	if not motion_active() or active_focus_bar() == null:
+		return Vector2.ZERO
+	return HudMotion.boil_offset(motion_drawing(), settings.reduced_motion)
+
+
+func _apply_focus_boil() -> void:
+	_active_focus_bar = active_focus_bar()
+	var boil: Vector2 = HudMotion.boil_offset(motion_drawing(), settings.reduced_motion) if motion_active() else Vector2.ZERO
+	var entries: Array = [
+		[sidebar_focus_bar, _ladder.get("cursor_rect", Rect2())],
+		[market_highlight, _board.get("sel_rect", Rect2())],
+		[resolution_focus_bar, _res.get("cursor_rect", Rect2())],
+	]
+	for e in entries:
+		var bar: ColorRect = e[0]
+		var base_rect: Rect2 = e[1]
+		if bar == null or not bar.visible or base_rect.size == Vector2.ZERO:
+			continue
+		var want: Vector2 = base_rect.position + (boil if bar == _active_focus_bar else Vector2.ZERO)
+		if bar.position != want:
+			bar.position = want
+
+
+## Stepped Y offset for a gameplay modal opened at `born_t` (0.0 when settled or reduced_motion).
+func modal_drop_offset(born_t: float) -> float:
+	if not motion_active() or born_t < 0.0:
+		return 0.0
+	return HudMotion.drop_step_offset(ui_time - born_t, HudMotion.DROP_DURATION_S, HudMotion.DROP_PX, settings.reduced_motion)
+
+
+func _apply_modal_drop(panel: Panel, base_pos: Vector2, born_t: float) -> bool:
+	if panel == null or not panel.visible:
+		return false
+	var off_y: float = modal_drop_offset(born_t)
+	var want := base_pos + Vector2(0.0, off_y)
+	if panel.position != want:
+		panel.position = want
+	return born_t >= 0.0 and (not motion_active() or ui_time - born_t >= HudMotion.DROP_DURATION_S)
+
+
+func _on_trade_order_executed(payload: Dictionary) -> void:
+	trigger_trade_flash(str(payload.get("side", "")))
+
+
+## Starts a 3-drawing quantized fill flash on the order ticket (no-op when settled or reduced_motion).
+func trigger_trade_flash(side: String = "") -> void:
+	_trade_flash_side = side.to_upper()
+	_trade_flash_born = ui_time if motion_active() else -1.0
+	_apply_trade_flash()
+
+
+## Quantized 3-step alpha in [0.0, 1.0] for the active trade fill flash.
+func trade_flash_alpha() -> float:
+	if not motion_active() or _trade_flash_born < 0.0:
+		return 0.0
+	return HudMotion.flash_alpha(ui_time - _trade_flash_born, HudMotion.FLASH_DURATION_S, settings.reduced_motion)
+
+
+func _apply_trade_flash() -> void:
+	if ticket_panel == null or not _ticket.has("flash"):
+		return
+	var flash_rect: ColorRect = _ticket["flash"]
+	var a: float = trade_flash_alpha()
+	if _trade_flash_born >= 0.0 and (not motion_active() or ui_time - _trade_flash_born >= HudMotion.FLASH_DURATION_S):
+		_trade_flash_born = -1.0
+		a = 0.0
+	if is_equal_approx(a, _last_trade_flash_alpha) and flash_rect.visible == (a > 0.0):
+		return
+	_last_trade_flash_alpha = a
+	flash_rect.visible = a > 0.0
+	if flash_rect.visible:
+		var base_col: Color = HudTheme.TEAL if _trade_flash_side == "BUY" else HudTheme.OCHRE
+		flash_rect.position = Vector2(HudLayout.BORDER, HudLayout.BORDER)
+		flash_rect.size = ticket_panel.size - Vector2(2.0 * HudLayout.BORDER, 2.0 * HudLayout.BORDER)
+		flash_rect.color = Color(base_col.r, base_col.g, base_col.b, a * 0.35)
+
+
+## Stepped 12 fps beacon pulse phase in [0.0, 1.0) on the tactical map (0.0 when settled or reduced_motion).
+func map_pulse_phase() -> float:
+	if not motion_active():
+		return 0.0
+	return HudMotion.pulse_phase(motion_drawing(), HudMotion.PULSE_PERIOD_DRAWINGS)
+
+
+## Radius of the living stepped beacon ring on the tactical map (0.0 when settled or reduced_motion).
+func map_beacon_radius(base_radius: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0, spread_px: float = 12.0) -> float:
+	if not motion_active():
+		return 0.0
+	return base_radius + map_pulse_phase() * spread_px
 
 
 # --- First-hour tutorial wiring (#36, docs/design/onboarding.md sections 4, 5, 8) ---
@@ -2364,7 +2486,9 @@ func _update_ladder_focus() -> void:
 	var on: bool = bool(_ladder.get("on_ladder", false)) and shape[0] + shape[1] > 0
 	sidebar_focus_bar.visible = on and _ladder.has("cursor_rect")
 	if sidebar_focus_bar.visible:
-		HudTheme.place_focus_bar(sidebar_focus_bar, _ladder["cursor_rect"])
+		var r: Rect2 = _ladder["cursor_rect"]
+		if sidebar_focus_bar.size != r.size:
+			HudTheme.place_focus_bar(sidebar_focus_bar, r)
 
 
 
@@ -2377,6 +2501,13 @@ var _ticket_eval_count: int = 0
 
 func _build_ticket() -> void:
 	var p: Panel = ticket_panel
+	var flash := ColorRect.new()
+	flash.name = "TicketFlash"
+	flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	flash.focus_mode = Control.FOCUS_NONE
+	flash.visible = false
+	p.add_child(flash)
+	_ticket["flash"] = flash
 	_ticket["title"] = kit.label(p, "TicketTitle", HudTheme.ROLE_TITLE, 18, HudTheme.BONE)
 	_ticket["lt"] = kit.pad_glyph(p, "PadLT", tr("HUD_PAD_LT"), "", HudTheme.BONE)
 	_ticket["rt"] = kit.pad_glyph(p, "PadRT", tr("HUD_PAD_RT"), "", HudTheme.BONE)
@@ -3251,7 +3382,9 @@ func _park_below_map_status(p: Panel) -> void:
 func _update_market_highlight() -> void:
 	if market_highlight == null or not _board.has("sel_rect"):
 		return
-	HudTheme.place_focus_bar(market_highlight, _board["sel_rect"])
+	var r: Rect2 = _board["sel_rect"]
+	if market_highlight.size != r.size:
+		HudTheme.place_focus_bar(market_highlight, r)
 
 
 # --- Fleet tab: delegated to FleetPanelView (#122, #229, #256) ---
@@ -3785,10 +3918,18 @@ func _refresh_resolution() -> void:
 		_res_max_scroll = 0.0
 		_res_row_rects.clear()
 		_res_action_rects.clear()
+		_res["cursor_rect"] = Rect2()
+		_res_was_visible = false
+		_res_drop_born = -1.0
 		_sig.erase("resolution")
 		return
+	if not _res_was_visible:
+		_res_was_visible = true
+		_res_drop_born = ui_time if motion_active() else -1.0
 	var model: Dictionary = _resolution_model()
 	if not _changed("resolution", [model, _res_scroll, Loc.current(), Palette.current()]):
+		if _apply_modal_drop(resolution_modal, _res_base_pos, _res_drop_born):
+			_res_drop_born = -1.0
 		return
 	var texts: Array = _res["texts"]
 	var kvs: Array = _res["kvs"]
@@ -4007,10 +4148,13 @@ func _refresh_resolution() -> void:
 		if act_id != "":
 			_res_action_rects.append({"rect": Rect2(host.position, host.size).grow(6.0), "action": act_id})
 	resolution_modal.size = Vector2(w, h_total)
-	resolution_modal.position = Vector2(rect.position.x, maxf(72.0, 64.0 + (736.0 - h_total) * 0.5))
+	_res_base_pos = Vector2(rect.position.x, maxf(72.0, 64.0 + (736.0 - h_total) * 0.5))
+	if _apply_modal_drop(resolution_modal, _res_base_pos, _res_drop_born):
+		_res_drop_born = -1.0
+	_res["cursor_rect"] = cursor_rect
 	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE or (loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty())
 	resolution_focus_bar.visible = perks_on and cursor_rect.size != Vector2.ZERO
-	if resolution_focus_bar.visible:
+	if resolution_focus_bar.visible and resolution_focus_bar.size != cursor_rect.size:
 		HudTheme.place_focus_bar(resolution_focus_bar, cursor_rect)
 
 
@@ -4037,9 +4181,16 @@ const SETTINGS_MODAL_W: float = 1000.0
 func _refresh_settings() -> void:
 	settings_modal.visible = settings_menu.is_open
 	if not settings_modal.visible:
+		_settings_was_visible = false
+		_settings_drop_born = -1.0
 		_sig.erase("settings_modal")
 		return
+	if not _settings_was_visible:
+		_settings_was_visible = true
+		_settings_drop_born = ui_time if motion_active() else -1.0
 	if not _changed("settings_modal", [settings_menu.cursor, settings_menu.listening_action, settings_menu.message, settings.to_dict(), Loc.current()]):
+		if _apply_modal_drop(settings_modal, _settings_base_pos, _settings_drop_born):
+			_settings_drop_born = -1.0
 		return
 	# The modal is as tall as its cards need (never shorter than the 460 px design), so
 	# larger text grows it instead of clipping the rows.
@@ -4048,7 +4199,9 @@ func _refresh_settings() -> void:
 	var h_total: float = maxf(HudLayout.MODAL_WIDE_RECT.size.y + 60.0, settings_view.required_height())
 	settings_view.size = Vector2(w, h_total)
 	settings_modal.size = Vector2(w, h_total)
-	settings_modal.position = Vector2((HudLayout.VIEWPORT.x - w) * 0.5, maxf(72.0, 64.0 + (736.0 - h_total) * 0.5))
+	_settings_base_pos = Vector2((HudLayout.VIEWPORT.x - w) * 0.5, maxf(72.0, 64.0 + (736.0 - h_total) * 0.5))
+	if _apply_modal_drop(settings_modal, _settings_base_pos, _settings_drop_born):
+		_settings_drop_born = -1.0
 	settings_view.refresh()
 
 
@@ -4619,6 +4772,7 @@ func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:
 var _map_layout_cache: Dictionary = {}
 var _map_layout_sig: Array = []
 var _map_last_ring_march: float = -1.0
+var _map_last_pulse_phase: float = -1.0
 var _map_dirty: bool = true
 
 
@@ -4667,6 +4821,9 @@ func _refresh_map_layout() -> void:
 	var round_num: int = controller.get_current_round() if controller != null else 0
 	var sig: Array = _map_state_sig(round_num)
 	var march: float = ring_march_px()
+	var pulse: float = map_pulse_phase()
+	var has_beacon: bool = controller != null and (controller.docked_at != "" or controller.is_in_transit())
+	var motion_changed: bool = not is_equal_approx(march, _map_last_ring_march) or (has_beacon and not is_equal_approx(pulse, _map_last_pulse_phase))
 	var layout_changed: bool = _map_dirty or sig != _map_layout_sig
 	if layout_changed:
 		_map_dirty = false
@@ -4678,8 +4835,9 @@ func _refresh_map_layout() -> void:
 			var target_pos := Vector2(card_spot)
 			if card_plate.position != target_pos:
 				card_plate.position = target_pos
-	if layout_changed or not is_equal_approx(march, _map_last_ring_march):
+	if layout_changed or motion_changed:
 		_map_last_ring_march = march
+		_map_last_pulse_phase = pulse
 		tactical_map_panel.queue_redraw()
 
 
@@ -4728,6 +4886,12 @@ func _draw_map() -> void:
 		var is_docked: bool = st == docked
 		if is_docked or (docked != "" and st == hud.active_station):
 			_draw_dashed_ring(pos, SolTacticalMap.STATION_NODE_RADIUS_PX + 13.0, HudTheme.OCHRE, 4.0, ring_march_px())
+		if is_docked and motion_active():
+			var pulse_p: float = map_pulse_phase()
+			var beacon_r: float = map_beacon_radius(SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0, 12.0)
+			var beacon_a: float = (1.0 - pulse_p) * 0.75
+			if beacon_a > 0.0:
+				tactical_map_panel.draw_arc(pos, beacon_r, 0.0, TAU, 32, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, beacon_a), 2.0, true)
 		if not MapIcons.draw_icon(tactical_map_panel, st, pos, MapIcons.depth_scale(_map_depth(pos))):
 			HudTheme.draw_flat_disc(tactical_map_panel, pos, SolTacticalMap.STATION_NODE_RADIUS_PX, HudTheme.RUST if is_docked else HudTheme.TEAL, HudTheme.RUST_DARK if is_docked else HudTheme.TEAL_DARK)
 	_draw_map_text(font, Vector2(layout["sol_pos"]), str(layout["sol_text"]), fs, HudTheme.INK)
@@ -4814,6 +4978,12 @@ func _draw_player_ship(round_num: int, font: Font, _discs: Dictionary, layout: D
 	var arch: String = FleetView.HAULER
 	if controller != null and controller.ships.size() > 0:
 		arch = FleetView.archetype_of(controller.ships[0])
+	if motion_active():
+		var pulse_p: float = map_pulse_phase()
+		var ship_r: float = map_beacon_radius(14.0, 10.0)
+		var ship_a: float = (1.0 - pulse_p) * 0.8
+		if ship_a > 0.0:
+			tactical_map_panel.draw_arc(ship, ship_r, 0.0, TAU, 24, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, ship_a), 2.0, true)
 	if not MapIcons.draw_vessel(tactical_map_panel, arch, ship, heading, 24.0):
 		HudTheme.draw_flat_disc(tactical_map_panel, ship, 9.0, HudTheme.OCHRE, HudTheme.OCHRE_DARK)
 	_draw_map_text(font, Vector2(layout["ship_tag"]), tr("MAP_SHIP_TAG"), scaled_size(MAP_FONT_SIZE), HudTheme.RUST_DARK)
@@ -4858,6 +5028,8 @@ func _refresh_readouts(from_process: bool = false) -> void:
 	_refresh_toasts()
 	_update_ladder_focus()
 	_update_focus_frames()
+	_apply_trade_flash()
+	_apply_focus_boil()
 	_update_scrollers()
 	_refresh_map_layout()
 

@@ -243,7 +243,7 @@ func test_title_drift_syncs_reduced_motion_and_settings_open() -> String:
 	# Opening settings shows _dim backdrop and stops drift.
 	t._on_settings_pressed()
 	var dim_open: bool = t._dim != null and t._dim.visible
-	var drift_open: bool = t._drift == null
+	var drift_open: bool = not t._drift_active
 	# Mouse motion and non-pressed non-stick events are ignored while settings are open.
 	var cur_before: int = t.settings_menu.cursor
 	var mm := InputEventMouseMotion.new()
@@ -263,7 +263,7 @@ func test_title_drift_syncs_reduced_motion_and_settings_open() -> String:
 	var flicker: float = float(t._crt.get_shader_parameter("flicker_intensity"))
 	t.settings_menu.close()
 	var dim_closed: bool = t._dim != null and not t._dim.visible
-	var drift_rm: bool = t._drift == null
+	var drift_rm: bool = not t._drift_active
 	_release(t)
 	_cleanup(store)
 	if not dim_open or not dim_closed:
@@ -337,4 +337,64 @@ func test_title_disabled_continue_alpha_and_locale_retranslation() -> String:
 		return "disabled Continue alpha wrong: fill=%.2f font=%.2f" % [dis_sb.bg_color.a, dis_col.a]
 	if ps_wm == en_wm or ps_sub == en_sub or ps_foot == en_foot or ps_cap == en_cap or ps_btn0 == en_btn0:
 		return "title screen text did not re-translate on locale change"
+	return "ok"
+
+
+func test_title_drift_quantizes_at_12fps_and_freezes_under_reduced_motion() -> String:
+	var src: String = FileAccess.get_file_as_string("res://scenes/title.gd")
+	if src.contains("create_tween("):
+		return "title.gd must use quantized 12 fps HudMotion drift instead of create_tween()"
+	var store := _store()
+	var t := _title(store, [])
+	var active_init: bool = t._drift_active
+	var scale0: Vector2 = t._art.scale
+	var pos0: Vector2 = t._art.position
+	# Advance within drawing 0 (< 83.3 ms): pose must hold exactly still.
+	t.advance_drift(0.03)
+	t.advance_drift(0.03)
+	var scale_hold: Vector2 = t._art.scale
+	var pos_hold: Vector2 = t._art.position
+	# Cross into later 12 fps drawings using normal frame deltas (below suspend threshold).
+	for _i in 20:
+		t.advance_drift(0.1)
+	var pose_step: Dictionary = t.drift_transform_at(t._drift_time)
+	var scale_step: Vector2 = t._art.scale
+	var pos_step: Vector2 = t._art.position
+	# Wake-sized delta must be ignored.
+	var t_before_wake: float = t._drift_time
+	t.advance_drift(SimClock.SUSPEND_THRESHOLD + 1.0)
+	var t_after_wake: float = t._drift_time
+	# Turning CRT off keeps stepped drift running while reduced_motion is off.
+	t.settings.crt_filter = false
+	t._on_settings_changed()
+	var proc_drift_only: bool = t.is_processing() and t._drift_active
+	# Opening settings stops drift and disables _process when CRT is off.
+	t._on_settings_pressed()
+	var stopped_for_settings: bool = not t._drift_active and not t.is_processing()
+	var t_before_paused: float = t._drift_time
+	t.advance_drift(1.0)
+	var t_after_paused: float = t._drift_time
+	# Enabling reduced_motion resets transform and keeps _process disabled.
+	t.settings.set_reduced_motion(true)
+	t._on_settings_changed()
+	t.settings_menu.close()
+	var rm_ok: bool = not t._drift_active and not t.is_processing() and t._art.scale == Vector2.ONE and t._art.position == Vector2.ZERO
+	_release(t)
+	_cleanup(store)
+	if not active_init:
+		return "title drift should be active initially when reduced_motion is false"
+	if scale_hold != scale0 or pos_hold != pos0:
+		return "title drift must hold within a 12 fps drawing (%s vs %s)" % [str(pos0), str(pos_hold)]
+	if scale_step == scale0 or pos_step == pos0:
+		return "title drift did not advance after crossing 12 fps ticks"
+	if scale_step != pose_step["scale"] or pos_step != pose_step["position"]:
+		return "title art transform does not match drift_transform_at()"
+	if t_after_wake != t_before_wake:
+		return "wake-sized delta moved title drift clock"
+	if not proc_drift_only:
+		return "title _process should stay on for 12 fps drift even when CRT is off"
+	if not stopped_for_settings or t_after_paused != t_before_paused:
+		return "opening settings must pause title drift immediately"
+	if not rm_ok:
+		return "reduced_motion must reset title drift and disable _process"
 	return "ok"

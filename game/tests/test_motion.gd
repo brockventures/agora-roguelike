@@ -265,3 +265,181 @@ func test_wipe_cover_matches_the_strip_and_the_row() -> String:
 	if not ok_color:
 		return "the cover must be the strip's own colour"
 	return "ok" if ok_rect and ok_row else "the cover does not span the unrevealed part of the row"
+
+
+# --- HudMotion wiring (#227): focus boil, modal drop, trade flash, map beacon ---
+
+func test_focus_boil_applies_only_to_single_active_focus_bar_and_respects_reduced_motion() -> String:
+	var scene := _scene()
+	# Put focus on the order book ladder so sidebar_focus_bar is visible.
+	scene.hud.gamepad_focus.current_zone = GamepadFocus.Zone.ORDER_BOOK
+	scene._mark_ui_dirty()
+	scene._refresh_readouts()
+	if not scene.sidebar_focus_bar.visible:
+		scene.free()
+		return "expected sidebar_focus_bar visible on ORDER_BOOK zone"
+	var base_pos: Vector2 = (scene._ladder["cursor_rect"] as Rect2).position
+	if scene.focus_boil_offset() != Vector2.ZERO or scene.sidebar_focus_bar.position != base_pos:
+		scene.free()
+		return "settled scene must not boil focus bar"
+	scene.freeze_motion_at(1.0 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var off1: Vector2 = scene.sidebar_focus_bar.position - base_pos
+	var active1_ok: bool = scene._active_focus_bar == scene.sidebar_focus_bar
+	# Mid-drawing holds drawing 1's pose.
+	scene.freeze_motion_at(1.6 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var off1_hold: Vector2 = scene.sidebar_focus_bar.position - base_pos
+	scene.freeze_motion_at(2.0 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var off2: Vector2 = scene.sidebar_focus_bar.position - base_pos
+	# Reduced motion settles immediately to ZERO.
+	scene.settings.reduced_motion = true
+	scene._refresh_readouts()
+	var off_rm: Vector2 = scene.sidebar_focus_bar.position - base_pos
+	# Switch to modal with selectable cursor (PHASE_PERKS): only resolution_focus_bar boils.
+	scene.settings.reduced_motion = false
+	scene.loop.overlay_state = M0Loop.OVERLAY_COLLAPSED
+	scene.loop.collapse_phase = M0Loop.PHASE_PERKS
+	scene.freeze_motion_at(1.0 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var modal_active_ok: bool = scene._active_focus_bar == scene.resolution_focus_bar
+	var modal_res_vis: bool = scene.resolution_focus_bar.visible
+	var modal_side_vis: bool = scene.sidebar_focus_bar.visible
+	var modal_boil: Vector2 = scene.focus_boil_offset()
+	scene.free()
+	if not active1_ok:
+		return "active focus bar should be sidebar_focus_bar on ORDER_BOOK"
+	if not off1.is_equal_approx(HudMotion.boil_offset(1)):
+		return "drawing 1 boil mismatch: %s" % str(off1)
+	if off1_hold != off1:
+		return "focus boil must hold between 12 fps ticks (%s vs %s)" % [str(off1), str(off1_hold)]
+	if not off2.is_equal_approx(HudMotion.boil_offset(2)):
+		return "drawing 2 boil mismatch: %s" % str(off2)
+	if off_rm != Vector2.ZERO:
+		return "reduced_motion must zero focus boil, got %s" % str(off_rm)
+	if not modal_res_vis or modal_side_vis or not modal_active_ok:
+		return "only resolution_focus_bar may boil while perks modal is open (res=%s side=%s)" % [str(modal_res_vis), str(modal_side_vis)]
+	if not modal_boil.is_equal_approx(HudMotion.boil_offset(1)):
+		return "modal focus bar boil mismatch: %s" % str(modal_boil)
+	return "ok"
+
+
+func test_modal_drop_steps_quantized_and_settles_to_zero() -> String:
+	var scene := _scene()
+	# Settled mode: no drop offset.
+	scene.loop.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	scene._refresh_readouts()
+	var settled_off: float = scene.resolution_modal.position.y - scene._res_base_pos.y
+	# Close and reopen in live frozen motion.
+	scene.loop.overlay_state = M0Loop.OVERLAY_NONE
+	scene._refresh_readouts()
+	scene.freeze_motion_at(10.0)
+	scene.loop.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	scene._refresh_readouts()
+	var base_y: float = scene._res_base_pos.y
+	var y0: float = scene.resolution_modal.position.y - base_y
+	scene.freeze_motion_at(10.0 + 0.5 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var y0_hold: float = scene.resolution_modal.position.y - base_y
+	scene.freeze_motion_at(10.0 + 1.0 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var y1: float = scene.resolution_modal.position.y - base_y
+	scene.freeze_motion_at(10.0 + 2.0 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var y2: float = scene.resolution_modal.position.y - base_y
+	scene.freeze_motion_at(10.0 + 3.0 / HudMotion.FPS)
+	scene._refresh_readouts()
+	var y3: float = scene.resolution_modal.position.y - base_y
+	# Reduced motion disables drop entirely.
+	scene.loop.overlay_state = M0Loop.OVERLAY_NONE
+	scene._refresh_readouts()
+	scene.settings.reduced_motion = true
+	scene.freeze_motion_at(20.0)
+	scene.loop.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	scene._refresh_readouts()
+	var y_rm: float = scene.resolution_modal.position.y - scene._res_base_pos.y
+	scene.free()
+	if settled_off != 0.0:
+		return "settled modal must have 0 drop offset, got %f" % settled_off
+	if not is_equal_approx(y0, -HudMotion.DROP_PX):
+		return "drawing 0 modal drop should be -%.1f, got %f" % [HudMotion.DROP_PX, y0]
+	if y0_hold != y0:
+		return "modal drop must hold between 12 fps ticks (%f vs %f)" % [y0, y0_hold]
+	if not (y1 > y0 and y1 < 0.0):
+		return "drawing 1 modal drop should descend toward 0, got %f" % y1
+	if y2 <= 0.0:
+		return "drawing 2 modal drop should overshoot positive, got %f" % y2
+	if y3 != 0.0:
+		return "modal drop must settle cleanly to 0.0, got %f" % y3
+	if y_rm != 0.0:
+		return "reduced_motion modal must open with 0 drop offset, got %f" % y_rm
+	return "ok"
+
+
+func test_trade_flash_decays_in_three_quantized_steps_and_respects_reduced_motion() -> String:
+	var scene := _scene()
+	var flash_rect: ColorRect = scene._ticket["flash"]
+	# Settled mode never flashes.
+	scene.trigger_trade_flash("BUY")
+	if scene.trade_flash_alpha() != 0.0 or flash_rect.visible:
+		scene.free()
+		return "settled scene must not show trade flash"
+	scene.freeze_motion_at(20.0)
+	scene.hud.gamepad_focus.order_executed.emit({"side": "BUY"})
+	var got: Array[float] = []
+	var vis: Array[bool] = []
+	for k in 5:
+		scene.freeze_motion_at(20.0 + float(k) / HudMotion.FPS)
+		scene._apply_trade_flash()
+		got.append(snappedf(scene.trade_flash_alpha(), 0.001))
+		vis.append(flash_rect.visible)
+	# Mid-drawing hold and reduced_motion cut.
+	scene.freeze_motion_at(30.0)
+	scene.trigger_trade_flash("SELL")
+	var a0: float = scene.trade_flash_alpha()
+	scene.freeze_motion_at(30.0 + 0.6 / HudMotion.FPS)
+	var a0_hold: float = scene.trade_flash_alpha()
+	scene.settings.reduced_motion = true
+	scene._apply_trade_flash()
+	var a_rm: float = scene.trade_flash_alpha()
+	var vis_rm: bool = flash_rect.visible
+	scene.free()
+	if got != [1.0, 0.667, 0.333, 0.0, 0.0]:
+		return "expected 3-step trade flash decay, got %s" % str(got)
+	if vis != [true, true, true, false, false]:
+		return "trade flash visibility mismatch: %s" % str(vis)
+	if a0_hold != a0:
+		return "trade flash must hold within a 12 fps drawing (%f vs %f)" % [a0, a0_hold]
+	if a_rm != 0.0 or vis_rm:
+		return "reduced_motion must cancel trade flash immediately (a=%f vis=%s)" % [a_rm, str(vis_rm)]
+	return "ok"
+
+
+func test_map_beacon_pulse_steps_at_12fps_and_respects_reduced_motion() -> String:
+	var scene := _scene()
+	if scene.map_pulse_phase() != 0.0 or scene.map_beacon_radius() != 0.0:
+		scene.free()
+		return "settled scene must return 0.0 beacon pulse"
+	var phases: Array[float] = []
+	var radii: Array[float] = []
+	for k in HudMotion.PULSE_PERIOD_DRAWINGS + 1:
+		scene.freeze_motion_at(float(k) / HudMotion.FPS)
+		phases.append(snappedf(scene.map_pulse_phase(), 0.001))
+		radii.append(scene.map_beacon_radius(30.0, 12.0))
+	scene.freeze_motion_at(1.7 / HudMotion.FPS)
+	var held1: float = scene.map_pulse_phase()
+	scene.settings.reduced_motion = true
+	var rm_phase: float = scene.map_pulse_phase()
+	var rm_radius: float = scene.map_beacon_radius(30.0, 12.0)
+	scene.free()
+	if phases[0] != 0.0 or phases[HudMotion.PULSE_PERIOD_DRAWINGS] != 0.0:
+		return "beacon pulse must loop cleanly over period %d: %s" % [HudMotion.PULSE_PERIOD_DRAWINGS, str(phases)]
+	if not is_equal_approx(held1, HudMotion.pulse_phase(1)):
+		return "beacon pulse must hold between 12 fps ticks (got %f)" % held1
+	for i in range(1, HudMotion.PULSE_PERIOD_DRAWINGS):
+		if radii[i] <= radii[i - 1]:
+			return "beacon radius should expand across drawings: %s" % str(radii)
+	if rm_phase != 0.0 or rm_radius != 0.0:
+		return "reduced_motion must zero beacon pulse (%f, %f)" % [rm_phase, rm_radius]
+	return "ok"

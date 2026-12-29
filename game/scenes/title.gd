@@ -68,7 +68,9 @@ var _settings_panel: Panel = null
 var _settings_view: SettingsView = null
 var _capture_label: Label = null
 var kit: HudKit = HudKit.new()
-var _drift: Tween = null
+var _drift_active: bool = false
+var _drift_time: float = 0.0
+var _drift_last_drawing: int = -1
 var _last_text_scale: float = -1.0
 var _last_locale: String = ""
 var _held: Dictionary = {}
@@ -90,9 +92,10 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if _crt == null or not settings.crt_filter or settings.reduced_motion:
-		return
 	if delta <= 0.0 or SimClock.is_wake_delta(delta):
+		return
+	advance_drift(delta)
+	if _crt == null or not settings.crt_filter or settings.reduced_motion:
 		return
 	_flicker_accum += delta
 	if _flicker_accum >= CRT_FLICKER_UPDATE_INTERVAL:
@@ -454,23 +457,77 @@ func _apply_title_scale() -> void:
 		_foot_label.add_theme_font_size_override("font_size", int(round(float(FOOTER_SIZE) * s)))
 
 
+## Stepped 12 fps key-art drift pose at `elapsed_s` (ping-pong over 2 * DRIFT_SECONDS).
+## Returns rest transform when reduced_motion is true.
+func drift_transform_at(elapsed_s: float) -> Dictionary:
+	if settings.reduced_motion or elapsed_s < 0.0:
+		return {"scale": Vector2.ONE, "position": Vector2.ZERO, "drawing": 0}
+	var drawing: int = HudMotion.step_index(elapsed_s, HudMotion.FPS)
+	var q_time: float = float(drawing) * HudMotion.STEP_S
+	var cycle: float = DRIFT_SECONDS * 2.0
+	var phase_t: float = fposmod(q_time, cycle)
+	var u: float = (phase_t / DRIFT_SECONDS) if phase_t <= DRIFT_SECONDS else (2.0 - phase_t / DRIFT_SECONDS)
+	var eased: float = 0.5 - 0.5 * cos(PI * clampf(u, 0.0, 1.0))
+	return {
+		"scale": Vector2.ONE.lerp(Vector2.ONE * DRIFT_SCALE, eased),
+		"position": Vector2.ZERO.lerp(DRIFT_OFFSET, eased),
+		"drawing": drawing,
+	}
+
+
+## Advances the quantized 12 fps key-art drift clock; ignores wake-sized deltas.
+func advance_drift(delta: float) -> void:
+	if not _drift_active or _art == null or settings.reduced_motion:
+		return
+	if delta <= 0.0 or SimClock.is_wake_delta(delta):
+		return
+	_drift_time += delta
+	_apply_drift_pose()
+
+
+func _apply_drift_pose() -> void:
+	if _art == null:
+		return
+	if settings.reduced_motion:
+		if _art.scale != Vector2.ONE:
+			_art.scale = Vector2.ONE
+		if _art.position != Vector2.ZERO:
+			_art.position = Vector2.ZERO
+		_drift_last_drawing = -1
+		return
+	var pose: Dictionary = drift_transform_at(_drift_time)
+	var drawing: int = int(pose["drawing"])
+	if drawing == _drift_last_drawing:
+		return
+	_drift_last_drawing = drawing
+	_art.scale = pose["scale"]
+	_art.position = pose["position"]
+
+
+func _sync_process() -> void:
+	var needs_crt: bool = _crt != null and settings.crt_filter and not settings.reduced_motion
+	set_process(needs_crt or _drift_active)
+
+
 func _sync_drift() -> void:
 	var should_stop: bool = settings.reduced_motion or (settings_menu != null and settings_menu.is_open)
 	if should_stop:
-		if _drift != null:
-			_drift.kill()
-			_drift = null
-		if settings.reduced_motion and _art != null:
-			_art.scale = Vector2.ONE
-			_art.position = Vector2.ZERO
+		_drift_active = false
+		_drift_last_drawing = -1
+		if settings.reduced_motion:
+			_drift_time = 0.0
+			if _art != null:
+				_art.scale = Vector2.ONE
+				_art.position = Vector2.ZERO
+		_sync_process()
 		return
-	if _drift != null or _art == null:
+	if _art == null:
+		_drift_active = false
+		_sync_process()
 		return
-	_drift = create_tween().set_loops()
-	_drift.tween_property(_art, "scale", Vector2.ONE * DRIFT_SCALE, DRIFT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_drift.parallel().tween_property(_art, "position", DRIFT_OFFSET, DRIFT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_drift.tween_property(_art, "scale", Vector2.ONE, DRIFT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_drift.parallel().tween_property(_art, "position", Vector2.ZERO, DRIFT_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_drift_active = true
+	_apply_drift_pose()
+	_sync_process()
 
 
 func _apply_crt() -> void:
@@ -482,7 +539,7 @@ func _apply_crt() -> void:
 			_flicker_time = 0.0
 			_flicker_accum = 0.0
 			_crt.set_shader_parameter("flicker_time", 0.0)
-	set_process(crt_on and not settings.reduced_motion)
+	_sync_process()
 	if _view == null or _stage == null or _page == null:
 		return
 	var target_parent: Node = _stage if crt_on else self
