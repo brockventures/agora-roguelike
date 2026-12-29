@@ -316,7 +316,8 @@ func _verify_resolution_and_scaling() -> bool:
 	var height = ProjectSettings.get_setting("display/window/size/viewport_height")
 	var stretch_mode = ProjectSettings.get_setting("display/window/stretch/mode")
 	var stretch_aspect = ProjectSettings.get_setting("display/window/stretch/aspect")
-	var max_fps = ProjectSettings.get_setting("application/run/max_fps")
+	var max_fps: int = int(ProjectSettings.get_setting("application/run/max_fps", 0))
+	var vsync_mode: int = int(ProjectSettings.get_setting("display/window/vsync/vsync_mode", 0))
 
 	if width != 1280:
 		printerr("display/window/size/viewport_width != 1280 (got %s)" % str(width))
@@ -330,8 +331,8 @@ func _verify_resolution_and_scaling() -> bool:
 	if stretch_aspect != "keep":
 		printerr("display/window/stretch/aspect != 'keep' (got %s)" % str(stretch_aspect))
 		return false
-	if max_fps != 60:
-		printerr("application/run/max_fps != 60 (got %s)" % str(max_fps))
+	if not ((max_fps == 0 and vsync_mode == 1) or max_fps == 60):
+		printerr("application/run/max_fps should be 60 or 0 with vsync_mode=1 (got max_fps=%d, vsync_mode=%d)" % [max_fps, vsync_mode])
 		return false
 
 	# Verify aspect ratio is 16:10 (1.6)

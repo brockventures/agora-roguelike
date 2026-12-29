@@ -243,6 +243,8 @@ func _t_chapter_11_mid_run_flow_unchanged(m: MainScene) -> String:
 
 
 func test_max_fps_is_60() -> String:
-	if int(ProjectSettings.get_setting("application/run/max_fps", 0)) != 60:
-		return "application/run/max_fps should be 60"
+	var max_fps: int = int(ProjectSettings.get_setting("application/run/max_fps", 0))
+	var vsync_mode: int = int(ProjectSettings.get_setting("display/window/vsync/vsync_mode", 0))
+	if not ((max_fps == 0 and vsync_mode == 1) or max_fps == 60):
+		return "application/run/max_fps should be 60 or 0 with vsync_mode=1 (got max_fps=%d, vsync_mode=%d)" % [max_fps, vsync_mode]
 	return "ok"

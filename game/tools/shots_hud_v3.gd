@@ -62,6 +62,12 @@ func _play_until(done: Callable, max_frames: int = 60000) -> bool:
 			loop.acknowledge_crisis()
 		elif loop.overlay_state == M0Loop.OVERLAY_CONTRACT and not done.call():
 			loop.decline_contract()
+		elif loop.overlay_state == M0Loop.OVERLAY_POLICY and not done.call():
+			loop.adopt_policy_under_cursor()
+		elif loop.overlay_state == M0Loop.OVERLAY_CHAPTER_11 and not done.call():
+			loop.file_chapter_11()
+		elif loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE and not done.call():
+			loop.execute_sovereign_option(3)
 		elif loop.overlay_state == M0Loop.OVERLAY_NONE and main.controller.sim_clock.paused and not main.controller.pending_bankruptcy:
 			main.controller.sim_clock.resume()
 		loop.advance(FRAME)
