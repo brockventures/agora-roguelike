@@ -21,6 +21,7 @@ const STICK_PRESS: float = 0.55
 const STICK_RELEASE: float = 0.25
 
 var settings: AccessibilitySettings = null
+var audio: TactileAudio = null
 var is_open: bool = false
 var cursor: int = 0
 ## Action waiting for its new input, or "" when not listening.
@@ -61,18 +62,27 @@ static func _ensure_joy_button(action: String, btn_index: int) -> void:
 
 func open() -> void:
 	ensure_ui_joypad_bindings()
+	var was_open: bool = is_open
 	is_open = true
 	cursor = 0
 	listening_action = ""
 	message = []
 	_held.clear()
+	if not was_open:
+		_play_sfx(TactileAudio.MODAL_OPEN)
 
 
 func close() -> void:
 	if is_open:
 		is_open = false
 		listening_action = ""
+		_play_sfx(TactileAudio.MODAL_CLOSE)
 		closed.emit()
+
+
+func _play_sfx(sound_id: String) -> void:
+	if audio != null:
+		audio.play_sfx(sound_id)
 
 
 ## One entry per selectable row: {"kind": Row, "action": String}.
@@ -88,6 +98,7 @@ func rows() -> Array:
 func move(dir: int) -> void:
 	var n: int = rows().size()
 	cursor = (cursor + dir + n) % n
+	_play_sfx(TactileAudio.NAV_TICK)
 
 
 ## Row text: "> label   value" for the cursor row.
@@ -295,6 +306,7 @@ func _change(dir: int) -> void:
 			settings.set_reduced_motion(not settings.reduced_motion)
 		Row.TUTORIAL:
 			set_tutorial(not settings.tutorial_enabled)
+	_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 
 
 ## The "Orientation program" row (#36, docs/design/onboarding.md section 6). OFF stops the
@@ -314,14 +326,17 @@ func _activate() -> void:
 			# A past the top wraps to silence, so A alone can reach every step.
 			if settings.alert_volume >= 1.0 - 0.001:
 				settings.set_alert_volume(0.0)
+				_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 			else:
 				_change(1)
 		Row.ACTION:
 			listening_action = str(row["action"])
 			message = []
+			_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 		Row.RESET:
 			settings.reset_defaults()
 			message = ["SET_MSG_RESET"]
+			_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 		Row.CLOSE:
 			close()
 
@@ -337,8 +352,10 @@ func _listen(event: InputEvent) -> void:
 	if (event is InputEventJoypadButton and int(event.button_index) == JOY_BUTTON_BACK) or (event is InputEventKey and InputRemap.key_code_of(event) == KEY_ESCAPE):
 		listening_action = ""
 		message = ["SET_MSG_CANCELLED"]
+		_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 		return
 	var r: Dictionary = settings.rebind(listening_action, event)
 	message = r["message"]
+	_play_sfx(TactileAudio.KEY_CLICK_DOWN if bool(r["ok"]) else TactileAudio.NAV_BUMP)
 	if bool(r["ok"]) or not s.is_empty():
 		listening_action = ""

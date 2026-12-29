@@ -12,8 +12,8 @@ const FLEET_GAP: float = 16.0
 const PAPER_TEXT_COLOR := HudTheme.INK
 const FLEET_ARCH_TONES: Dictionary = {
 	"HAULER": [HudTheme.OCHRE, HudTheme.INK],
-	"INTERCEPTOR": [HudTheme.RUST, HudTheme.BONE],
-	"FREIGHTER": [HudTheme.TEAL, HudTheme.BONE],
+	"INTERCEPTOR": [HudTheme.RUST_DARK, HudTheme.BONE],
+	"FREIGHTER": [HudTheme.TEAL_DARK, HudTheme.BONE],
 	"SCOUT": [HudTheme.BONE, HudTheme.INK],
 	"SCRAP_BARGE": [HudTheme.INK, HudTheme.BONE],
 }
@@ -268,7 +268,7 @@ func _layout_hull_list(rc: RunController, status: Dictionary, cursor: int, x0: f
 		var sth: float = HudKit.wrapped_height(st, st.text, status_w) if st.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(st)
 		var pad_v: float = 3.0 if tight else 4.0
 		var rh: float = HudKit.line_height(nm) + sth + (6.0 if tight else 10.0)
-		st.add_theme_color_override("font_color", HudTheme.INK if sel else (HudTheme.TEAL_DARK if docked else HudTheme.OCHRE_DARK))
+		st.add_theme_color_override("font_color", HudTheme.INK if sel else (HudTheme.TEAL_DARK if docked else HudTheme.RUST_DARK))
 		bg.position = Vector2(x0, ly)
 		bg.size = Vector2(lw, rh)
 		bg.fill = HudTheme.OCHRE
@@ -403,7 +403,7 @@ func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, m
 	var docked_now: bool = str(status["state"]) == FleetView.STATE_DOCKED
 	var ds: HudKit.Plate = nodes["d_state"]
 	var de: HudKit.Plate = nodes["d_eta"]
-	_kit.set_tag(ds, tr("FLEET_DOCKED") % Loc.station(str(status["station"])) if docked_now else tr("FLEET_TRANSIT") % Loc.station(str(status["destination"])), HudTheme.TEAL if docked_now else HudTheme.OCHRE, HudTheme.BONE if docked_now else HudTheme.INK, rw)
+	_kit.set_tag(ds, tr("FLEET_DOCKED") % Loc.station(str(status["station"])) if docked_now else tr("FLEET_TRANSIT") % Loc.station(str(status["destination"])), HudTheme.TEAL_DARK if docked_now else HudTheme.OCHRE, HudTheme.BONE if docked_now else HudTheme.INK, rw)
 	de.visible = not docked_now
 	if not docked_now:
 		_kit.set_tag(de, tr("FLEET_ETA") % _rounds_text(int(status["eta_rounds"])), HudTheme.INK, HudTheme.BONE, 230.0)
@@ -558,7 +558,7 @@ func _layout_drydock_and_contracts(
 	for o in station_offers:
 		if c_lines.size() >= 2:
 			break
-		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.OCHRE_DARK})
+		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.RUST_DARK})
 	uy += (3.0 if tight else 6.0)
 	var ct: Label = nodes["c_title"]
 	_kit.fit_text(ct, tr("FLEET_CONTRACTS"), uw)

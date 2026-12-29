@@ -406,17 +406,25 @@ func test_fill_triggers_market_bell() -> String:
 	lp.set_tab(M0Loop.Tab.MARKET)
 	hud.tactile_audio.advance_time(1.0)
 	lp.dispatch_action(M0Loop.ACT_SUBMIT)
-	if not heard.has([TactileAudio.MARKET_BELL, TactileAudio.BUS_MARKET]):
-		return "fill did not ring the market bell: %s" % str(heard)
-	# A rejected order bumps instead of ringing.
+	if not heard.has([TactileAudio.ORDER_BUY, TactileAudio.BUS_MARKET]) or not heard.has([TactileAudio.ORDER_FILL, TactileAudio.BUS_MARKET]):
+		return "BUY fill did not play ORDER_BUY + ORDER_FILL: %s" % str(heard)
+	# A SELL fill plays ORDER_SELL + ORDER_FILL.
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	hud.gamepad_focus.set_order_side(GamepadFocus.OrderSide.SELL)
+	hud.gamepad_focus.set_quantity(1)
+	lp.dispatch_action(M0Loop.ACT_SUBMIT)
+	if not heard.has([TactileAudio.ORDER_SELL, TactileAudio.BUS_MARKET]) or not heard.has([TactileAudio.ORDER_FILL, TactileAudio.BUS_MARKET]):
+		return "SELL fill did not play ORDER_SELL + ORDER_FILL: %s" % str(heard)
+	# A rejected order bumps instead of playing fill SFX.
 	heard.clear()
 	hud.tactile_audio.advance_time(1.0)
 	hud.gamepad_focus.set_order_side(GamepadFocus.OrderSide.SELL)
 	hud.gamepad_focus.set_quantity(999)
 	lp.dispatch_action(M0Loop.ACT_SUBMIT)
 	for h in heard:
-		if h[0] == TactileAudio.MARKET_BELL:
-			return "rejected order must not ring the bell"
+		if h[0] in [TactileAudio.MARKET_BELL, TactileAudio.ORDER_FILL, TactileAudio.ORDER_BUY, TactileAudio.ORDER_SELL]:
+			return "rejected order must not play trade/fill SFX: %s" % str(heard)
 	return "ok"
 
 
@@ -859,5 +867,64 @@ func test_credit_desk_would_bankrupt_reasons_headlines_and_state_parity() -> Str
 	var latest_p: Dictionary = hud.get_recent_headlines(1)[0] if not hud.galnet_headlines.is_empty() else {}
 	if hud.galnet_headlines.size() <= before_pay_hl or str(latest_p.get("key", "")) != "HL_CREDIT_DESK_REFUSED" or str(latest_p.get("category", "")) != "DEBT":
 		return "service_debt refusal did not post HL_CREDIT_DESK_REFUSED DEBT headline: %s" % str(latest_p)
+	return "ok"
+
+
+func test_distinct_trade_auction_overlay_and_release_sfx() -> String:
+	var ctx := _loop(59)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	var heard: Array = []
+	hud.tactile_audio.sound_played.connect(func(id, _bus, _db, _pitch): heard.append(id))
+
+	# 1. Auction queued plays ORDER_BUY / ORDER_SELL without ORDER_FILL.
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	lp._on_auction_queued({"side": "BUY", "qty": 1, "station": "earth", "commodity": "ORE", "limit_price": 10, "close_round": 2, "baron": "sol_central"})
+	if not heard.has(TactileAudio.ORDER_BUY) or heard.has(TactileAudio.ORDER_FILL):
+		return "auction BUY queued SFX wrong: %s" % str(heard)
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	lp._on_auction_queued({"side": "SELL", "qty": 1, "station": "earth", "commodity": "ORE", "limit_price": 10, "close_round": 2, "baron": "sol_central"})
+	if not heard.has(TactileAudio.ORDER_SELL) or heard.has(TactileAudio.ORDER_FILL):
+		return "auction SELL queued SFX wrong: %s" % str(heard)
+
+	# 2. Auction cancel plays ORDER_CANCEL.
+	rc.world = Barons.for_new_run()
+	lp.dock_at("earth")
+	var au_q: Dictionary = rc.world.submit_auction_order(rc, "earth", "BUY", 1, 10)
+	if bool(au_q.get("ok", false)):
+		heard.clear()
+		hud.tactile_audio.advance_time(1.0)
+		if lp.withdraw_auction_orders() <= 0 or not heard.has(TactileAudio.ORDER_CANCEL):
+			return "withdraw_auction_orders did not play ORDER_CANCEL: %s" % str(heard)
+
+	# 3. _set_overlay plays MODAL_OPEN on open and MODAL_CLOSE on close (not on overlay->overlay).
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	lp._set_overlay(M0Loop.OVERLAY_CHAPTER_11)
+	if not heard.has(TactileAudio.MODAL_OPEN):
+		return "_set_overlay open did not play MODAL_OPEN: %s" % str(heard)
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	lp._set_overlay(M0Loop.OVERLAY_COLLAPSED)
+	if heard.has(TactileAudio.MODAL_OPEN) or heard.has(TactileAudio.MODAL_CLOSE):
+		return "_set_overlay overlay->overlay should not replay modal open/close: %s" % str(heard)
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	lp._set_overlay(M0Loop.OVERLAY_NONE)
+	if not heard.has(TactileAudio.MODAL_CLOSE):
+		return "_set_overlay close did not play MODAL_CLOSE: %s" % str(heard)
+
+	# 4. Action release emits KEY_CLICK_UP.
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	var rel := InputEventAction.new()
+	rel.action = M0Loop.ACT_RIGHT
+	rel.pressed = false
+	lp.handle_input(rel)
+	if not heard.has(TactileAudio.KEY_CLICK_UP):
+		return "action release did not play KEY_CLICK_UP: %s" % str(heard)
 	return "ok"
 

@@ -240,8 +240,8 @@ func test_ticker_chips_follow_the_ticker_line_tones() -> String:
 	scene.free()
 	if top_fill != HudTheme.INK:
 		return "DEBT chip is %s, not ink" % str(top_fill)
-	if next_fill != HudTheme.RUST:
-		return "HAZARD chip is %s, not rust" % str(next_fill)
+	if next_fill != HudTheme.RUST_DARK:
+		return "HAZARD chip is %s, not rust dark" % str(next_fill)
 	return "ok"
 
 

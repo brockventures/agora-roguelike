@@ -70,7 +70,7 @@ func setup(menu: SettingsMenu, kit: HudKit, p_size: Vector2) -> void:
 	# (opaque) covers the plate of the focused button but never its caption.
 	for k in 2:
 		_buttons.append({"plate": kit.plate(self, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, float(HudTheme.OUTLINE_CONTROL)), "label": null, "index": k})
-	_focus_bar = HudTheme.make_focus_bar(self, HudTheme.RUST_DARK, HudTheme.OCHRE)
+	_focus_bar = HudTheme.make_focus_bar(self, HudTheme.OCHRE, HudTheme.INK)
 	for k in 2:
 		_buttons[k]["label"] = kit.label(self, "SettingsButton%d" % k, HudTheme.ROLE_HINT, 16, HudTheme.INK, HORIZONTAL_ALIGNMENT_CENTER)
 	_footer = kit.label(self, "SettingsFooter", HudTheme.ROLE_HINT, 14, HudTheme.BONE_DIM)
@@ -88,8 +88,8 @@ func _make_row(name: String) -> Dictionary:
 	host.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(host)
 	var label: Label = _kit.label(host, name + "Label", HudTheme.ROLE_BODY, 16, HudTheme.BONE)
-	var track: HudKit.Plate = _kit.plate(host, Rect2(), HudTheme.SLATE)
-	var fill: HudKit.Plate = _kit.plate(host, Rect2(), HudTheme.TEAL)
+	var track: HudKit.Plate = _kit.plate(host, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+	var fill: HudKit.Plate = _kit.plate(host, Rect2(), HudTheme.TEAL_DARK)
 	var value: Label = _kit.label(host, name + "Value", HudTheme.ROLE_READOUT, 16, HudTheme.BONE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var chip: HudKit.Plate = _kit.tag(host, name + "Chip")
 	return {"host": host, "label": label, "track": track, "fill": fill, "value": value, "chip": chip}
@@ -312,8 +312,8 @@ func _layout_buttons(w: float, btn_y: float) -> void:
 		_kit.fit_text(l, str(part["label"]), BTN_W - 16.0)
 		l.position = rect.position
 		l.size = rect.size
-		# Under the focus bar the caption is bone, not ink, so it stays readable on rust.
-		l.add_theme_color_override("font_color", HudTheme.BONE if _menu.cursor == mi else HudTheme.INK)
+		# Under the focus bar (OCHRE) and on the plate (PAPER_DEEP), ink stays readable.
+		l.add_theme_color_override("font_color", HudTheme.INK)
 		_row_rects[mi] = rect
 
 
@@ -331,12 +331,15 @@ func _place_row(r: Dictionary, part: Dictionary, rect: Rect2) -> void:
 	var zone_w: float = minf(BIND_ZONE_MAX_W, rw * 0.62) if str(part["kind"]) == "binding" else minf(ZONE_MAX_W, rw * 0.5)
 	var zone_x: float = rw - EDGE_PAD - zone_w
 	var lab: Label = r["label"]
+	var text_col: Color = HudTheme.INK if bool(part["cursor"]) else HudTheme.BONE
+	lab.add_theme_color_override("font_color", text_col)
 	_kit.fit_text(lab, str(part["label"]), maxf(0.0, zone_x - 2.0 * EDGE_PAD))
 	lab.position = Vector2(EDGE_PAD, 0.0)
 	lab.size = Vector2(maxf(0.0, zone_x - 2.0 * EDGE_PAD), rh)
 	var track: HudKit.Plate = r["track"]
 	var fill: HudKit.Plate = r["fill"]
 	var value: Label = r["value"]
+	value.add_theme_color_override("font_color", text_col)
 	var chip: HudKit.Plate = r["chip"]
 	track.visible = kind == "slider"
 	fill.visible = kind == "slider"
@@ -455,13 +458,19 @@ func handle_mouse_event(event: InputEvent) -> bool:
 	if mb.button_index == MOUSE_BUTTON_WHEEL_UP and _cards.size() > 1:
 		var rc: HudKit.Plate = _cards[1]
 		if Rect2(rc.position, rc.size).has_point(local_pos):
+			var prev_u: int = _menu.cursor
 			_menu.cursor = maxi(_pref_count, _menu.cursor - 1)
+			if _menu.cursor != prev_u:
+				_menu._play_sfx(TactileAudio.NAV_TICK)
 			refresh()
 			return true
 	if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and _cards.size() > 1:
 		var rc2: HudKit.Plate = _cards[1]
 		if Rect2(rc2.position, rc2.size).has_point(local_pos):
+			var prev_d: int = _menu.cursor
 			_menu.cursor = mini(_pref_count + _ctrl_count - 1, _menu.cursor + 1)
+			if _menu.cursor != prev_d:
+				_menu._play_sfx(TactileAudio.NAV_TICK)
 			refresh()
 			return true
 	return false

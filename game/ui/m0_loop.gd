@@ -727,6 +727,9 @@ func _post_corridor_headline(e: Dictionary) -> void:
 ## An order queued into Sol Central's call auction (nothing has traded yet).
 func _on_auction_queued(p: Dictionary) -> void:
 	GalnetFeed.post_auction_queued(hud, p)
+	if hud != null and hud.tactile_audio != null:
+		var side: String = str(p.get("side", "")).to_upper()
+		hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY if side == "BUY" else TactileAudio.ORDER_SELL)
 
 
 func _post_rescue_open() -> void:
@@ -836,6 +839,8 @@ func withdraw_auction_orders() -> int:
 	if n > 0 and hud != null:
 		var id: String = controller.world.baron_at(controller.docked_at)
 		hud.post_headline_tr("HL_SOL_WITHDRAWN", [Loc.maker_arg(id), n], "MARKET", "INFO")
+		if hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.ORDER_CANCEL)
 	return n
 
 
@@ -890,7 +895,7 @@ func buy_shares() -> bool:
 	for e in res["events"]:
 		_post_baron_event(e)
 	if hud != null and hud.tactile_audio != null:
-		hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY)
 	return true
 
 
@@ -933,7 +938,7 @@ func deliver_to_project() -> bool:
 		if bool(res["won"]):
 			controller.finish_rescue()
 	if hud != null and hud.tactile_audio != null:
-		hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL if (bool(res["phase_complete"]) or bool(res["won"])) else TactileAudio.ORDER_SELL)
 	return true
 
 
@@ -961,7 +966,7 @@ func extend_credit() -> bool:
 	for e in res["events"]:
 		_post_baron_event(e)
 	if hud != null and hud.tactile_audio != null:
-		hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY)
 	return true
 
 
@@ -1616,6 +1621,8 @@ func handle_input(event: InputEvent) -> bool:
 		elif event.is_action_released(action):
 			if (action == ACT_LEFT or action == ACT_RIGHT) and hud != null and hud.gamepad_focus != null:
 				hud.gamepad_focus.end_qty_hold(-1 if action == ACT_LEFT else 1)
+			if hud != null and hud.tactile_audio != null and not sleep_trap_active():
+				hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_UP)
 	return handled
 
 
@@ -2160,7 +2167,9 @@ func _on_order_executed(payload: Dictionary) -> void:
 	if controller != null and controller.world != null:
 		controller.world.record_trade(str(payload.get("station", "")).to_lower(), str(payload.get("commodity", "")), str(payload.get("side", "")), int(payload.get("qty", 0)))
 	if hud != null and hud.tactile_audio != null:
-		hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		var side: String = str(payload.get("side", "")).to_upper()
+		hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY if side == "BUY" else TactileAudio.ORDER_SELL)
+		hud.tactile_audio.play_sfx(TactileAudio.ORDER_FILL)
 
 
 func _on_order_rejected(_reason: String, _payload: Dictionary) -> void:
@@ -2322,6 +2331,10 @@ func _set_overlay(state: String) -> void:
 		# modal closing puts it back there (UI state only; nothing here reaches the sim).
 		if was == OVERLAY_NONE:
 			focus_trap = _capture_focus()
+			if hud != null and hud.tactile_audio != null:
+				hud.tactile_audio.play_sfx(TactileAudio.MODAL_OPEN)
+		elif state == OVERLAY_NONE and hud != null and hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.MODAL_CLOSE)
 		overlay_changed.emit(overlay_state)
 		if state == OVERLAY_NONE and not focus_trap.is_empty():
 			_restore_focus(focus_trap)

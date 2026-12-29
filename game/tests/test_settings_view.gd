@@ -365,3 +365,41 @@ func test_main_settings_open_and_close_end_qty_hold() -> String:
 	if not close_ok:
 		return "closing settings did not clear qty hold and _held"
 	return "ok"
+
+
+func test_settings_view_slider_focus_bar_and_label_wcag() -> String:
+	var m := _menu()
+	var v := _view(m, Vector2(1000.0, 560.0))
+	var vol_idx: int = _row_of(m, SettingsMenu.Row.ALERT_VOLUME)
+	m.cursor = vol_idx
+	v.refresh()
+	var vol_row: Dictionary = v._pref_rows[vol_idx]
+	var track: HudKit.Plate = vol_row["track"]
+	var fill: HudKit.Plate = vol_row["fill"]
+	var lab: Label = vol_row["label"]
+	var focus_col: Color = v._focus_bar.color
+	var track_vs_card: float = HudTheme.contrast(track.fill, HudTheme.INK)
+	var fill_vs_track: float = HudTheme.contrast(fill.fill, track.fill)
+	var focus_vs_ink: float = HudTheme.contrast(focus_col, HudTheme.INK)
+	var focused_lab_ratio: float = HudTheme.contrast(lab.get_theme_color("font_color"), focus_col)
+	var other_row: Dictionary = v._pref_rows[0]
+	var unfocused_lab_ratio: float = HudTheme.contrast((other_row["label"] as Label).get_theme_color("font_color"), HudTheme.INK)
+	var close_idx: int = _row_of(m, SettingsMenu.Row.CLOSE)
+	m.cursor = close_idx
+	v.refresh()
+	var close_lbl: Label = v._buttons[1]["label"]
+	var btn_lab_ratio: float = HudTheme.contrast(close_lbl.get_theme_color("font_color"), focus_col)
+	v.free()
+	if track_vs_card < HudTheme.MIN_GRAPHIC_CONTRAST:
+		return "slider track contrast vs INK %.2f < 3.0" % track_vs_card
+	if fill_vs_track < HudTheme.MIN_GRAPHIC_CONTRAST:
+		return "slider fill contrast vs track %.2f < 3.0" % fill_vs_track
+	if focus_vs_ink < HudTheme.MIN_GRAPHIC_CONTRAST:
+		return "settings focus bar contrast vs INK %.2f < 3.0" % focus_vs_ink
+	if focused_lab_ratio < HudTheme.MIN_TEXT_CONTRAST:
+		return "focused row label contrast %.2f < 4.5" % focused_lab_ratio
+	if unfocused_lab_ratio < HudTheme.MIN_TEXT_CONTRAST:
+		return "unfocused row label contrast %.2f < 4.5" % unfocused_lab_ratio
+	if btn_lab_ratio < HudTheme.MIN_TEXT_CONTRAST:
+		return "focused button label contrast %.2f < 4.5" % btn_lab_ratio
+	return "ok"

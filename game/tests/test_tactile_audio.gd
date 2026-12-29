@@ -570,3 +570,65 @@ func test_missing_sfx_arms_and_fade_to_zero_envelopes() -> String:
 		return "ALARM_WARNING RMS too low: %.1f" % _pcm_rms(warn_wav.data)
 
 	return "ok"
+
+
+func test_settings_menu_and_round_pulse_sfx_wiring() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 42)
+	main.initialize_systems(rc)
+	var heard: Array = []
+	main.tactile_audio.sound_played.connect(func(id, _bus, _db, _p): heard.append(id))
+
+	# 1. round_advanced triggers round pulse unconditionally (onboarding == null).
+	if main.onboarding != null:
+		main.free()
+		return "expected onboarding == null before enable_onboarding()"
+	if not rc.round_advanced.is_connected(main.trigger_round_pulse):
+		main.free()
+		return "controller.round_advanced must connect to trigger_round_pulse unconditionally"
+	rc.round_advanced.emit(1)
+	if main.round_pulse_count != 1 or not heard.has(TactileAudio.ROUND_PULSE):
+		main.free()
+		return "round_advanced did not trigger round pulse without onboarding: count=%d heard=%s" % [main.round_pulse_count, str(heard)]
+
+	# 2. Enabling onboarding does not double-fire trigger_round_pulse on round_advanced.
+	heard.clear()
+	main.tactile_audio.advance_time(1.0)
+	main.enable_onboarding()
+	rc.round_advanced.emit(2)
+	if main.round_pulse_count != 2 or heard.count(TactileAudio.ROUND_PULSE) != 1:
+		main.free()
+		return "round_advanced double-fired with onboarding enabled: count=%d heard=%s" % [main.round_pulse_count, str(heard)]
+
+	# 3. SettingsMenu SFX wired to MainScene.tactile_audio.
+	if main.settings_menu.audio != main.tactile_audio:
+		main.free()
+		return "settings_menu.audio not wired to tactile_audio"
+	heard.clear()
+	main.tactile_audio.advance_time(1.0)
+	main.settings_menu.open()
+	if not heard.has(TactileAudio.MODAL_OPEN):
+		main.free()
+		return "SettingsMenu.open() did not play MODAL_OPEN: %s" % str(heard)
+	heard.clear()
+	main.tactile_audio.advance_time(1.0)
+	main.settings_menu.move(1)
+	if not heard.has(TactileAudio.NAV_TICK):
+		main.free()
+		return "SettingsMenu.move() did not play NAV_TICK: %s" % str(heard)
+	heard.clear()
+	main.tactile_audio.advance_time(1.0)
+	main.settings_menu._change(1)
+	if not heard.has(TactileAudio.KEY_CLICK_DOWN):
+		main.free()
+		return "SettingsMenu._change() did not play KEY_CLICK_DOWN: %s" % str(heard)
+	heard.clear()
+	main.tactile_audio.advance_time(1.0)
+	main.settings_menu.close()
+	if not heard.has(TactileAudio.MODAL_CLOSE):
+		main.free()
+		return "SettingsMenu.close() did not play MODAL_CLOSE: %s" % str(heard)
+
+	main.free()
+	return "ok"

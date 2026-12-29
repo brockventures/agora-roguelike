@@ -152,6 +152,8 @@ const ROUND_PULSE_DURATION: float = 0.35
 const CRT_FLICKER_UPDATE_INTERVAL: float = 1.0 / 30.0
 var round_pulse_timer: float = 0.0
 var round_pulse_count: int = 0
+var _pulse_ctrl: RunController = null
+var _last_pulse_round: int = -1
 var _onb_ctrl: RunController = null
 var _crt_flicker_time: float = 0.0
 var _crt_flicker_accum: float = 0.0
@@ -421,6 +423,8 @@ func initialize_systems(p_controller: RunController = null, p_dock_start: bool =
 	tactical_map = hud.tactical_map
 	gamepad_focus = hud.gamepad_focus
 	tactile_audio = hud.tactile_audio
+	if settings_menu != null:
+		settings_menu.audio = tactile_audio
 	apply_alert_settings()
 	if loop == null:
 		loop = M0Loop.new(hud)
@@ -432,6 +436,7 @@ func initialize_systems(p_controller: RunController = null, p_dock_start: bool =
 	else:
 		loop.sync_hud_to_ship()
 	_bind_steam_hooks()
+	_bind_round_pulse_controller()
 	_onb_bind_controller()
 	if not loop.woke_from_sleep.is_connected(_on_woke_from_sleep):
 		loop.woke_from_sleep.connect(_on_woke_from_sleep)
@@ -449,6 +454,7 @@ func _on_run_restarted(rc: RunController) -> void:
 	if toasts != null:
 		toasts.clear()
 	_bind_steam_hooks()
+	_bind_round_pulse_controller()
 	_onb_bind_controller()
 	bags = Bags.new("m0", null, rc.run_seed)
 	tactical_map = hud.tactical_map
@@ -1152,7 +1158,22 @@ func _onb_on_order_executed(payload: Dictionary) -> void:
 	})
 
 
-func trigger_round_pulse(_round_num: int = 0) -> void:
+func _bind_round_pulse_controller() -> void:
+	if _pulse_ctrl == controller:
+		return
+	if _pulse_ctrl != null and _pulse_ctrl.round_advanced.is_connected(trigger_round_pulse):
+		_pulse_ctrl.round_advanced.disconnect(trigger_round_pulse)
+	_pulse_ctrl = controller
+	_last_pulse_round = -1
+	if _pulse_ctrl != null and not _pulse_ctrl.round_advanced.is_connected(trigger_round_pulse):
+		_pulse_ctrl.round_advanced.connect(trigger_round_pulse)
+
+
+func trigger_round_pulse(round_num: int = 0) -> void:
+	if round_num > 0 and round_num == _last_pulse_round:
+		return
+	if round_num > 0:
+		_last_pulse_round = round_num
 	round_pulse_count += 1
 	round_pulse_timer = 0.0 if settings.reduced_motion else ROUND_PULSE_DURATION
 	if tactile_audio != null:
@@ -2113,12 +2134,12 @@ static func _severity_chip(severity: String) -> Array:
 ## TickerLine tones by category (TickerLine.dc.html): [chip fill, chip text]. A category
 ## the design does not name (INSOLVENCY, SECURITY...) falls back to the severity chip.
 const TICKER_TONES: Dictionary = {
-	"MARKET": [HudTheme.TEAL, HudTheme.BONE],
+	"MARKET": [HudTheme.TEAL_DARK, HudTheme.BONE],
 	"REGULATION": [HudTheme.OCHRE, HudTheme.INK],
 	"TRANSIT": [HudTheme.BONE, HudTheme.INK],
-	"PIRACY": [HudTheme.RUST, HudTheme.BONE],
-	"HAZARD": [HudTheme.RUST, HudTheme.BONE],
-	"CRISIS": [HudTheme.RUST, HudTheme.BONE],
+	"PIRACY": [HudTheme.RUST_DARK, HudTheme.BONE],
+	"HAZARD": [HudTheme.RUST_DARK, HudTheme.BONE],
+	"CRISIS": [HudTheme.RUST_DARK, HudTheme.BONE],
 	"DEBT": [HudTheme.INK, HudTheme.BONE],
 	"FILL": [HudTheme.OCHRE, HudTheme.INK],
 }
@@ -4469,12 +4490,14 @@ func _refresh_toasts() -> void:
 
 # --- Focus frames ---
 
+var fleet_focus_frame: Panel = null
+
 ## One coloured frame per focusable zone, shown only on the zone the gamepad is in.
 func _build_focus_frames() -> void:
 	var specs: Array = [
 		[GamepadFocus.Zone.TACTICAL_MAP, tactical_map_panel, "FocusFrameRust"],
 		[GamepadFocus.Zone.ORDER_BOOK, sidebar_panel, "FocusFrameRust"],
-		[GamepadFocus.Zone.TRADING_OVERLAY, market_modal, "FocusFrameOchre"],
+		[GamepadFocus.Zone.TRADING_OVERLAY, market_modal, "FocusFrameRust"],
 		[GamepadFocus.Zone.SYSTEM_BAR, header_panel, "FocusFrameOchre"],
 	]
 	for spec in specs:
@@ -4487,6 +4510,14 @@ func _build_focus_frames() -> void:
 		frame.visible = false
 		host.add_child(frame)
 		focus_frames[int(spec[0])] = frame
+	if fleet_panel != null:
+		fleet_focus_frame = Panel.new()
+		HudTheme.style_panel(fleet_focus_frame, "FocusFrameRust")
+		fleet_focus_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		fleet_focus_frame.position = Vector2.ZERO
+		fleet_focus_frame.size = fleet_panel.size
+		fleet_focus_frame.visible = false
+		fleet_panel.add_child(fleet_focus_frame)
 
 
 ## True while a full-screen modal (settings, collapse, Chapter 11, crisis, sleep banner) owns input.
@@ -4500,28 +4531,40 @@ var _focus_frames_dirty: bool = true
 var _last_focus_zone: int = -2
 var _last_focus_market_vis: bool = false
 var _last_focus_market_size: Vector2 = Vector2.ZERO
+var _last_focus_fleet_vis: bool = false
+var _last_focus_fleet_size: Vector2 = Vector2.ZERO
 var _focus_frames_update_count: int = 0
 
-## Frames follow the gamepad zone; the trading overlay frame only shows while it is up.
+## Frames follow the gamepad zone; the trading overlay and fleet frames only show while they are up.
 func _update_focus_frames() -> void:
 	var zone: int = -1 if _modal_has_focus() else int(hud.gamepad_focus.current_zone)
 	var mkt_vis: bool = market_modal != null and market_modal.visible
 	var mkt_size: Vector2 = market_modal.size if market_modal != null else Vector2.ZERO
-	if not _focus_frames_dirty and zone == _last_focus_zone and mkt_vis == _last_focus_market_vis and mkt_size == _last_focus_market_size:
+	var flt_vis: bool = fleet_panel != null and fleet_panel.visible
+	var flt_size: Vector2 = fleet_panel.size if fleet_panel != null else Vector2.ZERO
+	if not _focus_frames_dirty and zone == _last_focus_zone and mkt_vis == _last_focus_market_vis and mkt_size == _last_focus_market_size and flt_vis == _last_focus_fleet_vis and flt_size == _last_focus_fleet_size:
 		return
 	_focus_frames_dirty = false
 	_last_focus_zone = zone
 	_last_focus_market_vis = mkt_vis
 	_last_focus_market_size = mkt_size
+	_last_focus_fleet_vis = flt_vis
+	_last_focus_fleet_size = flt_size
 	_focus_frames_update_count += 1
 	for z in focus_frames:
 		var frame: Panel = focus_frames[z]
 		var host: Control = frame.get_parent() as Control
 		if frame.size != host.size:
 			frame.size = host.size
-		var vis: bool = int(z) == zone and (int(z) != GamepadFocus.Zone.TRADING_OVERLAY or mkt_vis)
+		var vis: bool = int(z) == zone and (int(z) != GamepadFocus.Zone.TRADING_OVERLAY or mkt_vis) and (int(z) != GamepadFocus.Zone.TACTICAL_MAP or not flt_vis)
 		if frame.visible != vis:
 			frame.visible = vis
+	if fleet_focus_frame != null and fleet_panel != null:
+		if fleet_focus_frame.size != fleet_panel.size:
+			fleet_focus_frame.size = fleet_panel.size
+		var flt_frame_vis: bool = zone == GamepadFocus.Zone.TACTICAL_MAP and flt_vis
+		if fleet_focus_frame.visible != flt_frame_vis:
+			fleet_focus_frame.visible = flt_frame_vis
 
 
 

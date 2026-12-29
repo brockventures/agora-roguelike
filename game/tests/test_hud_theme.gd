@@ -658,3 +658,52 @@ func test_wcag_ask_depth_bars_shadows_and_paused_header() -> String:
 	if not bus_ok:
 		return "TitleScreen.sync_audio_buses() did not sync Alerts bus"
 	return "ok"
+
+
+func test_wave2_tones_fleet_transit_and_focus_frames() -> String:
+	for cat in MainScene.TICKER_TONES:
+		var pair: Array = MainScene.TICKER_TONES[cat]
+		var r: float = HudTheme.contrast(pair[1], pair[0])
+		if r < HudTheme.MIN_TEXT_CONTRAST:
+			return "TICKER_TONES[%s] contrast %.2f < 4.5" % [cat, r]
+	for arch in FleetPanelView.FLEET_ARCH_TONES:
+		var pair: Array = FleetPanelView.FLEET_ARCH_TONES[arch]
+		var r: float = HudTheme.contrast(pair[1], pair[0])
+		if r < HudTheme.MIN_TEXT_CONTRAST:
+			return "FLEET_ARCH_TONES[%s] contrast %.2f < 4.5" % [arch, r]
+	var scene := _scene()
+	var mkt_frame := scene.focus_frames[GamepadFocus.Zone.TRADING_OVERLAY] as Panel
+	var flt_frame: Panel = scene.fleet_focus_frame
+	if String(mkt_frame.theme_type_variation) != "FocusFrameRust":
+		scene.free()
+		return "market_modal focus frame must be FocusFrameRust, got %s" % str(mkt_frame.theme_type_variation)
+	if flt_frame == null or String(flt_frame.theme_type_variation) != "FocusFrameRust":
+		scene.free()
+		return "fleet_panel must register a FocusFrameRust focus frame"
+	# Transit hull status on PAPER_DEEP must clear 4.5:1.
+	scene.controller.ships = [
+		{"id": "a", "hull_value_cr": 0, "archetype": "HAULER"},
+		{"id": "b", "hull_value_cr": 0, "archetype": "INTERCEPTOR"},
+	]
+	scene.controller.cr = 100000
+	var dest: String = "ceres" if scene.controller.docked_at != "ceres" else "earth"
+	scene.controller.depart(dest)
+	scene.loop.set_tab(M0Loop.Tab.FLEET)
+	scene.hud.gamepad_focus.set_zone(GamepadFocus.Zone.TACTICAL_MAP)
+	scene._refresh_readouts()
+	var st_lbl: Label = scene._fleet["hulls"][1]["status"]
+	var st_fg: Color = st_lbl.get_theme_color("font_color")
+	var st_ratio: float = HudTheme.contrast(st_fg, HudTheme.PAPER_DEEP)
+	var flt_frame_vis: bool = flt_frame.visible
+	var map_frame_vis: bool = (scene.focus_frames[GamepadFocus.Zone.TACTICAL_MAP] as Panel).visible
+	var ds_tag: HudKit.Plate = scene._fleet["d_state"]
+	var ds_fg: Color = (ds_tag.get_meta("text") as Label).get_theme_color("font_color")
+	var ds_ratio: float = HudTheme.contrast(ds_fg, ds_tag.fill)
+	scene.free()
+	if st_ratio < HudTheme.MIN_TEXT_CONTRAST:
+		return "FleetPanel transit status contrast %.2f < 4.5 on PAPER_DEEP" % st_ratio
+	if ds_ratio < HudTheme.MIN_TEXT_CONTRAST:
+		return "FleetPanel state chip contrast %.2f < 4.5" % ds_ratio
+	if not flt_frame_vis or map_frame_vis:
+		return "fleet_focus_frame should show instead of map frame on Tab.FLEET (flt=%s map=%s)" % [str(flt_frame_vis), str(map_frame_vis)]
+	return "ok"

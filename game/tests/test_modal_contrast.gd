@@ -67,3 +67,22 @@ func test_contrast_helper_sanity() -> String:
 	if contrast(Color(1.0, 0.45, 0.4), Color(0.02, 0.06, 0.04)) < 1.0:
 		return "ratio below 1"
 	return "ok"
+
+
+func test_ticker_fleet_tones_and_focus_frames_wcag() -> String:
+	for cat in MainScene.TICKER_TONES:
+		var pair: Array = MainScene.TICKER_TONES[cat]
+		var r: float = contrast(pair[1], pair[0])
+		if r < MIN_RATIO:
+			return "TICKER_TONES[%s] contrast %.2f < %.1f" % [cat, r, MIN_RATIO]
+	for arch in FleetPanelView.FLEET_ARCH_TONES:
+		var pair: Array = FleetPanelView.FLEET_ARCH_TONES[arch]
+		var r: float = contrast(pair[1], pair[0])
+		if r < MIN_RATIO:
+			return "FLEET_ARCH_TONES[%s] contrast %.2f < %.1f" % [arch, r, MIN_RATIO]
+	var paper := HudTheme.panel_style("SidebarPanel") as StyleBoxFlat
+	var rust_frame := HudTheme.panel_style("FocusFrameRust") as StyleBoxFlat
+	var frame_r: float = contrast(rust_frame.border_color, paper.bg_color)
+	if frame_r < HudTheme.MIN_GRAPHIC_CONTRAST:
+		return "FocusFrameRust on SidebarPanel contrast %.2f < %.1f" % [frame_r, HudTheme.MIN_GRAPHIC_CONTRAST]
+	return "ok"
