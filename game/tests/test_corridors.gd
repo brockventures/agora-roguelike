@@ -48,7 +48,7 @@ func _kind(events: Array, kind: String) -> Array:
 ## A seed whose hot station (Piracy doubles odds at it) is not on the lane in `round_num`.
 func _cool_seed(origin: String, dest: String, round_num: int = 0) -> int:
 	for sd in range(1, 200):
-		var hot: String = Piracy.new(true, null, null, StableHash.hash32("rival-raid-%d-%d" % [sd, round_num])).hot_station(round_num)
+		var hot: String = Piracy.new(true, null, null, StableHash.hash32("rival-raid-%d-%d" % [sd, round_num / Piracy.HOT_EVERY])).hot_station(round_num)
 		if hot != origin and hot != dest:
 			return sd
 	return 1
@@ -716,3 +716,61 @@ func test_persistent_corridor_bags_track_draws_save_and_isolate_runs() -> String
 	if (bare["rc"] as RunController).to_dict().has("corridor_bags"):
 		return "fresh RunController without corridor rolls must omit corridor_bags"
 	return "ok"
+
+
+func test_hot_station_stays_constant_within_twenty_round_window() -> String:
+	var c := _ctx(77)
+	var rc: RunController = c["rc"]
+	var w: Barons = c["w"]
+	var window0: String = Corridors._desk(w, rc, 0).hot_station(0)
+	for r in range(1, Piracy.HOT_EVERY):
+		var got: String = Corridors._desk(w, rc, r).hot_station(r)
+		if got != window0:
+			return "hot_station changed within first 20-round window: round 0=%s, round %d=%s" % [window0, r, got]
+	var window1: String = Corridors._desk(w, rc, Piracy.HOT_EVERY).hot_station(Piracy.HOT_EVERY)
+	for r in range(Piracy.HOT_EVERY + 1, Piracy.HOT_EVERY * 2):
+		var got: String = Corridors._desk(w, rc, r).hot_station(r)
+		if got != window1:
+			return "hot_station changed within second 20-round window: round %d=%s, round %d=%s" % [Piracy.HOT_EVERY, window1, r, got]
+	return "ok"
+
+
+func test_rival_raid_event_propagates_traced_and_rounds() -> String:
+	var problem: Variant = _with_data(_forced(1000000, 0, 0), func():
+		# Case 1: untraced raid propagates traced == 0 and no rounds.
+		var c0 := _ctx(5, [], "mars", 20000, 2)
+		var w0: Barons = c0["w"]
+		w0.desk().hire(BLACKWATER, "player", 0, 20000)
+		Corridors.bags_for(c0["rc"]).force("trace", false)
+		var t0: Dictionary = _trip(c0, "ceres", {"MACHINERY": 80})
+		var r0: Array = _kind(t0["events"], "rival_raid")
+		if r0.is_empty() or not r0[0].has("traced") or int(r0[0]["traced"]) != 0 or r0[0].has("rounds"):
+			return "untraced rival_raid wrong: %s" % str(r0)
+
+		# Case 2: newly traced raid propagates traced == 1 and remaining rounds.
+		var c1 := _ctx(5, [], "mars", 20000, 2)
+		var w1: Barons = c1["w"]
+		w1.desk().hire(BLACKWATER, "player", 0, 20000)
+		var cr_before: int = w1.rival(BLACKWATER).cr
+		Corridors.bags_for(c1["rc"]).force("trace", true)
+		var t1: Dictionary = _trip(c1, "ceres", {"MACHINERY": 80})
+		var r1: Array = _kind(t1["events"], "rival_raid")
+		if r1.is_empty() or int(r1[0].get("traced", 0)) != 1 or int(r1[0].get("rounds", 0)) != Piracy.PRIV_ROUNDS - 2:
+			return "newly traced rival_raid wrong: %s" % str(r1)
+		var cr_after_first: int = w1.rival(BLACKWATER).cr
+		if cr_after_first >= cr_before:
+			return "expected sponsor fine on first trace: %d -> %d" % [cr_before, cr_after_first]
+
+		# Case 3: subsequent raid on already-traced contract keeps traced == 1, omits rounds, and stacks no extra fine.
+		(c1["rc"] as RunController).docked_at = "mars"
+		(c1["rc"] as RunController).transit = {}
+		(c1["rc"] as RunController).sim_clock.total_ticks = 3 * TPR
+		Corridors.bags_for(c1["rc"]).force("trace", true)
+		var t2: Dictionary = _trip(c1, "ceres", {"MACHINERY": 80})
+		var r2: Array = _kind(t2["events"], "rival_raid")
+		if r2.is_empty() or int(r2[0].get("traced", 0)) != 1 or r2[0].has("rounds"):
+			return "already-traced rival_raid wrong: %s" % str(r2)
+		if w1.rival(BLACKWATER).cr != cr_after_first:
+			return "already-traced contract stacked a second fine: %d -> %d" % [cr_after_first, w1.rival(BLACKWATER).cr]
+		return "")
+	return "ok" if str(problem) == "" else str(problem)

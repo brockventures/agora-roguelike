@@ -172,3 +172,53 @@ func test_main_scene_ticker_labels_follow_the_feed() -> String:
 	if not modal_ok:
 		return "market modal does not use HudLayout.BOARD_RECT"
 	return "ok"
+
+
+func test_rival_raid_redacts_untraced_sponsor_and_announces_traced() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var rc := RunController.new(null, 84)
+	rc.world = Barons.for_new_run()
+	var hud := OrbitalHUD.new(rc)
+	var sponsor_name: String = Loc.maker_name("blackwater_lines")
+
+	# Untraced ransom raid: anonymous HL_RAID_PAID, no sponsor leaked, no traced line.
+	hud.galnet_headlines.clear()
+	GalnetFeed.post_rival_headline(hud, rc, {"kind": "rival_raid", "fleet": "blackwater_lines", "ransom": 500, "qty_taken": 0, "commodity": "ORE", "traced": 0})
+	if hud.galnet_headlines.size() != 1:
+		return "expected 1 headline for untraced ransom raid, got %d" % hud.galnet_headlines.size()
+	var h0: Dictionary = hud.galnet_headlines[0]
+	var t0: String = hud.headline_text(h0)
+	if str(h0.get("key", "")) != "HL_RAID_PAID" or t0.contains(sponsor_name) or t0.to_lower().contains("blackwater"):
+		return "untraced ransom raid leaked sponsor or used wrong key: %s (%s)" % [t0, str(h0.get("key", ""))]
+
+	# Untraced seizure raid: anonymous HL_RAID_TAKEN, no sponsor leaked.
+	hud.galnet_headlines.clear()
+	GalnetFeed.post_rival_headline(hud, rc, {"kind": "rival_raid", "fleet": "blackwater_lines", "ransom": 0, "qty_taken": 12, "commodity": "ORE", "traced": 0})
+	if hud.galnet_headlines.size() != 1:
+		return "expected 1 headline for untraced seizure raid, got %d" % hud.galnet_headlines.size()
+	var h1: Dictionary = hud.galnet_headlines[0]
+	var t1: String = hud.headline_text(h1)
+	if str(h1.get("key", "")) != "HL_RAID_TAKEN" or t1.contains(sponsor_name) or t1.to_lower().contains("blackwater"):
+		return "untraced seizure raid leaked sponsor or used wrong key: %s (%s)" % [t1, str(h1.get("key", ""))]
+
+	# Newly traced raid (with rounds): named raid headline + HL_RIVAL_BOUNTY_TRACED.
+	hud.galnet_headlines.clear()
+	GalnetFeed.post_rival_headline(hud, rc, {"kind": "rival_raid", "fleet": "blackwater_lines", "ransom": 500, "qty_taken": 0, "commodity": "ORE", "traced": 1, "rounds": 12})
+	if hud.galnet_headlines.size() != 2:
+		return "expected 2 headlines (raid + traced) for newly traced raid, got %d" % hud.galnet_headlines.size()
+	var traced_text: String = hud.headline_text(hud.galnet_headlines[0])
+	var raid_text: String = hud.headline_text(hud.galnet_headlines[1])
+	if str(hud.galnet_headlines[0].get("key", "")) != "HL_RIVAL_BOUNTY_TRACED":
+		return "expected HL_RIVAL_BOUNTY_TRACED first (newest), got %s" % str(hud.galnet_headlines[0])
+	if not traced_text.contains(sponsor_name) or not traced_text.contains("12"):
+		return "traced headline missing sponsor or rounds: %s" % traced_text
+	if not raid_text.contains(sponsor_name) or not raid_text.contains("500 CR"):
+		return "traced raid headline missing sponsor or ransom: %s" % raid_text
+
+	# Already-traced raid (no rounds): named raid headline without duplicate traced announcement.
+	hud.galnet_headlines.clear()
+	GalnetFeed.post_rival_headline(hud, rc, {"kind": "rival_raid", "fleet": "blackwater_lines", "ransom": 500, "qty_taken": 0, "commodity": "ORE", "traced": 1})
+	var already_text: String = hud.headline_text(hud.galnet_headlines[0]) if not hud.galnet_headlines.is_empty() else ""
+	if hud.galnet_headlines.size() != 1 or not already_text.contains(sponsor_name) or not already_text.contains("500 CR"):
+		return "expected single named raid headline on already-traced raid, got %s" % str(hud.galnet_headlines)
+	return "ok"

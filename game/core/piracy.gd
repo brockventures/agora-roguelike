@@ -398,18 +398,19 @@ func roll_departure(
 
 	if contract != null:
 		contract["raids"] = int(contract.get("raids", 0)) + 1
-		var trace_odds: float = PRIV_TRACE * trace_factor
-		if bags.draw("trace", str(sponsor), trace_odds):
-			traced = 1
-			var base_fine: int = int(contract.get("fee", PRIV_COST)) * PRIV_FINE
-			if sponsor_cr != null:
-				fine = mini(base_fine, maxi(0, int(sponsor_cr)))
-			elif contract.has("sponsor_cr"):
-				fine = mini(base_fine, maxi(0, int(contract["sponsor_cr"])))
-			else:
-				fine = base_fine
-			contract["traced"] = 1
-			contract["fines"] = int(contract.get("fines", 0)) + fine
+		if int(contract.get("traced", 0)) == 0:
+			var trace_odds: float = PRIV_TRACE * trace_factor
+			if bags.draw("trace", str(sponsor), trace_odds):
+				traced = 1
+				var base_fine: int = int(contract.get("fee", PRIV_COST)) * PRIV_FINE
+				if sponsor_cr != null:
+					fine = mini(base_fine, maxi(0, int(sponsor_cr)))
+				elif contract.has("sponsor_cr"):
+					fine = mini(base_fine, maxi(0, int(contract["sponsor_cr"])))
+				else:
+					fine = base_fine
+				contract["traced"] = 1
+				contract["fines"] = int(contract.get("fines", 0)) + fine
 
 	var demand: Dictionary = {
 		"transit_id": transit_id,

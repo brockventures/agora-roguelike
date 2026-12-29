@@ -830,3 +830,62 @@ func test_close_clamps_fills_to_audit_units_remaining() -> String:
 	if rc.audit_units_traded != 5 or rc.audit_units_remaining() != 0:
 		return "expected audit_units_traded=5 / remaining=0, got %d / %d" % [rc.audit_units_traded, rc.audit_units_remaining()]
 	return "ok"
+
+
+func test_close_records_sell_pressure_on_levers() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	var com: String = str(_auction(c, 5)["commodity"])
+	rc.cargo[com] = 10
+	w.state(SOL).inventory[com] = 0
+	var bid: int = int((c["market"] as StationMarket).ladder("earth", com, 1)["best_bid"])
+	if not bool(_queue(c, 5, "SELL", 5, maxi(1, bid - 12))["ok"]):
+		return "failed to queue auction sell"
+	var ev: Array = _boundary(c, 6)
+	var clears: Array = ev.filter(func(e): return str(e["kind"]) == "auction_clear")
+	if clears.is_empty() or int(clears[0]["sold"]) != 5:
+		return "expected 5 units sold in auction_clear, got %s" % str(ev)
+	# Note: advance_round runs SolCentral.advance before Levers.advance, which decays pressure by integer / 2.
+	var per_unit: int = int(Levers.settings(w)["margin"]["pressure_per_unit_bps"])
+	var expected_after_decay: int = (5 * per_unit) / 2
+	var got_pressure: int = int(Levers.pressure(w, SOL).get(com, 0))
+	if got_pressure != expected_after_decay:
+		return "expected lever sell pressure %d (decayed from %d), got %d" % [expected_after_decay, 5 * per_unit, got_pressure]
+	return "ok"
+
+
+func test_close_blocks_buy_when_inventory_empty_and_caps_to_available() -> String:
+	# Case 1: empty Sol Central inventory blocks BUY fills completely (no phantom stock).
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	var com: String = str(_auction(c, 5)["commodity"])
+	w.state(SOL).inventory[com] = 0
+	var cr0: int = rc.cr
+	if not bool(_queue(c, 5, "BUY", 6, _best_ask(c, com) + 12)["ok"]):
+		return "failed to queue auction buy"
+	var ev: Array = _boundary(c, 6)
+	if _kinds(ev).has("auction_clear") or not _kinds(ev).has("auction_lapse"):
+		return "expected lapse-only when Sol inventory is 0, got %s" % str(ev)
+	if rc.cr != cr0 or int(rc.cargo.get(com, 0)) != 0:
+		return "empty inventory buy moved CR (%d -> %d) or cargo (%d)" % [cr0, rc.cr, int(rc.cargo.get(com, 0))]
+
+	# Case 2: partial inventory caps BUY fill to available baron stock.
+	var c2 := _ctx()
+	var rc2: RunController = c2["rc"]
+	var w2: Barons = c2["world"]
+	var com2: String = str(_auction(c2, 5)["commodity"])
+	w2.state(SOL).inventory[com2] = 3
+	if not bool(_queue(c2, 5, "BUY", 8, _best_ask(c2, com2) + 12)["ok"]):
+		return "failed to queue capped auction buy"
+	var ev2: Array = _boundary(c2, 6)
+	var clears2: Array = ev2.filter(func(e): return str(e["kind"]) == "auction_clear")
+	var lapses2: Array = ev2.filter(func(e): return str(e["kind"]) == "auction_lapse")
+	if clears2.is_empty() or int(clears2[0]["bought"]) != 3 or int(rc2.cargo.get(com2, 0)) != 3:
+		return "expected BUY capped to 3 units of baron stock, got ev=%s cargo=%s" % [str(ev2), str(rc2.cargo)]
+	if int(w2.state(SOL).inventory.get(com2, -1)) != 0:
+		return "expected baron inventory drained to 0, got %s" % str(w2.state(SOL).inventory.get(com2, -1))
+	if lapses2.is_empty() or int(lapses2[0]["qty"]) != 5:
+		return "expected 5 lapsed units after capping to 3, got %s" % str(ev2)
+	return "ok"

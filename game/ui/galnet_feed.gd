@@ -145,12 +145,23 @@ static func post_rival_headline(hud: OrbitalHUD, controller: RunController, e: D
 		"rival_bounty_traced":
 			hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, int(e["rounds"])], "CRISIS", "WARNING")
 		"rival_raid":
-			if int(e["ransom"]) > 0:
-				_post_grouped(hud, "HL_RIVAL_RAID_PAID", [fleet, Loc.group_digits(int(e["ransom"]))], "CRISIS", "CRITICAL")
-			elif int(e["qty_taken"]) > 0:
-				hud.post_headline_tr("HL_RIVAL_RAID_TAKEN", [fleet, int(e["qty_taken"]), com], "CRISIS", "CRITICAL")
+			if int(e.get("traced", 0)) == 0:
+				var anon_ransom: int = int(e.get("ransom", 0))
+				if anon_ransom > 0:
+					_post_grouped(hud, "HL_RAID_PAID", [Loc.group_digits(anon_ransom)], "CRISIS", "CRITICAL", [anon_ransom])
+				elif int(e.get("qty_taken", 0)) > 0:
+					hud.post_headline_tr("HL_RAID_TAKEN", [int(e["qty_taken"]), com], "CRISIS", "CRITICAL")
+				else:
+					hud.post_headline_tr("HL_RAID_SPARED", [], "CRISIS", "WARNING")
 			else:
-				hud.post_headline_tr("HL_RAID_SPARED", [], "CRISIS", "WARNING")
+				if int(e["ransom"]) > 0:
+					_post_grouped(hud, "HL_RIVAL_RAID_PAID", [fleet, Loc.group_digits(int(e["ransom"]))], "CRISIS", "CRITICAL")
+				elif int(e["qty_taken"]) > 0:
+					hud.post_headline_tr("HL_RIVAL_RAID_TAKEN", [fleet, int(e["qty_taken"]), com], "CRISIS", "CRITICAL")
+				else:
+					hud.post_headline_tr("HL_RAID_SPARED", [], "CRISIS", "WARNING")
+				if int(e.get("rounds", 0)) > 0:
+					hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, int(e["rounds"])], "CRISIS", "WARNING")
 		"rival_trade":
 			if here:
 				_post_grouped(hud, "HL_RIVAL_SELL", [fleet, int(e["qty"]), com, station, Loc.group_digits(int(e["price"]))], "MARKET", "INFO")

@@ -474,6 +474,7 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 			if f <= 0:
 				continue
 		if str(o["side"]) == SIDE_BUY:
+			f = mini(f, maxi(0, int(s.inventory.get(c, 0))))
 			f = _affordable_qty(rc, price, rc.cr, f)
 			if f <= 0:
 				continue
@@ -503,6 +504,8 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 		rc.record_audit_trade(f)
 		filled += f
 		cost_total += cost
+	if side_sold > 0:
+		Levers.record_trade(w, anchor, c, "SELL", side_sold)
 	if filled > 0:
 		events.append({
 			"kind": "auction_clear", "baron": id, "station": anchor, "commodity": c, "price": price,

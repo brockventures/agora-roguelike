@@ -113,7 +113,7 @@ static func bags_for(rc: RunController) -> Bags:
 ## `use_persistent_bags` is true for live rolls (`raid()`) and false for read-only `quote()`.
 static func _desk(w: Barons, rc: RunController, round_num: int, use_persistent_bags: bool = false) -> Piracy:
 	var p_bags: Bags = bags_for(rc) if use_persistent_bags else null
-	var desk := Piracy.new(true, null, p_bags, StableHash.hash32("rival-raid-%d-%d" % [rc.run_seed, round_num]))
+	var desk := Piracy.new(true, null, p_bags, StableHash.hash32("rival-raid-%d-%d" % [rc.run_seed, round_num / Piracy.HOT_EVERY]))
 	if w != null:
 		desk.load_privateer_contracts(w.desk().privateer_contracts())
 	return desk
@@ -248,6 +248,7 @@ static func raid(w: Barons, rc: RunController, info: Dictionary, round_num: int,
 		return
 	var bounty_row: Dictionary = w.bounty_on_player(round_num)
 	var apply_bounty: bool = not bounty_row.is_empty() and value >= maxi(floor_v, bounty_min)
+	var was_traced: bool = apply_bounty and int(bounty_row.get("traced", 0)) > 0
 	var rate: Dictionary = rating(origin, dest, lane_id)
 	var sp: RivalFleet = w.rival(str(bounty_row.get("sponsor", ""))) if apply_bounty else null
 	var desk: Piracy = _desk(w if apply_bounty else null, rc, round_num, true)
@@ -284,6 +285,11 @@ static func raid(w: Barons, rc: RunController, info: Dictionary, round_num: int,
 			f.cr = maxi(0, f.cr - int(demand["fine"]))
 	var ev: Dictionary = {"kind": "rival_raid" if sponsor != "" else "corridor_raid", "fleet": sponsor, "choice": str(row.get("choice", choice)), "ransom": paid,
 		"qty_taken": taken, "commodity": com, "value": value, "station": origin, "clamped": taken < want}
+	if sponsor != "":
+		var traced_now: int = int(demand.get("traced", 0))
+		ev["traced"] = 1 if (was_traced or traced_now > 0) else 0
+		if traced_now > 0 and not was_traced:
+			ev["rounds"] = maxi(0, int(bounty_row.get("expires_round", round_num)) - round_num)
 	if ransom_only:
 		ev["ransom_only"] = true  # absent otherwise, so a raid with no project reads as before
 	events.append(ev)

@@ -159,7 +159,8 @@ static func plan(w: Barons, f: RivalFleet, market: StationMarket, round_num: int
 			var filled: int = int(q["filled"])
 			if filled <= 0 or int(q["cost"]) > budget:
 				continue
-			var score: int = (_mid(market, dest, c) - _mid(market, f.at, c)) * filled - fuel_cr - belt - w.docking_toll_due(f.id, dest)
+			var sell_q: Dictionary = market.sweep_quote(dest, c, "SELL", filled, 0.0)
+			var score: int = int(sell_q["cost"]) - int(q["cost"]) - fixed
 			var need: int = int(cfg["min_profit_cr"])
 			if str(w.rival_def(f.id).get("stance", "bold")) == "cautious":
 				need = maxi(need, (int(q["cost"]) + fixed) * int(cfg["cautious_margin_bps"]) / 10000)

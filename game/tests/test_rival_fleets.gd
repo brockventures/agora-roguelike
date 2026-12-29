@@ -30,8 +30,13 @@ const EMBER: String = "ember_haulage"
 ## -> 787edc0d67dca692b341e8ee206f8c2bae95ea2cd24a1e90f654f799839cf5c1, seed 7
 ## c90599be6596dae566223d2197f7da5b59c80b8578ed680dd9357a03070c96d5
 ## -> 3b5e2aeac7f6859a1a2f7ffd3c025a9958b278e788352bac5a0c43b91d64b711.
-const RIVAL_WORLD_HASH_SEED_84 := "787edc0d67dca692b341e8ee206f8c2bae95ea2cd24a1e90f654f799839cf5c1"
-const RIVAL_WORLD_HASH_SEED_7 := "3b5e2aeac7f6859a1a2f7ffd3c025a9958b278e788352bac5a0c43b91d64b711"
+## #265 (W16 Track 4: Rivals.plan executable sweep_quote scoring + Corridors hot_station 20-round window):
+## seed 84 787edc0d67dca692b341e8ee206f8c2bae95ea2cd24a1e90f654f799839cf5c1
+## -> 6717ad12eddd82f50d67441e4b7e605c3ad91910cdd91db9a93feffde8c41507, seed 7
+## 3b5e2aeac7f6859a1a2f7ffd3c025a9958b278e788352bac5a0c43b91d64b711
+## -> 39fe568966edf560d32ce51f88f1cb59aec1b031af1e3bc6d3569e046b3eeb5d.
+const RIVAL_WORLD_HASH_SEED_84 := "6717ad12eddd82f50d67441e4b7e605c3ad91910cdd91db9a93feffde8c41507"
+const RIVAL_WORLD_HASH_SEED_7 := "39fe568966edf560d32ce51f88f1cb59aec1b031af1e3bc6d3569e046b3eeb5d"
 
 
 func _json(d: Dictionary) -> Dictionary:
@@ -191,9 +196,8 @@ func test_a_fleet_scores_every_route_and_takes_the_best() -> String:
 		if d_bid <= o_ask:
 			continue
 		var q: Dictionary = m.sweep_quote("mars", com, "BUY", mini(60, f.cr / o_ask), float(d_bid - 1))
-		var mid_o: int = (int(m.get_book("mars", com).bids[0].limit_price) + o_ask) / 2
-		var mid_d: int = (d_bid + int(m.get_book("earth", com).asks[0].limit_price)) / 2
-		var sc: int = (mid_d - mid_o) * int(q["filled"]) - fixed
+		var sell_q: Dictionary = m.sweep_quote("earth", com, "SELL", int(q["filled"]), 0.0)
+		var sc: int = int(sell_q["cost"]) - int(q["cost"]) - fixed
 		if sc > best:
 			best = sc
 			best_c = com
@@ -237,22 +241,22 @@ func test_a_fleet_buys_sails_and_sells_into_the_bids_on_arrival() -> String:
 	var c := _world(84, {"decide_chance_bps": 10000})
 	var w: Barons = c["w"]
 	var m: StationMarket = c["m"]
-	var f: RivalFleet = w.rival(KESSLER)
+	var f: RivalFleet = w.rival(EMBER)
 	var cr0: int = f.cr
 	var fresh := StationMarket.new()
 	fresh.set_world(w)
 	fresh.set_world_mods(w.market_mods())
 	var events: Array = _round(c, 1)
 	if not f.in_flight() or f.cargo_units() <= 0:
-		return "kessler did not sail with cargo: %s" % str(_kinds(events))
+		return "ember did not sail with cargo: %s" % str(_kinds(events))
 	var dep: Dictionary = {}
 	for e in events:
-		if e["kind"] == "rival_depart" and e["fleet"] == KESSLER:
+		if e["kind"] == "rival_depart" and e["fleet"] == EMBER:
 			dep = e
-	if dep.is_empty() or str(dep["station"]) != "earth" or str(dep["destination"]) != "mars":
-		return "no departure event for kessler: %s" % str(_kinds(events))
+	if dep.is_empty() or str(dep["station"]) != "mars" or str(dep["destination"]) != "earth":
+		return "no departure event for ember: %s" % str(_kinds(events))
 	var com: String = str(dep["commodity"])
-	if f.cr >= cr0 or _ask_units(m, "earth", com) >= _ask_units(fresh, "earth", com):
+	if f.cr >= cr0 or _ask_units(m, "mars", com) >= _ask_units(fresh, "mars", com):
 		return "the purchase left no dent in the origin asks"
 	if int(f.route["arrival_round"]) != 1 + int(dep["rounds"]) or str(f.route["commodity"]) != com:
 		return "route %s" % str(f.route)
@@ -263,10 +267,10 @@ func test_a_fleet_buys_sails_and_sells_into_the_bids_on_arrival() -> String:
 	for r in range(2, arrival + 1):
 		var ev: Array = _round(c, r)
 		for e in ev:
-			if e["kind"] == "rival_trade" and e["fleet"] == KESSLER and str(e["station"]) == "mars" and str(e["commodity"]) == com:
+			if e["kind"] == "rival_trade" and e["fleet"] == EMBER and str(e["station"]) == "earth" and str(e["commodity"]) == com:
 				sold = true
 	if not sold:
-		return "kessler never sold at Mars by round %d" % arrival
+		return "ember never sold at Earth by round %d" % arrival
 	if f.cr <= cash_in_flight:
 		return "the sale paid nothing (cr %d -> %d)" % [cash_in_flight, f.cr]
 	return "ok"
@@ -424,6 +428,7 @@ func test_spontaneous_trades_post_only_where_the_player_is_docked() -> String:
 	var hud := OrbitalHUD.new(rc)
 	var lp := M0Loop.new(hud)
 	lp.dock_at("mars")
+	lp.market.unlock_station("luna")
 	lp._on_round_advanced(1)
 	var texts: Array = _texts(hud)
 	var posted: Array = texts.filter(func(t): return str(t).contains(" loads "))
@@ -722,7 +727,7 @@ func test_plan_quotes_fuel_ladder_and_sail_clamps_non_fuel_cargo_spend() -> Stri
 	fuel_book.insert_order(Order.new("fa-1", "ares_heavy", "FUEL", "ask", 1, 10, 2))
 	fuel_book.insert_order(Order.new("fa-2", "ares_heavy", "FUEL", "ask", 20, 40, 3))
 	m.books["mars:FUEL"] = fuel_book
-	var f: RivalFleet = w.rival(BLACKWATER)
+	var f: RivalFleet = w.rival(EMBER)
 	f.at = "mars"
 	f.cr = 20000
 	var p: Dictionary = Rivals.plan(w, f, m, 0)
@@ -756,4 +761,41 @@ func test_plan_quotes_fuel_ladder_and_sail_clamps_non_fuel_cargo_spend() -> Stri
 	Rivals._sail(w, f, ore_plan, m, 1, ev)
 	if not f.in_flight() or int(f.cargo.get("ORE", 0)) != 3 or f.cr != 10:
 		return "expected non-FUEL cargo clamped to 3 ORE and 10 CR left, got cargo=%s cr=%d" % [str(f.cargo), f.cr]
+	return "ok"
+
+
+func test_plan_skips_spread_negative_route_even_when_mid_is_positive() -> String:
+	var c := _world(84, {"min_profit_cr": 60})
+	var w: Barons = c["w"]
+	var m: StationMarket = c["m"]
+	# Replace books with a wide-spread trap: raw mid difference is +25/unit,
+	# but executable BUY ask (22) -> SELL bid (23) only yields +1/unit (< fixed + min_profit_cr).
+	var keep_books: Dictionary = {}
+	for com in Transit.COMMODITIES:
+		var ob := OrderBook.new(com)
+		var db := OrderBook.new(com)
+		ob.insert_order(Order.new("ob-%s" % com, "ares_heavy", com, "bid", 60, 10, 1))
+		ob.insert_order(Order.new("oa-%s" % com, "ares_heavy", com, "ask", 60, 22, 2))
+		db.insert_order(Order.new("db-%s" % com, "sol_central", com, "bid", 60, 23, 3))
+		db.insert_order(Order.new("da-%s" % com, "sol_central", com, "ask", 60, 60, 4))
+		keep_books["mars:" + com] = ob
+		keep_books["earth:" + com] = db
+	m.books = keep_books
+	var f: RivalFleet = w.rival(EMBER)
+	f.at = "mars"
+	f.cr = 20000
+	var p: Dictionary = Rivals.plan(w, f, m, 0)
+	if not p.is_empty():
+		return "expected fleet to skip spread-negative route despite positive mid diff, got %s" % str(p)
+	# Also verify thin dest bid depth prevents sailing when executable SELL only covers partial qty.
+	var thin_db := OrderBook.new("ORE")
+	thin_db.insert_order(Order.new("tdb-1", "sol_central", "ORE", "bid", 1, 50, 1))
+	thin_db.insert_order(Order.new("tda-1", "sol_central", "ORE", "ask", 60, 60, 2))
+	m.books["earth:ORE"] = thin_db
+	var thin_ob := OrderBook.new("ORE")
+	thin_ob.insert_order(Order.new("tob-1", "ares_heavy", "ORE", "bid", 60, 10, 1))
+	thin_ob.insert_order(Order.new("toa-1", "ares_heavy", "ORE", "ask", 60, 20, 2))
+	m.books["mars:ORE"] = thin_ob
+	if not Rivals.plan(w, f, m, 0).is_empty():
+		return "expected fleet to skip thin-bid trap where 60 units cannot profitably sell into 1 bid"
 	return "ok"

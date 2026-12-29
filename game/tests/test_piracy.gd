@@ -263,10 +263,9 @@ func test_fight_loss_base_uses_manifest_qty_not_hold_qty() -> String:
 	return "ok"
 
 func test_privateer_trace_fine_capped_at_sponsor_cr() -> String:
+	# Case 1: Sponsor has 500 CR, fine capped at 500 CR (base is 1500)
 	var desk := Piracy.new([1.0, 1.0], null, null, 99)
 	desk.hire("amos", "marvin", 1, 1000)
-
-	# Case 1: Sponsor has 500 CR, fine capped at 500 CR (base is 1500)
 	desk.bags.force("trace", true)
 	var r_cap = desk.roll_departure("tx-trace-500", "marvin", "ceres", "mars", true, "FRAG", 1000, false, 1, "marvin/1", null, null, 1.0, 0, 1.0, 0, false, 500)
 	if r_cap["demand"]["traced"] != 1:
@@ -275,17 +274,38 @@ func test_privateer_trace_fine_capped_at_sponsor_cr() -> String:
 		return "expected trace fine capped at 500 CR, got %d" % r_cap["demand"]["fine"]
 
 	# Case 2: Broke sponsor (0 CR), fine capped at 0 CR
-	desk.bags.force("trace", true)
-	var r_zero = desk.roll_departure("tx-trace-0", "marvin", "ceres", "mars", true, "FRAG", 1000, false, 1, "marvin/1", null, null, 1.0, 0, 1.0, 0, false, 0)
+	var desk_zero := Piracy.new([1.0, 1.0], null, null, 99)
+	desk_zero.hire("amos", "marvin", 1, 1000)
+	desk_zero.bags.force("trace", true)
+	var r_zero = desk_zero.roll_departure("tx-trace-0", "marvin", "ceres", "mars", true, "FRAG", 1000, false, 1, "marvin/1", null, null, 1.0, 0, 1.0, 0, false, 0)
 	if r_zero["demand"]["fine"] != 0:
 		return "expected trace fine capped at 0 CR, got %d" % r_zero["demand"]["fine"]
 
 	# Case 3: Rich sponsor (5000 CR), full 1500 fine charged
-	desk.bags.force("trace", true)
-	var r_full = desk.roll_departure("tx-trace-rich", "marvin", "ceres", "mars", true, "FRAG", 1000, false, 1, "marvin/1", null, null, 1.0, 0, 1.0, 0, false, 5000)
+	var desk_rich := Piracy.new([1.0, 1.0], null, null, 99)
+	desk_rich.hire("amos", "marvin", 1, 1000)
+	desk_rich.bags.force("trace", true)
+	var r_full = desk_rich.roll_departure("tx-trace-rich", "marvin", "ceres", "mars", true, "FRAG", 1000, false, 1, "marvin/1", null, null, 1.0, 0, 1.0, 0, false, 5000)
 	if r_full["demand"]["fine"] != 1500:
 		return "expected full 1500 fine, got %d" % r_full["demand"]["fine"]
 
+	return "ok"
+
+
+func test_already_traced_contract_does_not_stack_extra_trace_fines() -> String:
+	var desk := Piracy.new([1.0, 1.0], null, null, 101)
+	desk.hire("amos", "marvin", 1, 5000)
+	desk.bags.force("trace", true)
+	var r1 = desk.roll_departure("tx-trace-1", "marvin", "ceres", "mars", true, "FRAG", 1000, false, 1, "marvin/1", null, null, 1.0, 0, 1.0, 0, false, 5000)
+	if int(r1["demand"]["traced"]) != 1 or int(r1["demand"]["fine"]) != 1500:
+		return "expected initial trace fine 1500, got %s" % str(r1["demand"])
+	desk.bags.force("trace", true)
+	var r2 = desk.roll_departure("tx-trace-2", "marvin", "ceres", "mars", true, "FRAG", 1000, false, 2, "marvin/1", null, null, 1.0, 0, 1.0, 0, false, 5000)
+	if int(r2["demand"]["traced"]) != 0 or int(r2["demand"]["fine"]) != 0:
+		return "already-traced contract stacked fine on second raid: %s" % str(r2["demand"])
+	var c = desk.active_contract("marvin", 2)
+	if c == null or int(c["traced"]) != 1 or int(c["fines"]) != 1500 or int(c["raids"]) != 2:
+		return "contract state wrong after second raid: %s" % str(c)
 	return "ok"
 
 func test_hot_station_replay_and_override() -> String:
