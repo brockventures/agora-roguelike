@@ -802,3 +802,62 @@ func test_adopt_policy_routes_threshold_takeover_event_and_refreshes_mods() -> S
 	if not saw_takeover:
 		return "adopt_policy did not route threshold takeover to _post_baron_event: %s" % str(hud.get_recent_headlines(6))
 	return "ok"
+
+
+func test_credit_desk_would_bankrupt_reasons_headlines_and_state_parity() -> String:
+	if M0Loop.debt_reason_key("WOULD_BANKRUPT") != "FLEET_DEBT_WOULD_BANKRUPT":
+		return "debt_reason_key('WOULD_BANKRUPT') mismatch: %s" % M0Loop.debt_reason_key("WOULD_BANKRUPT")
+	var ctx := _loop(59)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	lp.set_tab(M0Loop.Tab.FLEET)
+
+	# 1. Already-insolvent state (e.g. during Deferred Audit grace ticks):
+	#    borrow must be disabled in credit_desk_state and refused with WOULD_BANKRUPT + headline,
+	#    while service_debt remains permitted to reduce debt.
+	rc.cr = 2000
+	rc.doomsday.clear_debt()
+	rc.doomsday.add_principal(5000)
+	rc.pending_bankruptcy = false
+	var st_ins: Dictionary = lp.credit_desk_state()
+	if bool(st_ins["can_borrow"]) or int(st_ins["borrow_amount"]) != 0 or int(st_ins["headroom"]) != 0:
+		return "insolvent credit_desk_state must report can_borrow=false and 0 borrow/headroom: %s" % str(st_ins)
+	if not bool(st_ins["can_service"]) or int(st_ins["service_amount"]) != 2000:
+		return "insolvent credit_desk_state must still allow debt service up to CR: %s" % str(st_ins)
+	var before_hl: int = hud.galnet_headlines.size()
+	if lp.borrow_credit() or lp.last_debt_reason != "WOULD_BANKRUPT":
+		return "borrow_credit while insolvent must fail with WOULD_BANKRUPT, got '%s'" % lp.last_debt_reason
+	var latest_b: Dictionary = hud.get_recent_headlines(1)[0] if not hud.galnet_headlines.is_empty() else {}
+	if hud.galnet_headlines.size() <= before_hl or str(latest_b.get("key", "")) != "HL_CREDIT_DESK_REFUSED" or str(latest_b.get("category", "")) != "DEBT" or str(latest_b.get("severity", "")) != "WARNING":
+		return "borrow_credit WOULD_BANKRUPT did not post HL_CREDIT_DESK_REFUSED DEBT WARNING headline: %s" % str(latest_b)
+	var b_args: Array = latest_b.get("args", []) as Array
+	if b_args.is_empty() or str((b_args[0] as Dictionary).get("id", "")) != "FLEET_DEBT_WOULD_BANKRUPT":
+		return "borrow_credit WOULD_BANKRUPT headline missing FLEET_DEBT_WOULD_BANKRUPT arg: %s" % str(latest_b)
+	if not lp.service_debt() or rc.cr != 0 or rc.doomsday.principal_debt != 3000:
+		return "service_debt while insolvent should pay down available CR: cr=%d debt=%d" % [rc.cr, rc.doomsday.principal_debt]
+
+	# 2. Solvent pre-check but post-borrow Chapter11.assess fails (cr < 0 + hull liquidation value):
+	#    credit_desk_state must mirror the post-borrow dry-run and report can_borrow=false.
+	rc.cr = -6000
+	rc.ships = [{"id": "starter_hull", "hull_value_cr": 8000}]
+	rc.doomsday.clear_debt()
+	if bool(rc.assess()["insolvent"]):
+		return "expected dry-run fixture to start solvent"
+	var st_dry: Dictionary = lp.credit_desk_state()
+	if bool(st_dry["can_borrow"]) or int(st_dry["borrow_amount"]) != 0:
+		return "credit_desk_state missed post-borrow Chapter11 insolvency dry-run: %s" % str(st_dry)
+	if lp.borrow_credit() or lp.last_debt_reason != "WOULD_BANKRUPT":
+		return "borrow_credit post-action insolvency must preserve WOULD_BANKRUPT, got '%s'" % lp.last_debt_reason
+
+	# 3. service_debt refusal posts HL_CREDIT_DESK_REFUSED headline and preserves NO_CR.
+	rc.cr = 0
+	rc.doomsday.add_principal(1000)
+	var before_pay_hl: int = hud.galnet_headlines.size()
+	if lp.service_debt() or lp.last_debt_reason != "NO_CR":
+		return "service_debt with 0 CR must fail with NO_CR, got '%s'" % lp.last_debt_reason
+	var latest_p: Dictionary = hud.get_recent_headlines(1)[0] if not hud.galnet_headlines.is_empty() else {}
+	if hud.galnet_headlines.size() <= before_pay_hl or str(latest_p.get("key", "")) != "HL_CREDIT_DESK_REFUSED" or str(latest_p.get("category", "")) != "DEBT":
+		return "service_debt refusal did not post HL_CREDIT_DESK_REFUSED DEBT headline: %s" % str(latest_p)
+	return "ok"
+

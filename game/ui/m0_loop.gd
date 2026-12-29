@@ -1263,6 +1263,8 @@ static func debt_reason_key(reason: String) -> String:
 			return "FLEET_DEBT_NO_DEBT"
 		"NO_CR":
 			return "FLEET_DEBT_NO_CR"
+		"WOULD_BANKRUPT":
+			return "FLEET_DEBT_WOULD_BANKRUPT"
 		_:
 			return "FLEET_DEBT_INVALID"
 
@@ -1288,10 +1290,41 @@ func credit_desk_state() -> Dictionary:
 	var docked: bool = not controller.is_in_transit() and controller.docked_at != ""
 	var active_run: bool = not controller.is_run_over() and not controller.pending_bankruptcy
 	var total_debt: int = dd.get_total_debt()
-	var max_principal: int = maxi(5000, controller.net_worth() * 2)
-	var headroom: int = maxi(0, max_principal - dd.principal_debt)
-	var borrow_amt: int = mini(DEBT_STEP_CR, headroom) if (docked and active_run) else 0
+	var already_insolvent: bool = bool(controller.assess()["insolvent"])
+	var max_principal: int = controller.borrow_limit_cr()
+	var headroom: int = controller.borrow_headroom_cr()
+	var borrow_amt: int = mini(DEBT_STEP_CR, headroom) if (docked and active_run and not already_insolvent) else 0
+	var can_borrow: bool = borrow_amt > 0
+	if can_borrow:
+		var snap_b: Dictionary = controller.snapshot()
+		snap_b["cr"] = controller.cr + borrow_amt
+		snap_b["doomsday"] = {
+			"principal_debt": DoomsdayClock._sat_add(dd.principal_debt, borrow_amt),
+			"accrued_interest": dd.accrued_interest,
+			"accrued_burn": dd.accrued_burn,
+		}
+		if bool(Chapter11.assess(snap_b, controller.haircut_bps())["insolvent"]):
+			can_borrow = false
+			borrow_amt = 0
 	var service_amt: int = mini(DEBT_STEP_CR, mini(maxi(0, controller.cr), total_debt)) if (docked and active_run) else 0
+	var can_service: bool = service_amt > 0
+	if can_service and not already_insolvent:
+		var rem: int = service_amt
+		var p_int: int = mini(rem, dd.accrued_interest)
+		rem -= p_int
+		var p_burn: int = mini(rem, dd.accrued_burn)
+		rem -= p_burn
+		var p_prin: int = mini(rem, dd.principal_debt)
+		var snap_s: Dictionary = controller.snapshot()
+		snap_s["cr"] = controller.cr - service_amt
+		snap_s["doomsday"] = {
+			"principal_debt": dd.principal_debt - p_prin,
+			"accrued_interest": dd.accrued_interest - p_int,
+			"accrued_burn": dd.accrued_burn - p_burn,
+		}
+		if bool(Chapter11.assess(snap_s, controller.haircut_bps())["insolvent"]):
+			can_service = false
+			service_amt = 0
 	return {
 		"docked": docked,
 		"total_debt": total_debt,
@@ -1303,8 +1336,8 @@ func credit_desk_state() -> Dictionary:
 		"borrow_step": DEBT_STEP_CR,
 		"borrow_amount": borrow_amt,
 		"service_amount": service_amt,
-		"can_borrow": borrow_amt > 0,
-		"can_service": service_amt > 0,
+		"can_borrow": can_borrow,
+		"can_service": can_service,
 	}
 
 
@@ -1327,7 +1360,10 @@ func borrow_credit(amount: int = DEBT_STEP_CR) -> bool:
 	var borrow_res: Dictionary = controller.borrow_cr(amount)
 	var added: int = int(borrow_res.get("amount", 0))
 	if not bool(borrow_res.get("ok", false)) or added <= 0:
-		last_debt_reason = "AT_LIMIT"
+		var reason: String = str(borrow_res.get("reason", ""))
+		if reason == "" or reason == "LTV_LIMIT":
+			reason = "AT_LIMIT"
+		last_debt_reason = reason
 		if hud != null:
 			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
 		_bump()
@@ -1371,7 +1407,12 @@ func service_debt(amount: int = DEBT_STEP_CR) -> bool:
 	var pay_res: Dictionary = controller.service_debt(amount)
 	var paid: int = int(pay_res.get("amount", 0))
 	if not bool(pay_res.get("ok", false)) or paid <= 0:
-		last_debt_reason = "NO_CR"
+		var reason: String = str(pay_res.get("reason", ""))
+		if reason == "" or reason == "INSUFFICIENT_CR":
+			reason = "NO_CR"
+		last_debt_reason = reason
+		if hud != null:
+			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
 		_bump()
 		return false
 	last_debt_reason = ""
@@ -2087,6 +2128,17 @@ func start_next_run() -> RunController:
 	pending_salvage = {}
 	salvage_cursor = 0
 	last_salvage_result = {}
+	crisis_cursor = 1
+	policy_cursor = 0
+	sovereign_cursor = 0
+	_sovereign_decree_pending = false
+	fleet_cursor = 0
+	upgrade_cursor = 0
+	last_upgrade_reason = ""
+	sleep_pause_active = false
+	focus_anchor = ""
+	_held.clear()
+	_first_site = ""
 	total_fills = 0
 	bind_hud(hud)
 	dock_at(M0_STATION)

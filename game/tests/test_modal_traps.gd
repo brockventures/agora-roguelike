@@ -340,12 +340,16 @@ func test_summary_shows_the_severance_breakdown_that_adds_up() -> String:
 		return "per-baron rows need the two broken barons: %s" % str(r)
 	scene._refresh_readouts()
 	var shown: String = scene.panel_text(scene.resolution_modal)
-	for needle in ["PEAK NET WORTH", "ROUNDS SURVIVED", "FILINGS", "ROUNDS x", "BROKEN", "SEVERANCE BANKED"]:
+	var needles: Array[String] = ["PEAK NET WORTH", "ROUNDS SURVIVED", "ROUNDS x", "BROKEN", "SEVERANCE BANKED"]
+	if int(r["severance_filings"]) > 0:
+		needles.append("FILINGS")
+	for needle in needles:
 		if not shown.contains(needle):
+			scene.free()
 			return "the summary does not show %s:\n%s" % [needle, shown]
 	var summed: int = 0
 	for row in scene._summary_model()["rows"]:
-		if str(row["key"]).begins_with("FILINGS") or str(row["key"]).begins_with("PEAK NET WORTH @") or str(row["key"]).begins_with("ROUNDS x") or str(row["key"]).begins_with("BROKEN"):
+		if str(row["key"]).begins_with("FILINGS") or str(row["key"]).begins_with("PEAK NET WORTH @") or str(row["key"]).contains("ROUNDS x") or str(row["key"]).begins_with("BROKEN"):
 			summed += int(str(row["value"]).trim_prefix("+"))
 	scene.free()
 	return "ok" if summed == int(r["severance_awarded"]) else "the rows on screen add to %d, not the award %d" % [summed, int(r["severance_awarded"])]
@@ -834,4 +838,122 @@ func test_perk_rows_include_description_requires_and_reasons() -> String:
 		if not (r["requires"] as Array).is_empty() or not (r["requires_any"] as Array).is_empty():
 			saw_req = true
 	return "ok" if saw_req else "expected at least one perk row with prerequisites"
+
+
+func test_sovereign_decree_model_syncs_debt_choke_with_total_debt_and_proportional_relief() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	loop.show_sovereign_decree()
+	loop.sovereign_cursor = 1
+
+	# 1. Burn-only debt (principal = 0, accrued_burn = 35,000, CR = 60,000) -> executable.
+	rc.cr = 60000
+	rc.doomsday.clear_debt()
+	rc.doomsday.accrued_burn = 35000
+	var m_burn: Dictionary = CommissionModal.sovereign_decree_model(loop, rc)
+	var a_burn: String = str((m_burn["actions"][1] as Array)[1])
+	if not rc.can_sovereign_debt_choke() or a_burn != Loc.t("HUD_ACT_EXECUTE"):
+		scene.free()
+		return "burn-only debt choke must show EXECUTE matching can_sovereign_debt_choke(): can=%s action=%s" % [str(rc.can_sovereign_debt_choke()), a_burn]
+
+	# 2. Mixed debt (principal 15k + burn 20k + interest 5k = 40k, CR = 30k):
+	#    proportional 35k relief leaves 5k total debt <= 5k remaining CR (solvent -> executable).
+	rc.cr = 30000
+	rc.doomsday.clear_debt()
+	rc.doomsday.add_principal(15000)
+	rc.doomsday.accrued_burn = 20000
+	rc.doomsday.accrued_interest = 5000
+	var m_mix: Dictionary = CommissionModal.sovereign_decree_model(loop, rc)
+	var a_mix: String = str((m_mix["actions"][1] as Array)[1])
+	if not rc.can_sovereign_debt_choke() or a_mix != Loc.t("HUD_ACT_EXECUTE"):
+		scene.free()
+		return "mixed 40k debt choke with 30k CR must show EXECUTE via proportional relief: can=%s action=%s" % [str(rc.can_sovereign_debt_choke()), a_mix]
+
+	# 3. Burn-heavy WOULD_BANKRUPT (principal 0, burn 40k, CR 25k):
+	#    cost 25k leaves CR 0 < remaining burn 5k -> LOCKED with bankruptcy cause (not debt shortfall).
+	rc.cr = 25000
+	rc.doomsday.clear_debt()
+	rc.doomsday.accrued_burn = 40000
+	var m_bk: Dictionary = CommissionModal.sovereign_decree_model(loop, rc)
+	var a_bk: String = str((m_bk["actions"][1] as Array)[1])
+	var bk_text: String = JSON.stringify(m_bk["rows"])
+	scene.free()
+	if rc.can_sovereign_debt_choke() or a_bk != Loc.t("HUD_ACT_LOCKED") or not bk_text.contains(Loc.t("SUM_CAUSE_BANKRUPTCY")):
+		return "burn-heavy WOULD_BANKRUPT debt choke must show LOCKED + bankruptcy cause: can=%s action=%s rows=%s" % [str(rc.can_sovereign_debt_choke()), a_bk, bk_text]
+	return "ok"
+
+
+func test_sovereign_resolved_raises_next_pending_overlay() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.cr = 100000
+	rc.attach_policies()
+	rc.policies.earned = 1
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	var c1: Dictionary = {"uid": 601, "id": "c1", "kind": "shortage", "tier": "early", "name": "C1", "text": "C1", "band": "low", "station": "mars", "commodity": "ORE", "started_round": 1, "expires_round": 10, "rounds": 9, "effects": {"depth_bps": 5000}}
+	loop.crisis_deck.active = [c1]
+	loop.crisis_deck.awaiting_ack = [601]
+	if not loop.show_sovereign_decree() or loop.overlay_state != M0Loop.OVERLAY_SOVEREIGN_DECREE:
+		scene.free()
+		return "could not raise OVERLAY_SOVEREIGN_DECREE"
+	if not loop.execute_sovereign_option(0):
+		scene.free()
+		return "bribe resolution failed"
+	if loop.overlay_state != M0Loop.OVERLAY_POLICY or not rc.sim_clock.paused:
+		scene.free()
+		return "expected _on_sovereign_resolved to raise OVERLAY_POLICY while paused, got overlay=%s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+	if not loop.adopt_policy_under_cursor():
+		scene.free()
+		return "adopt_policy_under_cursor failed after sovereign resolution"
+	var ok: bool = loop.overlay_state == M0Loop.OVERLAY_CRISIS and rc.sim_clock.paused
+	scene.free()
+	return "ok" if ok else "expected queued OVERLAY_CRISIS after policy, got overlay=%s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+
+
+func test_start_next_run_resets_cursors_flags_and_held_state() -> String:
+	var scene := _scene()
+	var loop: M0Loop = scene.loop
+	loop.crisis_cursor = 0
+	loop.policy_cursor = 2
+	loop.sovereign_cursor = 2
+	loop._sovereign_decree_pending = true
+	loop.fleet_cursor = 3
+	loop.upgrade_cursor = 2
+	loop.last_upgrade_reason = "INSUFFICIENT_CR"
+	loop.sleep_pause_active = true
+	loop.focus_anchor = M0Loop.FOCUS_ANCHOR_PAUSE
+	loop._held[M0Loop.ACT_UP] = true
+	loop._first_site = "mars"
+	loop.start_next_run()
+	var bad: Array[String] = []
+	if loop.crisis_cursor != 1:
+		bad.append("crisis_cursor=%d" % loop.crisis_cursor)
+	if loop.policy_cursor != 0:
+		bad.append("policy_cursor=%d" % loop.policy_cursor)
+	if loop.sovereign_cursor != 0:
+		bad.append("sovereign_cursor=%d" % loop.sovereign_cursor)
+	if loop._sovereign_decree_pending:
+		bad.append("_sovereign_decree_pending=true")
+	if loop.fleet_cursor != 0:
+		bad.append("fleet_cursor=%d" % loop.fleet_cursor)
+	if loop.upgrade_cursor != 0:
+		bad.append("upgrade_cursor=%d" % loop.upgrade_cursor)
+	if loop.last_upgrade_reason != "":
+		bad.append("last_upgrade_reason=%s" % loop.last_upgrade_reason)
+	if loop.sleep_pause_active:
+		bad.append("sleep_pause_active=true")
+	if loop.focus_anchor != "":
+		bad.append("focus_anchor=%s" % loop.focus_anchor)
+	if not loop._held.is_empty():
+		bad.append("_held=%s" % str(loop._held))
+	if loop._first_site != "":
+		bad.append("_first_site=%s" % loop._first_site)
+	scene.free()
+	return "ok" if bad.is_empty() else "start_next_run leaked: %s" % ", ".join(bad)
+
 

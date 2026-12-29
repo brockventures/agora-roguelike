@@ -70,10 +70,10 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 	var lev: bool = rc.has_debt_leverage() if rc != null else false
 	var buy: bool = rc.has_buyout_perk() if rc != null else false
 	var cr: int = rc.cr if rc != null else 0
-	var debt: int = rc.doomsday.principal_debt if (rc != null and rc.doomsday != null) else 0
+	var total_debt: int = rc.sovereign_debt_choke_debt() if rc != null else 0
 
 	var can_b: bool = sov.can_bribe(cr, reg) if sov != null else false
-	var can_d: bool = sov.can_debt_choke(cr, debt, lev) if sov != null else false
+	var can_d: bool = sov.can_debt_choke(cr, total_debt, lev) if sov != null else false
 	var can_p: bool = sov.can_privatize(cr, buy) if sov != null else false
 
 	var rows: Array = [
@@ -87,7 +87,7 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 	var p_cost: int = sov.get_privatize_cost(buy) if sov != null else 0
 
 	var b_short_cr: int = maxi(0, b_cost - cr)
-	var d_short_debt: int = maxi(0, d_req - debt)
+	var d_short_debt: int = maxi(0, d_req - total_debt)
 	var d_short_cr: int = maxi(0, d_cost - cr)
 	var p_short_cr: int = maxi(0, p_cost - cr)
 
@@ -104,12 +104,13 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 		var snap_d: Dictionary = rc.snapshot()
 		snap_d["cr"] = cr - d_cost
 		if rc.doomsday != null and sov != null:
-			var relief: int = mini(debt, sov.debt_choke_required_debt)
-			snap_d["doomsday"] = {
-				"principal_debt": maxi(0, rc.doomsday.principal_debt - relief),
-				"accrued_interest": rc.doomsday.accrued_interest,
-				"accrued_burn": rc.doomsday.accrued_burn,
-			}
+			var relief_plan: Dictionary = sov.compute_debt_relief(rc.doomsday.principal_debt, rc.doomsday.accrued_burn, rc.doomsday.accrued_interest)
+			if int(relief_plan.get("total_relief", 0)) > 0:
+				snap_d["doomsday"] = {
+					"principal_debt": int(relief_plan["remaining_principal"]),
+					"accrued_interest": int(relief_plan["remaining_interest"]),
+					"accrued_burn": int(relief_plan["remaining_burn"]),
+				}
 		d_would_bankrupt = bool(Chapter11.assess(snap_d, rc.haircut_bps())["insolvent"])
 		if d_would_bankrupt:
 			can_d = false
