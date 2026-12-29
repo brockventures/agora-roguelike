@@ -408,3 +408,53 @@ func test_fleet_panel_offer_click_accepts_contract() -> String:
 	var ok: bool = rc.contracts.active.size() == 1 and str(rc.contracts.active[0].get("id", "")) == "click_offer"
 	scene.free()
 	return "ok" if ok else "clicked offer did not move into contracts.active"
+
+
+func test_fleet_panel_four_contract_rows_and_offer_clicks() -> String:
+	var scene := _scene(_fleet_of(2))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.docked_at = "mars"
+	rc.attach_contracts()
+	var c_rows: Array = scene._fleet["c_rows"]
+	if c_rows.size() != 4:
+		scene.free()
+		return "expected 4 c_rows in FleetPanelView, got %d" % c_rows.size()
+	# 1 active + 3 offers -> row 0 is active, rows 1..3 show offers #0..#2.
+	var a0: Dictionary = rc.contracts.post_offer({"id": "act_0", "origin": "mars", "destination": "earth", "commodity": "ORE", "qty": 2, "reward_cr": 500, "deadline_round": 10}, 0)
+	rc.accept_contract(a0["id"])
+	rc.contracts.post_offer({"id": "off_0", "origin": "mars", "destination": "luna", "commodity": "FRAG", "qty": 2, "reward_cr": 400, "deadline_round": 10}, 0)
+	rc.contracts.post_offer({"id": "off_1", "origin": "mars", "destination": "ceres", "commodity": "FOOD", "qty": 3, "reward_cr": 700, "deadline_round": 10}, 0)
+	rc.contracts.post_offer({"id": "off_2", "origin": "mars", "destination": "earth", "commodity": "FUEL", "qty": 4, "reward_cr": 800, "deadline_round": 10}, 0)
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+	for i in 4:
+		if not (c_rows[i] as Label).visible:
+			scene.free()
+			return "expected contract row %d visible for 1 active + 3 offers" % i
+	# Click row 2 (offer #1 = off_1) -> moves off_1 into active (now 2 active + 2 offers visible).
+	var row2: Label = c_rows[2]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = scene.fleet_panel.position + row2.position + row2.size * 0.5
+	if not scene.handle_fleet_mouse_event(click):
+		scene.free()
+		return "clicking offer row 2 did not accept off_1"
+	var accepted_ids: Array = []
+	for a in rc.contracts.active:
+		accepted_ids.append(str(a.get("id", "")))
+	if accepted_ids.size() != 2 or not accepted_ids.has("off_1"):
+		scene.free()
+		return "expected off_1 in active contracts after clicking row 2, got %s" % str(accepted_ids)
+	scene._refresh_readouts()
+	for i in 4:
+		if not (c_rows[i] as Label).visible:
+			scene.free()
+			return "expected contract row %d visible for 2 active + 2 offers" % i
+	var row2_text: String = (c_rows[2] as Label).text
+	var row3_text: String = (c_rows[3] as Label).text
+	scene.free()
+	if not row2_text.contains("OFFER") or not row3_text.contains("OFFER"):
+		return "rows 2 and 3 should show remaining station offers: '%s' | '%s'" % [row2_text, row3_text]
+	return "ok"

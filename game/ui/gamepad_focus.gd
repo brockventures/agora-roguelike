@@ -153,16 +153,23 @@ func _calc_max_allowed_qty(rc: RunController, mkt: StationMarket, use_book: bool
 		if rc.trade_cap_qty() > 0:
 			max_buy = mini(max_buy, rc.audit_units_remaining())
 		if px > 0.0 and max_buy > 0:
+			var check_solvency: bool = not bool(rc.assess()["insolvent"])
+			var snap: Dictionary = rc.snapshot() if check_solvency else {}
+			var post_cargo: Dictionary = (snap.get("cargo", {}) as Dictionary).duplicate() if check_solvency else {}
+			if check_solvency:
+				snap["cargo"] = post_cargo
+			var base_cargo_qty: int = int(rc.cargo.get(commodity, 0))
+			var haircut: int = rc.haircut_bps() if check_solvency else Chapter11.LIQUIDATION_HAIRCUT_BPS
 			var hi: int = max_buy if use_book else mini(max_buy, int(rc.cr / px))
 			var hi_cost: int = int(mkt.sweep_quote(station, commodity, "BUY", hi, px)["cost"]) if use_book else int(round(px * float(hi)))
-			if hi > 0 and hi_cost + rc.trade_fee(hi_cost) <= rc.cr:
+			if hi > 0 and _buy_within_solvency(rc, snap, post_cargo, base_cargo_qty, check_solvency, haircut, commodity, hi, hi_cost):
 				max_buy = hi
 			else:
 				var lo: int = 0
 				while lo < hi:
 					var mid: int = (lo + hi + 1) >> 1
 					var mid_cost: int = int(mkt.sweep_quote(station, commodity, "BUY", mid, px)["cost"]) if use_book else int(round(px * float(mid)))
-					if mid_cost + rc.trade_fee(mid_cost) <= rc.cr:
+					if _buy_within_solvency(rc, snap, post_cargo, base_cargo_qty, check_solvency, haircut, commodity, mid, mid_cost):
 						lo = mid
 					else:
 						hi = mid - 1
@@ -532,6 +539,27 @@ func execute_focused_order() -> Dictionary:
 				_note_rejection(rej_cap)
 				return rej_cap
 
+			# 5. Chapter 11 Solvency Gate (#265):
+			# Prevent a BUY from tipping a solvent corp into insolvency (e.g. after leveraged
+			# borrowing where purchased cargo takes a liquidation haircut).
+			if not bool(rc.assess()["insolvent"]):
+				var snap: Dictionary = rc.snapshot()
+				snap["cr"] = rc.cr - (total_cost + fee)
+				var post_cargo: Dictionary = snap.get("cargo", {}) as Dictionary
+				post_cargo[commodity] = int(post_cargo.get(commodity, 0)) + order_qty
+				snap["cargo"] = post_cargo
+				if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]):
+					last_rejection_reason = "WOULD_BANKRUPT"
+					var rej_bk: Dictionary = {
+						"ok": false,
+						"reason": last_rejection_reason,
+						"cr": rc.cr,
+						"required": total_cost + fee,
+						"quote": quote
+					}
+					_note_rejection(rej_bk)
+					return rej_bk
+
 			## Deduct CR and credit cargo
 			rc.cr -= total_cost + fee
 			var current_cargo: int = int(rc.cargo.get(commodity, 0))
@@ -653,6 +681,27 @@ func handle_action(action: String) -> bool:
 			return false
 	return false
 
+func _buy_within_solvency(
+	rc: RunController,
+	snap: Dictionary,
+	post_cargo: Dictionary,
+	base_cargo_qty: int,
+	check_solvency: bool,
+	haircut: int,
+	commodity: String,
+	qty: int,
+	cost: int,
+) -> bool:
+	var spend: int = cost + rc.trade_fee(cost)
+	if spend > rc.cr:
+		return false
+	if not check_solvency:
+		return true
+	snap["cr"] = rc.cr - spend
+	post_cargo[commodity] = base_cargo_qty + qty
+	return not bool(Chapter11.assess(snap, haircut)["insolvent"])
+
+
 ## Records and emits a rejection; the payload keeps the context a message needs.
 func _note_rejection(payload: Dictionary) -> void:
 	last_rejection_payload = payload
@@ -671,6 +720,8 @@ static func rejection_message(reason: String, payload: Dictionary = {}) -> Strin
 			return Loc.t("REJ_IN_TRANSIT") % (Loc.station(dest) if dest != "" else Loc.t("REJ_THIS_STATION"))
 		"INSUFFICIENT_CR":
 			return Loc.t("REJ_INSUFFICIENT_CR")
+		"WOULD_BANKRUPT":
+			return Loc.t("REJ_WOULD_BANKRUPT")
 		"INSUFFICIENT_CARGO":
 			return Loc.t("REJ_INSUFFICIENT_CARGO")
 		"INSUFFICIENT_CARGO_CAPACITY":

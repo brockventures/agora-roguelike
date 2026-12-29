@@ -182,6 +182,22 @@ func test_chapter_11_and_collapse_use_the_alert_band_and_perks_the_teal_band() -
 	return "ok"
 
 
+func test_salvage_modal_uses_ochre_band_and_focus_bar() -> String:
+	var scene := _scene()
+	scene.loop.pending_salvage = {"station": "ceres", "round": 4, "key": "4:ceres"}
+	scene.loop._set_overlay(M0Loop.OVERLAY_SALVAGE)
+	scene._refresh_readouts()
+	var ok_panel: bool = _uses_theme_style(scene.resolution_modal, "ModalPanel")
+	var ok_band: bool = (scene._res["band"] as HudKit.Plate).fill == MainScene.BANDS["ochre"][0]
+	var ok_bar: bool = scene.resolution_focus_bar.visible
+	scene.free()
+	if not ok_panel or not ok_band:
+		return "OVERLAY_SALVAGE is not ModalPanel with ochre band"
+	if not ok_bar:
+		return "OVERLAY_SALVAGE cursor has no focus bar"
+	return "ok"
+
+
 func test_crisis_sleep_banner_and_settings_use_the_theme() -> String:
 	var scene := _scene()
 	var crisis_modal: bool = _uses_theme_style(scene.resolution_modal, "ModalPanel")

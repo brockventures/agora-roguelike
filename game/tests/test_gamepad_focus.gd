@@ -708,3 +708,76 @@ func test_end_qty_hold_resets_elapsed_and_next() -> String:
 	if focus._qty_hold_dir != 0 or focus._qty_hold_elapsed != 0.0 or focus._qty_hold_next != 0.0:
 		return "end_qty_hold() did not reset dir/elapsed/next (%d, %.2f, %.2f)" % [focus._qty_hold_dir, focus._qty_hold_elapsed, focus._qty_hold_next]
 	return "ok"
+
+
+func test_buy_solvency_guard_clamps_max_and_rejects_would_bankrupt() -> String:
+	# 1. Non-book ladder: leveraged corp (CR 10000, debt 9950 -> 50 CR equity cushion).
+	# Use MACHINERY at ceres (ask ~31 CR vs REF_PRICE 21.2 * 50% haircut = ~10.6 CR liq value).
+	var rc := RunController.new(null, 61, DoomsdayClock.new(36000, 9950, 0, 0))
+	rc.docked_at = "ceres"
+	rc.cargo_capacity = 200
+	rc.cr = 10000
+	var hud := OrbitalHUD.new(rc, "ceres", "MACHINERY")
+	var focus := hud.gamepad_focus
+	focus.set_order_side(GamepadFocus.OrderSide.BUY)
+	focus.snap_depth_level(0)
+	var ask_px: float = float(focus.get_focused_quote().get("price", 31.0))
+	var raw_afford: int = int(rc.cr / ask_px)
+	var max_solvent: int = focus.get_max_allowed_quantity()
+	if max_solvent <= 0 or max_solvent >= raw_afford:
+		return "non-book solvency guard should clamp max_buy below cash-afford (%d vs %d, ask=%s)" % [max_solvent, raw_afford, str(ask_px)]
+	# Buying max_solvent + 1 must be rejected with WOULD_BANKRUPT and leave state intact.
+	focus.set_quantity(max_solvent + 1)
+	var rej: Dictionary = focus.execute_focused_order()
+	if bool(rej.get("ok", true)) or str(rej.get("reason", "")) != "WOULD_BANKRUPT":
+		return "expected WOULD_BANKRUPT on non-book leveraged BUY %d, got %s" % [max_solvent + 1, str(rej)]
+	if rc.cr != 10000 or int(rc.cargo.get("MACHINERY", 0)) != 0:
+		return "rejected WOULD_BANKRUPT BUY mutated state: cr=%d cargo=%s" % [rc.cr, str(rc.cargo)]
+	if focus.get_rejection_message() != Loc.t("REJ_WOULD_BANKRUPT"):
+		return "rejection message mismatch: got '%s', want '%s'" % [focus.get_rejection_message(), Loc.t("REJ_WOULD_BANKRUPT")]
+	# Buying max_solvent must succeed and stay solvent.
+	focus.set_quantity(max_solvent)
+	var ok_buy: Dictionary = focus.execute_focused_order()
+	if not bool(ok_buy.get("ok", false)) or bool(rc.assess()["insolvent"]):
+		return "buying max_solvent=%d failed or tipped insolvent: %s assess=%s" % [max_solvent, str(ok_buy), str(rc.assess())]
+
+	# 2. Live order book: same solvency guard enforced for Earth resting asks.
+	var rc2 := RunController.new(null, 62, DoomsdayClock.new(36000, 9950, 0, 0))
+	rc2.docked_at = "earth"
+	rc2.cargo_capacity = 200
+	rc2.cr = 10000
+	var mkt := StationMarket.new()
+	var hud2 := OrbitalHUD.new(rc2, "earth", "ORE")
+	hud2.set_market(mkt)
+	var focus2 := hud2.gamepad_focus
+	focus2.set_order_side(GamepadFocus.OrderSide.BUY)
+	focus2.snap_depth_level(0)
+	var book_max: int = focus2.get_max_allowed_quantity()
+	var book_ask: float = float(focus2.get_focused_quote().get("price", 0.0))
+	if book_max <= 0 or book_max >= int(rc2.cr / maxf(1.0, book_ask)):
+		return "live-book solvency guard should clamp max_buy (%d, ask=%s)" % [book_max, str(book_ask)]
+	focus2.set_quantity(book_max + 1)
+	var rej2: Dictionary = focus2.execute_focused_order()
+	if bool(rej2.get("ok", true)) or str(rej2.get("reason", "")) != "WOULD_BANKRUPT":
+		return "expected WOULD_BANKRUPT on live-book leveraged BUY %d, got %s" % [book_max + 1, str(rej2)]
+	focus2.set_quantity(book_max)
+	var ok2: Dictionary = focus2.execute_focused_order()
+	if not bool(ok2.get("ok", false)) or bool(rc2.assess()["insolvent"]):
+		return "live-book max_solvent=%d failed or tipped insolvent: %s" % [book_max, str(ok2)]
+
+	# 3. Already-insolvent corp bypasses the WOULD_BANKRUPT guard (matches rc.assess()["insolvent"] spec).
+	var rc3 := RunController.new(null, 63, DoomsdayClock.new(36000, 20000, 0, 0))
+	rc3.docked_at = "ceres"
+	rc3.cargo_capacity = 50
+	rc3.cr = 1000
+	var hud3 := OrbitalHUD.new(rc3, "ceres", "MACHINERY")
+	var focus3 := hud3.gamepad_focus
+	focus3.set_order_side(GamepadFocus.OrderSide.BUY)
+	focus3.snap_depth_level(0)
+	if focus3.get_max_allowed_quantity() <= 0:
+		return "already-insolvent corp should not be clamped to 0 by WOULD_BANKRUPT guard"
+	focus3.set_quantity(1)
+	var ins_buy: Dictionary = focus3.execute_focused_order()
+	if not bool(ins_buy.get("ok", false)):
+		return "already-insolvent BUY should not be rejected with WOULD_BANKRUPT: %s" % str(ins_buy)
+	return "ok"

@@ -1392,6 +1392,13 @@ func test_fleet_panel_fits_at_every_text_scale() -> String:
 			scene.apply_text_scale()
 			var rc: RunController = scene.controller
 			rc.attach_contracts()
+			rc.docked_at = "mars"
+			var c_a0: Dictionary = rc.contracts.post_offer({"id": "fit_a0", "origin": "mars", "destination": "earth", "commodity": "ORE", "qty": 3, "reward_cr": 900, "deadline_round": 12}, 0)
+			var c_a1: Dictionary = rc.contracts.post_offer({"id": "fit_a1", "origin": "mars", "destination": "luna", "commodity": "FRAG", "qty": 4, "reward_cr": 700, "deadline_round": 12}, 0)
+			rc.accept_contract(c_a0["id"])
+			rc.accept_contract(c_a1["id"])
+			rc.contracts.post_offer({"id": "fit_o0", "origin": "mars", "destination": "ceres", "commodity": "FOOD", "qty": 5, "reward_cr": 1200, "deadline_round": 12}, 0)
+			rc.contracts.post_offer({"id": "fit_o1", "origin": "mars", "destination": "earth", "commodity": "MACHINERY", "qty": 2, "reward_cr": 1500, "deadline_round": 12}, 0)
 			rc.cr = 50000
 			rc.doomsday.principal_debt = 15000
 			rc.doomsday.accrued_burn = 450
@@ -1537,3 +1544,33 @@ func test_main_panels_and_modals_fit_at_130_pseudo() -> String:
 	if judged < 80:
 		return "judged only %d labels at 1.3x pseudo" % judged
 	return "ok" if bad.is_empty() else "1.3x pseudo overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 15)))]
+
+
+func test_salvage_modal_fits_at_every_text_scale() -> String:
+	var bad: Array = []
+	var judged: int = 0
+	for locale in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(locale)
+		for scale in AccessibilitySettings.TEXT_SCALES:
+			var scene := _scene()
+			scene.settings.text_scale = scale
+			scene.apply_text_scale()
+			scene.loop.pending_salvage = {"station": "ceres", "round": 12, "key": "12:ceres"}
+			scene.loop.overlay_state = M0Loop.OVERLAY_SALVAGE
+			scene._refresh_readouts()
+			if scene.resolution_modal.position.y + scene.resolution_modal.size.y > 800.5:
+				bad.append("%s %.2fx: OVERLAY_SALVAGE spans past 800 px: %.1f" % [locale, scale, scene.resolution_modal.position.y + scene.resolution_modal.size.y])
+			_seen = {}
+			var rows: Array = []
+			_snap(scene, "salvage", rows)
+			for row in rows:
+				if not _node_path(row[1]).contains("ResolutionPanel"):
+					continue
+				judged += 1
+				for f in row[5]:
+					bad.append("%s %.2fx: %s" % [locale, scale, f])
+			scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	if judged < 30:
+		return "judged only %d salvage modal labels" % judged
+	return "ok" if bad.is_empty() else "salvage modal overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]

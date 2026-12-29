@@ -8,7 +8,7 @@ const SCAN_DIRS := ["res://ui", "res://scenes", "res://core"]
 ## Literal keys the scan recognises (the prefixes the code base uses for tr keys).
 ## Sound ids (ORDER_FILL, TICKER_BLIP) share prefixes with text keys; they are not UI text.
 const NOT_TEXT_FILES := ["tactile_audio.gd"]
-const KEY_PREFIXES := "HUD|HL|REJ|SIDE|BOARD|CH11|CRISIS|SUM|PERKS?|SLEEP|SET|TICKER|FLEET|ORDER|LANG|MAKER|POLICY|UPG|CONTRACT"
+const KEY_PREFIXES := "HUD|HL|REJ|SIDE|BOARD|CH11|CRISIS|SUM|PERKS?|SLEEP|SET|TICKER|FLEET|ORDER|LANG|MAKER|POLICY|UPG|CONTRACT|SALVAGE"
 
 
 static func csv_rows() -> Dictionary:
@@ -451,6 +451,30 @@ func test_credit_desk_copy_present() -> String:
 			return "%s mismatch: got '%s', want '%s'" % [k, v, str(want_exact[k])]
 		if v.contains("—") or v.contains("/"):
 			return "%s contains forbidden em dash or slash: '%s'" % [k, v]
+		if Loc.t(k) != v:
+			return "compiled translation for %s is '%s', expected '%s'" % [k, Loc.t(k), v]
+	return "ok"
+
+
+func test_salvage_and_would_bankrupt_copy_present() -> String:
+	var rows := csv_rows()
+	var want_exact: Dictionary = {
+		"REJ_WOULD_BANKRUPT": "Purchase would leave you insolvent",
+		"SALVAGE_EYEBROW": "SALVAGE ENCOUNTER",
+		"SALVAGE_TITLE_FALLBACK": "DERELICT BEACON",
+		"SALVAGE_BODY": "Derelict salvage beacon detected near %s (RD %d).",
+		"SALVAGE_ACT_RECOVER": "SALVAGE BEACON",
+		"SALVAGE_BRANCH_RISK": "RISK / REWARD",
+		"SALVAGE_TAG_REWARD": "+CR / CARGO",
+		"SALVAGE_ACT_IGNORE": "IGNORE BEACON",
+		"SALVAGE_BRANCH_SAFE": "SAFE PASS",
+		"SALVAGE_TAG_SAFE": "0 CR",
+	}
+	Loc.set_locale(Loc.LOCALE_EN)
+	for k in want_exact:
+		var v: String = str(rows.get(k, ""))
+		if v != str(want_exact[k]):
+			return "%s mismatch: got '%s', want '%s'" % [k, v, str(want_exact[k])]
 		if Loc.t(k) != v:
 			return "compiled translation for %s is '%s', expected '%s'" % [k, Loc.t(k), v]
 	return "ok"

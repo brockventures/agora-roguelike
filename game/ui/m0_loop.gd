@@ -60,6 +60,8 @@ const OVERLAY_RESCUED: String = "rescued"
 const OVERLAY_DEMO_COMPLETE: String = "demo_complete"
 const OVERLAY_SOVEREIGN_DECREE: String = "sovereign_decree"
 const OVERLAY_SALVAGE: String = "salvage"
+const SALVAGE_CHANCE_BELT_PCT: int = 25
+const SALVAGE_CHANCE_INNER_PCT: int = 10
 const ACT_SOVEREIGN_BRIBE: String = "sovereign_bribe"
 const ACT_SOVEREIGN_DEBT_CHOKE: String = "sovereign_debt_choke"
 const ACT_SOVEREIGN_PRIVATIZE: String = "sovereign_privatize"
@@ -379,6 +381,8 @@ func _raise_next_pending_overlay(include_policy: bool = true) -> void:
 		_raise_policy_if_pending()
 	_raise_crisis_if_pending()
 	_raise_contract_if_pending()
+	if has_pending_salvage() and overlay_state == OVERLAY_NONE:
+		open_salvage_encounter()
 	if overlay_state == OVERLAY_NONE:
 		controller.sim_clock.resume()
 
@@ -1082,11 +1086,11 @@ func _on_transit_arrived(info: Dictionary) -> void:
 					Loc.station_arg(str(f_ctr.get("destination", dest)), false),
 					Loc.group_digits(int(f_ctr.get("reward_paid", f_ctr.get("reward_cr", 0)))),
 				], "MARKET", "INFO")
-		# Record unclaimed derelict salvage beacon availability at the arrival station/round (#218, #259).
+		# Record unclaimed derelict salvage beacon availability at the arrival station/round (#218, #259, #265).
 		var rnd: int = controller.get_current_round()
 		var s_key: String = "%d:%s" % [rnd, dest]
 		var claimed: Dictionary = crisis_deck.salvage_claimed if crisis_deck != null else controller._salvage_claimed_fallback
-		if not bool(claimed.get(s_key, false)):
+		if not bool(claimed.get(s_key, false)) and should_spawn_salvage(controller.run_seed, rnd, dest, str(info.get("origin", ""))):
 			pending_salvage = {"station": dest, "round": rnd, "key": s_key}
 		else:
 			pending_salvage = {}
@@ -1101,6 +1105,8 @@ func _on_transit_arrived(info: Dictionary) -> void:
 		hud.post_headline_tr("HL_DOCKING_TOLL_SHORT" if short else "HL_DOCKING_TOLL", [Loc.maker_arg(baron), int(info["docking_toll"]), Loc.station_arg(dest)], "TRANSIT", "WARNING")
 	elif baron != "" and controller != null and controller.world != null and controller.world.is_insider(StationMarket.PLAYER_ID, baron) and controller.world.def(baron).get("privileges", {}).get("docking_toll_cr", 0) > 0:
 		hud.post_headline_tr("HL_DOCKING_EXEMPT", [Loc.maker_arg(baron), Loc.station_arg(dest)], "TRANSIT", "INFO")
+	if has_pending_salvage():
+		open_salvage_encounter(dest)
 
 
 # --- Baron privileges (Epic 3 task 3) ---
@@ -1437,6 +1443,16 @@ func move_upgrade_cursor(delta: int) -> bool:
 	return upgrade_cursor != before
 
 
+## Deterministic salvage beacon spawn roll: 25% on belt routes / Ceres, 10% inner.
+static func should_spawn_salvage(run_seed: int, round_num: int, dest: String, origin: String = "") -> bool:
+	var norm_dest: String = dest.strip_edges().to_lower()
+	var norm_orig: String = origin.strip_edges().to_lower()
+	var is_belt: bool = norm_dest == "ceres" or ("%s:%s" % [norm_orig, norm_dest]) in Transit.BELT_ROUTES
+	var threshold: int = SALVAGE_CHANCE_BELT_PCT if is_belt else SALVAGE_CHANCE_INNER_PCT
+	var roll: int = StableHash.hash32("salvage-spawn-%d-%s-%d" % [run_seed, norm_dest, round_num]) % 100
+	return roll < threshold
+
+
 ## True when an unclaimed salvage beacon encounter is waiting at the current station.
 func has_pending_salvage() -> bool:
 	return not pending_salvage.is_empty()
@@ -1582,6 +1598,19 @@ func file_chapter_11() -> Dictionary:
 
 ## Routes a Godot InputEvent through the m0_* actions. Sticks fire once per push.
 func handle_input(event: InputEvent) -> bool:
+	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and tab == Tab.FLEET and not event.is_echo():
+		if event is InputEventAction and (event as InputEventAction).action == ACT_ACCEPT_CONTRACT and event.is_pressed():
+			return dispatch_action(ACT_ACCEPT_CONTRACT)
+		if InputMap.has_action(ACT_ACCEPT_CONTRACT) and event.is_action_pressed(ACT_ACCEPT_CONTRACT):
+			return dispatch_action(ACT_ACCEPT_CONTRACT)
+		if event is InputEventKey and event.is_pressed():
+			var ke := event as InputEventKey
+			if ke.physical_keycode == KEY_C or ke.keycode == KEY_C:
+				return dispatch_action(ACT_ACCEPT_CONTRACT)
+		if event is InputEventJoypadButton and event.is_pressed():
+			var jb := event as InputEventJoypadButton
+			if jb.button_index == JOY_BUTTON_PADDLE2:
+				return dispatch_action(ACT_ACCEPT_CONTRACT)
 	var handled: bool = false
 	for action in ALL_ACTIONS:
 		if not event.is_action(action):

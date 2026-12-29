@@ -3448,7 +3448,7 @@ func handle_fleet_mouse_event(event: InputEvent) -> bool:
 	# Accept station delivery contract offers by clicking an offer row in FleetPanel (#217, #259).
 	if loop != null and loop.tab == M0Loop.Tab.FLEET and controller != null:
 		var c_rows: Array = fleet_view.nodes.get("c_rows", []) as Array
-		var active_count: int = FleetView.active_contracts_of(controller).size()
+		var active_count: int = mini(FleetView.active_contracts_of(controller).size(), FleetPanelView.MAX_ACTIVE_CONTRACT_ROWS)
 		var st: String = "" if controller.is_in_transit() else controller.docked_at
 		var offers: Array[Dictionary] = FleetView.station_offers_of(controller, st)
 		for i in range(c_rows.size()):
@@ -3666,16 +3666,16 @@ func _salvage_model() -> Dictionary:
 	var st_name: String = Loc.station(st) if st != "" else ""
 	var rnd: int = int(loop.pending_salvage.get("round", controller.get_current_round() if controller != null else 0))
 	var rows: Array = [
-		{"kind": "text", "text": "Derelict salvage beacon detected near %s (RD %d)." % [st_name, rnd]},
+		{"kind": "text", "text": tr("SALVAGE_BODY") % [st_name, rnd]},
 		{
 			"kind": "perk",
 			"cursor": loop.salvage_cursor == 0,
 			"dim": false,
 			"branch_share": 0.30,
 			"tier": "",
-			"name": "SALVAGE BEACON",
-			"branch": "RISK / REWARD",
-			"tag": "+CR / CARGO",
+			"name": tr("SALVAGE_ACT_RECOVER"),
+			"branch": tr("SALVAGE_BRANCH_RISK"),
+			"tag": tr("SALVAGE_TAG_REWARD"),
 		},
 		{
 			"kind": "perk",
@@ -3683,15 +3683,15 @@ func _salvage_model() -> Dictionary:
 			"dim": false,
 			"branch_share": 0.30,
 			"tier": "",
-			"name": "IGNORE BEACON",
-			"branch": "SAFE PASS",
-			"tag": "0 CR",
+			"name": tr("SALVAGE_ACT_IGNORE"),
+			"branch": tr("SALVAGE_BRANCH_SAFE"),
+			"tag": tr("SALVAGE_TAG_SAFE"),
 		},
 		{"kind": "muted", "text": tr("HUD_CLOCK_HALTED")},
 	]
 	return {
-		"eyebrow": "SALVAGE ENCOUNTER",
-		"title": st_name if st_name != "" else "DERELICT BEACON",
+		"eyebrow": tr("SALVAGE_EYEBROW"),
+		"title": st_name if st_name != "" else tr("SALVAGE_TITLE_FALLBACK"),
 		"band": "ochre",
 		"wide": true,
 		"art": tr("HUD_CARD_ART"),
@@ -4275,7 +4275,7 @@ func _refresh_resolution() -> void:
 	if _apply_modal_drop(resolution_modal, _res_base_pos, _res_drop_born):
 		_res_drop_born = -1.0
 	_res["cursor_rect"] = cursor_rect
-	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE or (loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty())
+	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE or loop.overlay_state == M0Loop.OVERLAY_SALVAGE or (loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty())
 	resolution_focus_bar.visible = perks_on and cursor_rect.size != Vector2.ZERO
 	if resolution_focus_bar.visible and resolution_focus_bar.size != cursor_rect.size:
 		HudTheme.place_focus_bar(resolution_focus_bar, cursor_rect)

@@ -744,21 +744,33 @@ func test_contracts_wired_on_start_arrival_accept_and_next_run() -> String:
 
 func test_salvage_encounter_modal_and_arrival_tracking() -> String:
 	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	# 1. Deterministic non-spawning roll (seed 23, ceres, round 0 -> hash % 100 = 61 >= 25).
+	var main_miss: MainScene = packed.instantiate()
+	var rc_miss: RunController = main_miss.start_new_run(23)
+	var lp_miss: M0Loop = main_miss.loop
+	rc_miss.docked_at = "ceres"
+	lp_miss._on_transit_arrived({"origin": "mars", "destination": "ceres"})
+	var miss_ok: bool = not lp_miss.has_pending_salvage() and lp_miss.overlay_state == M0Loop.OVERLAY_NONE
+	main_miss.free()
+	if not miss_ok:
+		return "non-spawning seed 23 should not queue or open salvage encounter"
+
+	# 2. Deterministic spawning roll (seed 3, ceres, round 0 -> belt 25% hit) auto-opens OVERLAY_SALVAGE.
 	var main: MainScene = packed.instantiate()
-	var rc: RunController = main.start_new_run(23)
+	var rc: RunController = main.start_new_run(3)
 	var lp: M0Loop = main.loop
 	rc.docked_at = "ceres"
 	lp._on_transit_arrived({"origin": "mars", "destination": "ceres"})
 	if not lp.has_pending_salvage():
 		main.free()
-		return "arrival should record pending_salvage"
-	if not lp.open_salvage_encounter() or lp.overlay_state != M0Loop.OVERLAY_SALVAGE or not rc.sim_clock.paused:
+		return "spawning arrival should record pending_salvage"
+	if lp.overlay_state != M0Loop.OVERLAY_SALVAGE or not rc.sim_clock.paused:
 		main.free()
-		return "open_salvage_encounter did not raise OVERLAY_SALVAGE and pause clock"
+		return "_on_transit_arrived did not auto-open OVERLAY_SALVAGE and pause clock"
 	var m: Dictionary = main._resolution_model()
-	if str(m.get("art_id", "")) != "salvage_beacon" or not str(m).contains("SALVAGE BEACON"):
+	if str(m.get("art_id", "")) != "salvage_beacon" or str(m.get("eyebrow", "")) != tr("SALVAGE_EYEBROW") or not str(m).contains(tr("SALVAGE_ACT_RECOVER")) or not str(m).contains(tr("SALVAGE_ACT_IGNORE")):
 		main.free()
-		return "unexpected salvage modal model: %s" % str(m)
+		return "unexpected localized salvage modal model: %s" % str(m)
 	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.salvage_cursor != 1:
 		main.free()
 		return "ACT_DOWN did not move salvage cursor to 1"
@@ -773,8 +785,85 @@ func test_salvage_encounter_modal_and_arrival_tracking() -> String:
 		return "salvage resolution failed or left clock paused: %s" % str(lp.last_salvage_result)
 	# Cannot reopen already-claimed beacon for the same station/round.
 	var reopened: bool = lp.open_salvage_encounter("ceres")
+	if reopened:
+		main.free()
+		return "claimed salvage beacon should not reopen on same station/round"
+
+	# 3. Deferred pending_salvage raises via _raise_next_pending_overlay() after clearing another overlay.
+	lp.pending_salvage = {"station": "mars", "round": rc.get_current_round(), "key": "%d:mars" % rc.get_current_round()}
+	lp.overlay_state = M0Loop.OVERLAY_NONE
+	lp._raise_next_pending_overlay()
+	var deferred_ok: bool = lp.overlay_state == M0Loop.OVERLAY_SALVAGE and rc.sim_clock.paused
 	main.free()
-	return "ok" if not reopened else "claimed salvage beacon should not reopen on same station/round"
+	if not deferred_ok:
+		return "_raise_next_pending_overlay did not raise pending_salvage"
+
+	# 4. Belt spawn rate (25%) > inner spawn rate (10%) deterministically.
+	var belt_hits: int = 0
+	var inner_hits: int = 0
+	for s in 200:
+		if M0Loop.should_spawn_salvage(s, 1, "ceres", "mars"):
+			belt_hits += 1
+		if M0Loop.should_spawn_salvage(s, 1, "earth", "mars"):
+			inner_hits += 1
+	if belt_hits <= inner_hits or belt_hits == 0 or inner_hits == 0:
+		return "unexpected salvage spawn distribution: belt=%d/200 inner=%d/200" % [belt_hits, inner_hits]
+	return "ok"
+
+
+func test_accept_contract_keyboard_gamepad_bindings_on_fleet_tab() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: MainScene = packed.instantiate()
+	var rc: RunController = main.start_new_run(19)
+	var lp: M0Loop = main.loop
+	rc.docked_at = "mars"
+	rc.contracts.post_offer({"id": "kb_ctr", "origin": "mars", "destination": "earth", "commodity": "ORE", "qty": 2, "reward_cr": 600, "deadline_round": 12}, 0)
+	rc.contracts.post_offer({"id": "pad_ctr", "origin": "mars", "destination": "luna", "commodity": "FRAG", "qty": 2, "reward_cr": 500, "deadline_round": 12}, 0)
+	var emitted: Array = []
+	lp.action_handled.connect(func(act): emitted.append(act))
+
+	var key_c := InputEventKey.new()
+	key_c.physical_keycode = KEY_C
+	key_c.pressed = true
+	var pad_p2 := InputEventJoypadButton.new()
+	pad_p2.button_index = JOY_BUTTON_PADDLE2
+	pad_p2.pressed = true
+
+	# Inert outside Tab.FLEET.
+	lp.set_tab(M0Loop.Tab.MAP)
+	if lp.handle_input(key_c) or lp.handle_input(pad_p2) or not rc.contracts.active.is_empty():
+		main.free()
+		return "contract accept bindings must stay inert outside Tab.FLEET"
+
+	# Inert while an overlay is open.
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	if lp.handle_input(key_c) or lp.handle_input(pad_p2) or not rc.contracts.active.is_empty():
+		main.free()
+		return "contract accept bindings must stay inert under an overlay"
+	lp.overlay_state = M0Loop.OVERLAY_NONE
+
+	# Keyboard C accepts first offer.
+	if not lp.handle_input(key_c) or rc.contracts.active.size() != 1:
+		main.free()
+		return "KEY_C did not accept contract on Tab.FLEET: active=%d reason=%s" % [rc.contracts.active.size(), lp.last_contract_reason]
+	# Gamepad PADDLE2 accepts second offer.
+	if not lp.handle_input(pad_p2) or rc.contracts.active.size() != 2:
+		main.free()
+		return "JOY_BUTTON_PADDLE2 did not accept contract on Tab.FLEET: active=%d reason=%s" % [rc.contracts.active.size(), lp.last_contract_reason]
+	var ok_emit: bool = emitted.count(M0Loop.ACT_ACCEPT_CONTRACT) == 2
+
+	# InputEventAction also routes cleanly (re-open a slot by completing one).
+	rc.contracts.active.clear()
+	rc.contracts.post_offer({"id": "act_ctr", "origin": "mars", "destination": "ceres", "commodity": "ORE", "qty": 1, "reward_cr": 400, "deadline_round": 12}, 0)
+	var ev_act := InputEventAction.new()
+	ev_act.action = M0Loop.ACT_ACCEPT_CONTRACT
+	ev_act.pressed = true
+	var ok_act: bool = lp.handle_input(ev_act) and rc.contracts.active.size() == 1
+	main.free()
+	if not ok_emit:
+		return "expected 2 ACT_ACCEPT_CONTRACT emissions, got %s" % str(emitted)
+	return "ok" if ok_act else "InputEventAction(ACT_ACCEPT_CONTRACT) did not accept contract on Tab.FLEET"
 
 
 func test_adopt_policy_routes_threshold_takeover_event_and_refreshes_mods() -> String:
