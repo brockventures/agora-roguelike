@@ -221,7 +221,7 @@ func _layout_hull_list(rc: RunController, status: Dictionary, cursor: int, x0: f
 		var chip: HudKit.Plate = r["tag"]
 		var bg: HudKit.Plate = r["bg"]
 		nm.text = tr("FLEET_HULL_N") % (idx + 1)
-		mk.text = "▸" if sel else ""
+		mk.text = "›" if sel else ""
 		var docked: bool = str(status["state"]) == FleetView.STATE_DOCKED
 		var where: String = tr("FLEET_DOCKED") % Loc.station(str(status["station"])) if docked else tr("FLEET_TRANSIT") % Loc.station(str(status["destination"]))
 		var tone: Array = FLEET_ARCH_TONES[FleetView.archetype_of(ship)]

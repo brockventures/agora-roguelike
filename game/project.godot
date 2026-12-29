@@ -3,6 +3,8 @@ config_version=5
 
 [application]
 config/name="Short the Sun"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="AGORA Roguelike"
 config/features=PackedStringArray("4.7")
 run/main_scene="res://scenes/title.tscn"
 run/max_fps=0

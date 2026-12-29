@@ -363,3 +363,38 @@ func test_hearing_and_dilemma_copy_present() -> String:
 		if str(rows.get(k, "")) != str(want_exact[k]):
 			return "%s mismatch: got '%s', want '%s'" % [k, str(rows.get(k, "")), str(want_exact[k])]
 	return "ok"
+
+
+func test_no_missing_archivo_triangle_glyphs() -> String:
+	var bad_glyphs: Array[String] = ["◂", "▸", "▴", "▾"]
+	var hits: Array[String] = []
+	for path in [CSV_PATH, "res://ui/fleet_panel_view.gd", "res://scenes/main.gd"]:
+		var txt: String = FileAccess.get_file_as_string(path)
+		for g in bad_glyphs:
+			if txt.contains(g):
+				hits.append("%s contains %s" % [path, g])
+	Loc.set_locale(Loc.LOCALE_EN)
+	var expected := {
+		"HUD_LADDER_HINT": "‹ R-STICK ›",
+		"HUD_LADDER_MARKER": "›",
+		"HUD_LADDER_MORE_ASKS": "↑ %d",
+		"HUD_LADDER_MORE_BIDS": "↓ %d",
+		"HUD_TICKET_STATION": "‹ %s ›",
+		"HUD_TICKET_QTY_VALUE": "‹ %d ›",
+		"BOARD_STICK": "R-STICK ↑↓",
+		"FLEET_NAV": "D-PAD ↑↓",
+	}
+	for k in expected:
+		var got: String = Loc.t(k)
+		if got != str(expected[k]):
+			hits.append("compiled %s is '%s', expected '%s'" % [k, got, str(expected[k])])
+	return "ok" if hits.is_empty() else str(hits)
+
+
+func test_project_preserves_legacy_user_dir() -> String:
+	if not bool(ProjectSettings.get_setting("application/config/use_custom_user_dir", false)):
+		return "application/config/use_custom_user_dir must be true"
+	var dir_name: String = str(ProjectSettings.get_setting("application/config/custom_user_dir_name", ""))
+	if dir_name != "AGORA Roguelike":
+		return "application/config/custom_user_dir_name must be 'AGORA Roguelike', got '%s'" % dir_name
+	return "ok"
