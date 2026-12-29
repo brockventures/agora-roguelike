@@ -663,3 +663,67 @@ func test_underwater_short_blocks_borrow_ltv_and_triggers_ch11() -> String:
 	if bool(rc2.borrow_cr(100)["ok"]):
 		return "borrow_cr must stay blocked after liquidation shortfall insolvency"
 	return "ok"
+
+
+func test_delayed_freighter_and_scrap_barge_transit_survive_save_load() -> String:
+	var tpr: int = 100
+	var max_span: int = (ceili(3.0 * 1.5) + Hazards.DELAY_ROUNDS[1] + Piracy.FIGHT_DELAY[1]) * tpr
+	# 1. FREIGHTER (12500 bps) on longest route (earth->ceres, 3 rounds) with max storm (+3) + max piracy (+2) delays.
+	var f_prof := MetaProfile.new()
+	f_prof.unlock_hull("FREIGHTER")
+	var rc := RunController.start_new_run(f_prof, 271, "FREIGHTER", tpr)
+	rc.cr = 10000
+	var dep: Dictionary = rc.depart("ceres")
+	if not bool(dep.get("ok", false)):
+		return "FREIGHTER depart failed: %s" % str(dep)
+	var total_delay: int = Hazards.DELAY_ROUNDS[1] + Piracy.FIGHT_DELAY[1]
+	rc.transit["delay_rounds"] = total_delay
+	rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + total_delay * tpr
+	var saved_arrive: int = int(rc.transit["arrive_tick"])
+	var mkt := StationMarket.new()
+	var bags := Bags.new("m0", null, 271)
+	var restored: Dictionary = RunSave.restore(JSON.parse_string(JSON.stringify(RunSave.capture(rc, mkt, bags))))
+	if not bool(restored.get("ok", false)):
+		return "FREIGHTER restore failed: %s" % str(restored.get("error", ""))
+	var rc2: RunController = restored["controller"]
+	if not rc2.is_in_transit() or rc2.docked_at != "":
+		return "delayed FREIGHTER voyage erased/teleported on load (docked_at='%s')" % rc2.docked_at
+	if int(rc2.transit["arrive_tick"]) != saved_arrive or int(rc2.transit.get("delay_rounds", 0)) != total_delay:
+		return "delayed FREIGHTER transit mismatch: %s (expected arrive=%d delay=%d)" % [str(rc2.transit), saved_arrive, total_delay]
+
+	# 2. SCRAP_BARGE (12000 bps) on earth->ceres with storm delay (+3) also survives reload without teleporting.
+	var b_prof := MetaProfile.new()
+	b_prof.unlock_hull("SCRAP_BARGE")
+	var barge := RunController.start_new_run(b_prof, 272, "SCRAP_BARGE", tpr)
+	barge.cr = 10000
+	if not bool(barge.depart("ceres").get("ok", false)):
+		return "SCRAP_BARGE depart failed"
+	barge.transit["delay_rounds"] = Hazards.DELAY_ROUNDS[1]
+	barge.transit["arrive_tick"] = int(barge.transit["arrive_tick"]) + Hazards.DELAY_ROUNDS[1] * tpr
+	var barge_arrive: int = int(barge.transit["arrive_tick"])
+	var barge_rt: RunController = RunController.from_dict(JSON.parse_string(JSON.stringify(barge.to_dict())))
+	if not barge_rt.is_in_transit() or barge_rt.docked_at != "" or int(barge_rt.transit["arrive_tick"]) != barge_arrive:
+		return "delayed SCRAP_BARGE voyage erased/teleported on load: docked='%s' transit=%s" % [barge_rt.docked_at, str(barge_rt.transit)]
+
+	# 3. Span just above max_span is still rejected by _sanitise_transit and from_dict.
+	var bad_t: Dictionary = {"origin": "earth", "destination": "ceres", "depart_tick": 0, "arrive_tick": max_span + 1}
+	if not RunController._sanitise_transit(bad_t, tpr).is_empty():
+		return "_sanitise_transit accepted span above max_span (%d)" % (max_span + 1)
+	var bad_d: Dictionary = barge.to_dict()
+	bad_d["transit"] = bad_t
+	bad_d["docked_at"] = "mars"
+	var bad_rt := RunController.from_dict(bad_d)
+	if bad_rt.is_in_transit() or bad_rt.docked_at != "mars":
+		return "from_dict accepted tampered voyage beyond max_span"
+
+	# 4. Short-route storm+piracy delay (<= 6 rounds) preserves full delay_rounds=5 instead of clamping to 3.
+	var short_rc := _rc(0, 36000, 0, 0)
+	short_rc.ticks_per_round = tpr
+	short_rc.docked_at = "earth"
+	short_rc.depart("luna")
+	short_rc.transit["delay_rounds"] = total_delay
+	short_rc.transit["arrive_tick"] = int(short_rc.transit["arrive_tick"]) + total_delay * tpr
+	var short_rt := RunController.from_dict(JSON.parse_string(JSON.stringify(short_rc.to_dict())))
+	if int(short_rt.transit.get("delay_rounds", 0)) != total_delay:
+		return "short-route delay_rounds clamped: expected %d, got %d" % [total_delay, int(short_rt.transit.get("delay_rounds", 0))]
+	return "ok"

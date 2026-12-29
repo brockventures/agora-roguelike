@@ -549,3 +549,38 @@ func test_run_persistence_delegation() -> String:
 		return "RunPersistence save_all/initial_run_seed failed (saved=%s file=%s seed=%d)" % [str(saved), str(has_file), seed_val]
 	return "ok"
 
+
+func test_hull_cargo_hold_upgrade_preserved_across_save_load() -> String:
+	for case_pair in [["INTERCEPTOR", 70], ["SCOUT", 80], ["FREIGHTER", 160]]:
+		var h_id: String = str(case_pair[0])
+		var base_hold: int = int(case_pair[1])
+		var prof := MetaProfile.new()
+		prof.unlock_hull(h_id)
+		var rc := RunController.start_new_run(prof, 271, h_id, 30)
+		rc.cr = 20000
+		var buy_res: Dictionary = rc.buy_upgrade(Upgrades.ID_CARGO_HOLD)
+		if not bool(buy_res.get("ok", false)):
+			return "%s buy_upgrade(cargo_hold) failed: %s" % [h_id, str(buy_res)]
+		var expected_cap: int = base_hold + rc.upgrades.cargo_bonus()
+		if rc.cargo_capacity != expected_cap:
+			return "%s expected cargo_capacity=%d before save, got %d" % [h_id, expected_cap, rc.cargo_capacity]
+		var mkt := StationMarket.new()
+		var bags := Bags.new("m0", null, 271)
+		var payload: Dictionary = _json(RunSave.capture(rc, mkt, bags))
+		var restored: Dictionary = RunSave.restore(payload)
+		if not bool(restored.get("ok", false)):
+			return "%s restore failed: %s" % [h_id, str(restored.get("error", ""))]
+		var rc2: RunController = restored["controller"]
+		if rc2.hull_id != h_id or rc2.cargo_capacity != expected_cap:
+			return "%s cargo_capacity drifted across save/load: expected %d, got %d (hull=%s)" % [h_id, expected_cap, rc2.cargo_capacity, rc2.hull_id]
+		# Legacy/partial save missing cargo_hold bonus clamps to hull base hold + bonus, not DEFAULT_CARGO_CAPACITY + bonus.
+		var legacy_payload: Dictionary = payload.duplicate(true)
+		legacy_payload["controller"]["cargo_capacity"] = base_hold
+		var restored_legacy: Dictionary = RunSave.restore(legacy_payload)
+		if not bool(restored_legacy.get("ok", false)):
+			return "%s legacy restore failed" % h_id
+		var rc_legacy: RunController = restored_legacy["controller"]
+		if rc_legacy.cargo_capacity != expected_cap:
+			return "%s legacy save cargo_capacity wrong: expected %d, got %d" % [h_id, expected_cap, rc_legacy.cargo_capacity]
+	return "ok"
+

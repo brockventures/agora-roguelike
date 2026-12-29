@@ -92,7 +92,8 @@ static func restore(data: Dictionary) -> Dictionary:
 		# legacy/partial saves carry at least base + bonus without double-counting across loads.
 		var cap_bonus: int = rc.upgrades.cargo_bonus()
 		if cap_bonus > 0:
-			var min_cap: int = RunController.DEFAULT_CARGO_CAPACITY + cap_bonus
+			var base_hold: int = int(rc.hull_spec().get("hold", RunController.DEFAULT_CARGO_CAPACITY))
+			var min_cap: int = base_hold + cap_bonus
 			if rc.cargo_capacity < min_cap:
 				rc.cargo_capacity = min_cap
 	# The world's mods include the open project's site embargo, so they are rebuilt only now.
