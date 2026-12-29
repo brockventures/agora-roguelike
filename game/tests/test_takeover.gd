@@ -1119,3 +1119,27 @@ func test_fill_with_round_uses_fair_pro_rata_tie_break_without_player_bias() -> 
 	if not player_won_extra or not rival_won_extra:
 		return "remainder tie-break is still biased: player_won=%s rival_won=%s" % [str(player_won_extra), str(rival_won_extra)]
 	return "ok"
+
+
+func test_takeover_auction_delegation_parity() -> String:
+	var bids := [
+		{"buyer": "blackwater_lines", "qty": 60, "max_price": 12},
+		{"buyer": "player", "qty": 60, "max_price": 12},
+		{"buyer": "ember_haulage", "qty": 20, "max_price": 15},
+	]
+	for rd in [-1, 1, 5, 11]:
+		var via_takeover: Dictionary = Takeover.fill(bids, 100, 7, rd)
+		var via_auction: Dictionary = TakeoverAuction.fill(bids, 100, 7, rd)
+		if RunSave.canonical(via_takeover) != RunSave.canonical(via_auction):
+			return "fill diverged at round %d: %s vs %s" % [rd, str(via_takeover), str(via_auction)]
+	var c := _ctx(21, 100000, true)
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	_distress(w, ARES, 50000)
+	_boundary(c, 1)
+	var br: Dictionary = TakeoverAuction.bid(w, ARES, rc, 40, 10)
+	if not bool(br["ok"]) or RunSave.canonical(TakeoverAuction.player_bid(w, ARES)) != RunSave.canonical(Takeover.player_bid(w, ARES)):
+		return "player_bid diverged after TakeoverAuction.bid: %s" % str(br)
+	if RunSave.canonical(TakeoverAuction.auction_info(w, ARES, rc)) != RunSave.canonical(Takeover.auction_info(w, ARES, rc)):
+		return "auction_info diverged"
+	return "ok"

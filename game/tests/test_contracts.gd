@@ -810,3 +810,25 @@ func test_fulfilled_count_streak_reward_bonus() -> String:
 	if int(rc_res["reward_cr"]) != 1050 or int(rc_res.get("streak_bonus_cr", 0)) != 50 or rc.cr != cr0 + 1050:
 		return "RunController did not credit 3rd-contract streak bonus: %s cr=%d (base %d)" % [str(rc_res), rc.cr, cr0]
 	return "ok"
+
+
+func test_contracts_schema_delegation_parity() -> String:
+	ContractsSchema.reset_cache()
+	if RunSave.canonical(ContractsSchema.load_data()) != RunSave.canonical(Contracts.load_data()):
+		return "load_data diverged between ContractsSchema and Contracts"
+	if ContractsSchema.ids() != Contracts.ids():
+		return "ids diverged between ContractsSchema and Contracts"
+	if RunSave.canonical(ContractsSchema.catalog()) != RunSave.canonical(Contracts.catalog()):
+		return "catalog diverged between ContractsSchema and Contracts"
+	if ContractsSchema.route_ev_floor("ceres", "mars", "FRAG", 25) != Contracts.route_ev_floor("ceres", "mars", "FRAG", 25):
+		return "route_ev_floor diverged"
+	var a: Dictionary = ContractsSchema.make_contract("ORE", 30, "ceres", "earth", 1500, 375, 10, "schema_k", 1)
+	var b: Dictionary = Contracts.make_contract("ORE", 30, "ceres", "earth", 1500, 375, 10, "schema_k", 1)
+	if RunSave.canonical(a) != RunSave.canonical(b):
+		return "make_contract diverged"
+	if RunSave.canonical(ContractsSchema.serialize_entry(a, ContractsSchema.STATUS_ACTIVE)) != RunSave.canonical(ContractsSchema.serialize_entry(b, Contracts.STATUS_ACTIVE)):
+		return "serialize_entry status constant mismatch"
+	var bounds: Vector2i = ContractsSchema.pair_bounds({"q": [18, 9]}, "q", 1, 2)
+	if bounds != Vector2i(9, 18):
+		return "pair_bounds failed to order endpoints: %s" % str(bounds)
+	return "ok"
