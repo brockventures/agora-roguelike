@@ -7,9 +7,9 @@ extends RefCounted
 ## - Tactical Map Center: Sol astrodynamics projection, planetary orbits, and shipping corridors.
 ## - Right Market Sidebar: Order book depth ladder, commodity quotes, and cargo inventory.
 ## - Bottom Ticker: GalNet market intelligence, hazard warnings, and fleet transit ETA log.
-## - Floating Modal: Integrated TradingOverlay for station trade execution.
+## - Floating Modal: Tracks trading overlay open state for the Market quote board.
 ##
-## Binds to RunController (#10), SolTacticalMap (#21 PR 1), and TradingOverlay (#21 PR 1).
+## Binds to RunController (#10) and SolTacticalMap (#21 PR 1).
 
 signal station_changed(station_id: String)
 signal lane_changed(lane_id: String)
@@ -51,10 +51,9 @@ const COMMODITIES: Array[String] = Transit.COMMODITIES
 
 var controller: RunController = null
 var tactical_map: SolTacticalMap = null
-var trading_overlay: TradingOverlay = null
 var gamepad_focus: GamepadFocus = null
-var vector_orrery: VectorOrrery = null
 var tactile_audio: TactileAudio = null
+var _trading_overlay_open: bool = false
 ## Resting books for the stations that trade live (Earth, Mars). Null or a
 ## station without a book falls back to the synthetic ladder below.
 var market: StationMarket = null:
@@ -85,8 +84,6 @@ var _round_callable: Callable
 var _bankruptcy_callable: Callable
 var _stage_callable: Callable
 var _collapsed_callable: Callable
-var _paused_callable: Callable
-var _speed_callable: Callable
 
 func _init(p_controller: RunController = null, p_station: String = "earth", p_commodity: String = "ORE") -> void:
 	if Transit.STATIONS.has(p_station.to_lower()):
@@ -98,12 +95,9 @@ func _init(p_controller: RunController = null, p_station: String = "earth", p_co
 	# Initialize child sub-models
 	tactical_map = SolTacticalMap.new(p_controller)
 	tactical_map.select_station(active_station)
-	trading_overlay = TradingOverlay.new(p_controller, active_station)
-	trading_overlay.set_commodity(active_commodity)
 	gamepad_focus = GamepadFocus.new(self)
 	_focus_executed_callable = Callable(self, "_on_order_executed")
 	gamepad_focus.order_executed.connect(_focus_executed_callable)
-	vector_orrery = VectorOrrery.new(tactical_map, p_controller)
 	tactile_audio = TactileAudio.new()
 
 	# Seed baseline GalNet headlines
@@ -119,10 +113,6 @@ func bind_controller(rc: RunController) -> void:
 		# Bind child models to the new controller
 		if tactical_map != null:
 			tactical_map.bind_controller(rc)
-		if trading_overlay != null:
-			trading_overlay.bind_controller(rc)
-		if vector_orrery != null:
-			vector_orrery.bind_controller(rc)
 		if tactile_audio != null and rc.doomsday != null:
 			tactile_audio.update_doomsday_stage(rc.doomsday.stage)
 
@@ -136,12 +126,6 @@ func bind_controller(rc: RunController) -> void:
 		controller.stage_changed.connect(_stage_callable)
 		controller.run_collapsed.connect(_collapsed_callable)
 
-		if controller.sim_clock != null:
-			_paused_callable = Callable(self, "_on_sim_clock_paused")
-			_speed_callable = Callable(self, "_on_sim_clock_speed")
-			controller.sim_clock.paused_changed.connect(_paused_callable)
-			controller.sim_clock.speed_changed.connect(_speed_callable)
-
 func unbind_controller() -> void:
 	if controller != null:
 		if _round_callable.is_valid() and controller.round_advanced.is_connected(_round_callable):
@@ -153,18 +137,8 @@ func unbind_controller() -> void:
 		if _collapsed_callable.is_valid() and controller.run_collapsed.is_connected(_collapsed_callable):
 			controller.run_collapsed.disconnect(_collapsed_callable)
 
-		if controller.sim_clock != null:
-			if _paused_callable.is_valid() and controller.sim_clock.paused_changed.is_connected(_paused_callable):
-				controller.sim_clock.paused_changed.disconnect(_paused_callable)
-			if _speed_callable.is_valid() and controller.sim_clock.speed_changed.is_connected(_speed_callable):
-				controller.sim_clock.speed_changed.disconnect(_speed_callable)
-
 		if tactical_map != null:
 			tactical_map.unbind_controller()
-		if trading_overlay != null:
-			trading_overlay.unbind_controller()
-		if vector_orrery != null:
-			vector_orrery.unbind_controller()
 
 	controller = null
 
@@ -339,8 +313,6 @@ func set_station(p_station: String) -> bool:
 	active_lane = ""
 	if tactical_map != null:
 		tactical_map.select_station(s)
-	if trading_overlay != null:
-		trading_overlay.set_station(s)
 	if tactile_audio != null:
 		tactile_audio.play_sfx(TactileAudio.TAB_SWOOSH)
 	station_changed.emit(active_station)
@@ -390,8 +362,6 @@ func set_commodity(p_commodity: String) -> bool:
 	if active_commodity == norm:
 		return true
 	active_commodity = norm
-	if trading_overlay != null:
-		trading_overlay.set_commodity(norm)
 	if tactile_audio != null:
 		tactile_audio.play_sfx(TactileAudio.NAV_TICK)
 	commodity_changed.emit(active_commodity)
@@ -411,33 +381,29 @@ func cycle_commodity(direction: int = 1) -> String:
 # --- Trading Overlay Modal Routing ---
 
 func toggle_trading_overlay() -> bool:
-	if trading_overlay == null:
-		return false
-	var res: bool = trading_overlay.toggle_overlay(active_station)
+	_trading_overlay_open = not _trading_overlay_open
 	if tactile_audio != null:
-		tactile_audio.play_sfx(TactileAudio.MODAL_OPEN if res else TactileAudio.MODAL_CLOSE)
-	trading_overlay_toggled.emit(res)
-	return res
+		tactile_audio.play_sfx(TactileAudio.MODAL_OPEN if _trading_overlay_open else TactileAudio.MODAL_CLOSE)
+	trading_overlay_toggled.emit(_trading_overlay_open)
+	return _trading_overlay_open
 
 func open_trading_overlay() -> bool:
-	if trading_overlay == null:
-		return false
-	var ok: bool = trading_overlay.open_overlay(active_station)
-	if ok:
-		if tactile_audio != null:
-			tactile_audio.play_sfx(TactileAudio.MODAL_OPEN)
-		trading_overlay_toggled.emit(true)
-	return ok
+	_trading_overlay_open = true
+	if tactile_audio != null:
+		tactile_audio.play_sfx(TactileAudio.MODAL_OPEN)
+	trading_overlay_toggled.emit(true)
+	return true
 
 func close_trading_overlay() -> void:
-	if trading_overlay != null:
-		trading_overlay.close_overlay()
-		if tactile_audio != null:
-			tactile_audio.play_sfx(TactileAudio.MODAL_CLOSE)
-		trading_overlay_toggled.emit(false)
+	if not _trading_overlay_open:
+		return
+	_trading_overlay_open = false
+	if tactile_audio != null:
+		tactile_audio.play_sfx(TactileAudio.MODAL_CLOSE)
+	trading_overlay_toggled.emit(false)
 
 func is_trading_overlay_open() -> bool:
-	return trading_overlay != null and trading_overlay.is_visible
+	return _trading_overlay_open
 
 # --- Simulation Speed & Pause Controls ---
 
@@ -756,12 +722,6 @@ func _on_controller_collapsed() -> void:
 	post_headline_tr("HL_COLLAPSE", [], "COLLAPSE", "CRITICAL")
 	emergency_alert.emit("COLLAPSE")
 
-func _on_sim_clock_paused(_paused: bool) -> void:
-	pass
-
-func _on_sim_clock_speed(_mult: int) -> void:
-	pass
-
 # --- Helper Normalization ---
 
 func _stage_to_name(st: int) -> String:
@@ -779,20 +739,10 @@ func _stage_to_name(st: int) -> String:
 	return "NORMAL"
 
 func _normalize_commodity(c: String) -> String:
-	var up: String = c.to_upper().strip_edges()
-	if up == "BANANAS":
-		return "FRAG"
-	var norm: String = Transit.normalize_commodity(up)
+	var norm: String = Transit.normalize_commodity(c)
 	if Transit.COMMODITIES.has(norm):
 		return norm
 	return ""
-
-# --- Gamepad Controller Action Delegation ---
-
-func handle_gamepad_action(action: String) -> bool:
-	if gamepad_focus != null:
-		return gamepad_focus.handle_action(action)
-	return false
 
 # --- JSON Snapshot Serialization ---
 
@@ -813,9 +763,6 @@ func to_dict() -> Dictionary:
 		"is_trading_overlay_open": is_trading_overlay_open(),
 		"headlines_count": galnet_headlines.size(),
 		"tactical_map": tactical_map.to_dict() if tactical_map != null else {},
-		"trading_overlay": trading_overlay.to_dict() if trading_overlay != null else {},
 		"gamepad_focus": gamepad_focus.to_dict() if gamepad_focus != null else {},
-		"vector_orrery": vector_orrery.to_dict() if vector_orrery != null else {},
-		"crt_preset": vector_orrery.current_preset if vector_orrery != null else "",
 		"tactile_audio": tactile_audio.to_dict() if tactile_audio != null else {}
 	}

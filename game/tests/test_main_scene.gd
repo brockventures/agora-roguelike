@@ -75,15 +75,9 @@ func test_child_presentation_models_initialized() -> String:
 	if main.tactical_map == null:
 		scene.free()
 		return "tactical_map (SolTacticalMap) is null"
-	if main.trading_overlay == null:
-		scene.free()
-		return "trading_overlay (TradingOverlay) is null"
 	if main.gamepad_focus == null:
 		scene.free()
 		return "gamepad_focus (GamepadFocus) is null"
-	if main.vector_orrery == null:
-		scene.free()
-		return "vector_orrery (VectorOrrery) is null"
 	if main.tactile_audio == null:
 		scene.free()
 		return "tactile_audio (TactileAudio) is null"
@@ -92,9 +86,6 @@ func test_child_presentation_models_initialized() -> String:
 	if main.tactical_map.selected_station != main.hud.active_station:
 		scene.free()
 		return "tactical map station mismatch with HUD active station"
-	if main.trading_overlay.selected_commodity != main.hud.active_commodity:
-		scene.free()
-		return "trading overlay commodity mismatch with HUD active commodity"
 
 	scene.free()
 	return "ok"
@@ -197,24 +188,30 @@ func test_crt_shader_pipeline_controls() -> String:
 
 	# Test toggling CRT
 	main.set_crt_enabled(false)
-	if main.vector_orrery.crt_enabled != false:
+	if main.crt_enabled != false:
 		scene.free()
-		return "set_crt_enabled(false) did not update vector_orrery"
+		return "set_crt_enabled(false) did not update MainScene.crt_enabled"
 	var enabled_param = mat.get_shader_parameter("enabled")
 	if enabled_param != false:
 		scene.free()
 		return "set_crt_enabled(false) did not update shader material"
 
 	main.set_crt_enabled(true)
-	if main.vector_orrery.crt_enabled != true:
+	if main.crt_enabled != true:
 		scene.free()
 		return "set_crt_enabled(true) failed"
 
-	# Test preset change
-	main.set_crt_preset("AMBER_P1")
-	if main.vector_orrery.current_preset != "AMBER_P1":
+	# Test preset change and invalid preset rejection
+	if not main.set_crt_preset("AMBER_P1") or main.crt_preset != "AMBER_P1":
 		scene.free()
-		return "set_crt_preset failed to update orrery preset"
+		return "set_crt_preset failed to update crt_preset"
+	var tint_param: Color = mat.get_shader_parameter("phosphor_tint")
+	if not tint_param.is_equal_approx(MainScene.CRT_PRESET_TINTS[MainScene.CRT_PRESET_AMBER_P1]):
+		scene.free()
+		return "set_crt_preset did not update phosphor_tint uniform: %s" % str(tint_param)
+	if main.set_crt_preset("INVALID_PRESET") or main.crt_preset != "AMBER_P1":
+		scene.free()
+		return "set_crt_preset should reject unsupported preset without changing state"
 
 	scene.free()
 	return "ok"
@@ -237,9 +234,6 @@ func test_binding_run_controller() -> String:
 	if main.tactical_map.controller != rc:
 		scene.free()
 		return "controller was not bound to SolTacticalMap"
-	if main.trading_overlay.controller != rc:
-		scene.free()
-		return "controller was not bound to TradingOverlay"
 
 	var d: Dictionary = main.to_dict()
 	if d["has_controller"] != true or d["initialized"] != true:
@@ -869,4 +863,43 @@ func test_resolution_scroll_resets_on_state_change_and_follows_cursor() -> Strin
 		return "expected _res_scroll to reset to 0.0 on collapse_phase change, got %.1f" % scroll_after_phase
 	if not shortage_def.is_empty() and (crisis_tag_en != "NO RELIEF" or crisis_tag_ps == "NO RELIEF"):
 		return "_crisis_model profiteer tag localization failed (en='%s', ps='%s')" % [crisis_tag_en, crisis_tag_ps]
+	return "ok"
+
+
+func test_shader_file_integrity() -> String:
+	var shader_path := "res://shaders/crt_retro.gdshader"
+	if not FileAccess.file_exists(shader_path):
+		return "CRT shader file does not exist at %s" % shader_path
+
+	var file := FileAccess.open(shader_path, FileAccess.READ)
+	if file == null:
+		return "Failed to open shader file %s" % shader_path
+	var code := file.get_as_text()
+	file.close()
+
+	if not code.begins_with("shader_type canvas_item;"):
+		return "Shader must begin with 'shader_type canvas_item;'"
+	if not code.contains("uniform float scanline_count"):
+		return "Shader missing scanline_count uniform"
+	if not code.contains("uniform float curvature"):
+		return "Shader missing curvature uniform"
+	if not code.contains("uniform float aberration_amount"):
+		return "Shader missing aberration_amount uniform"
+	if not code.contains("vec4 center = texture(TEXTURE, curved_uv);") or not code.contains("center.g") or not code.contains("center.a"):
+		return "Shader should sample curved_uv once into center and read center.g/center.a"
+	if code.count("texture(TEXTURE, curved_uv)") != 1:
+		return "Shader should have exactly 1 bare center texture(TEXTURE, curved_uv) lookup"
+
+	# Test Godot resource loader parses the shader successfully
+	var res = ResourceLoader.load(shader_path)
+	if res == null:
+		return "ResourceLoader.load failed to compile %s" % shader_path
+	if not (res is Shader):
+		return "Loaded resource is not a Godot Shader"
+
+	var mat := ShaderMaterial.new()
+	mat.shader = res
+	if mat.shader != res:
+		return "Failed to bind Shader to ShaderMaterial"
+
 	return "ok"

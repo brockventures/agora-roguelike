@@ -7,7 +7,7 @@ func test_init_defaults() -> String:
 		return "viewport bounds mismatch"
 	if hud.active_station != "earth" or hud.active_commodity != "ORE":
 		return "initial station or commodity mismatch"
-	if hud.tactical_map == null or hud.trading_overlay == null:
+	if hud.tactical_map == null or hud.gamepad_focus == null:
 		return "child sub-models failed to instantiate"
 	if hud.HEADER_RECT.size != Vector2(1280.0, 64.0):
 		return "header rect size mismatch"
@@ -56,7 +56,7 @@ func test_station_and_commodity_cycling() -> String:
 	# Commodity forward cycle: Transit.COMMODITIES is ["FRAG", "FUEL", "FOOD", "ORE", "MACHINERY"]
 	# Initial is ORE (idx 3) -> MACHINERY (idx 4) -> FRAG (idx 0) -> FUEL (idx 1)
 	var c1 := hud.cycle_commodity(1)
-	if c1 != "MACHINERY" or hud.active_commodity != "MACHINERY" or hud.trading_overlay.selected_commodity != "MACHINERY":
+	if c1 != "MACHINERY" or hud.active_commodity != "MACHINERY":
 		return "cycle_commodity forward failed on MACHINERY"
 	var c2 := hud.cycle_commodity(1)
 	if c2 != "FRAG":
@@ -75,8 +75,10 @@ func test_station_and_commodity_cycling() -> String:
 		return "set_commodity should reject unknown commodity WATER"
 	if hud.active_commodity == "WATER":
 		return "active_commodity should not accept WATER"
-	if not hud.set_commodity("BANANAS") or hud.active_commodity != "FRAG":
-		return "set_commodity should normalize BANANAS to FRAG"
+	if not hud.set_commodity("BANANA") or hud.active_commodity != "FRAG":
+		return "set_commodity should normalize BANANA to FRAG"
+	if hud.set_commodity("BANANAS"):
+		return "set_commodity should reject removed legacy BANANAS alias"
 	var water_hud := OrbitalHUD.new(null, "earth", "WATER")
 	if water_hud.active_commodity == "WATER":
 		return "OrbitalHUD._init should reject initial commodity WATER"
@@ -302,7 +304,9 @@ func test_to_dict_serialization() -> String:
 		return "trading overlay open flag mismatch"
 	if not snap.has("panels") or not snap.has("header") or not snap.has("sidebar"):
 		return "missing top-level dictionary keys"
-	if not snap.has("tactical_map") or not snap.has("trading_overlay"):
+	if not snap.has("tactical_map") or not snap.has("gamepad_focus"):
 		return "missing child component dictionary keys"
+	if snap.has("trading_overlay") or snap.has("vector_orrery") or snap.has("crt_preset"):
+		return "removed HUD v1 keys leaked into OrbitalHUD.to_dict(): %s" % str(snap.keys())
 
 	return "ok"

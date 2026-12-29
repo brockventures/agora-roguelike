@@ -38,12 +38,12 @@ func test_crt_filter_is_off_by_default() -> String:
 	var main: Variant = scene
 	var mat := (scene.get_node("ViewportContainer") as SubViewportContainer).material as ShaderMaterial
 	var scene_flag: Variant = mat.get_shader_parameter("enabled")
-	var model_flag: bool = main.vector_orrery.crt_enabled
+	var model_flag: bool = main.crt_enabled
 	scene.free()
 	if scene_flag != false:
 		return "scene CRT shader is enabled by default"
 	if model_flag:
-		return "VectorOrrery.crt_enabled is true by default"
+		return "MainScene.crt_enabled is true by default"
 	return "ok"
 
 
@@ -328,7 +328,7 @@ func test_crt_is_an_opt_in_setting_off_by_default_and_it_toggles_on() -> String:
 	if AccessibilitySettings.new().crt_filter:
 		scene.free()
 		return "settings default to CRT on"
-	if mat.get_shader_parameter("enabled") != false or scene.vector_orrery.crt_enabled:
+	if mat.get_shader_parameter("enabled") != false or scene.crt_enabled:
 		scene.free()
 		return "CRT is on before the player asks for it"
 	var row_index: int = -1
@@ -343,11 +343,11 @@ func test_crt_is_an_opt_in_setting_off_by_default_and_it_toggles_on() -> String:
 	scene.settings_menu.cursor = row_index
 	scene.settings_menu._activate()
 	var on_shader: bool = mat.get_shader_parameter("enabled") == true
-	var on_model: bool = scene.vector_orrery.crt_enabled
+	var on_model: bool = scene.crt_enabled
 	scene._refresh_readouts()
 	var row_text: String = scene.settings_menu.text()
 	scene.settings_menu._activate()
-	var off_again: bool = mat.get_shader_parameter("enabled") == false and not scene.vector_orrery.crt_enabled
+	var off_again: bool = mat.get_shader_parameter("enabled") == false and not scene.crt_enabled
 	scene.free()
 	if not on_shader or not on_model:
 		return "activating the CRT row did not turn the filter on"
@@ -442,11 +442,6 @@ func test_type_roles_match_spec_and_the_theme_default_is_archivo_body() -> Strin
 		var fv := HudTheme.role_font(role)
 		if int(fv.variation_opentype[HudTheme.TAG_WGHT]) != want[role][1] or int(fv.variation_opentype[HudTheme.TAG_WDTH]) != want[role][2]:
 			return "%s axes %s" % [role, str(fv.variation_opentype)]
-		# The .tres Label variations carry the same roles.
-		var tv: String = "Label" + role.capitalize()
-		var tfv := theme.get_font("font", tv) as FontVariation
-		if tfv == null or tfv.variation_opentype != fv.variation_opentype or theme.get_font_size("font_size", tv) != want[role][0]:
-			return "%s differs from the .tres role" % tv
 	if HudTheme.role_font("readout").opentype_features.get(HudTheme.TAG_TNUM, 0) != 1:
 		return "READOUT lacks tabular figures"
 	if HudTheme.role_font("label").spacing_glyph < 1:

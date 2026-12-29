@@ -26,9 +26,6 @@ signal order_rejected(reason: String, payload: Dictionary)
 ## A limit order queued into Sol Central's call auction (Epic 3 task 6): nothing has
 ## traded yet, so it is NOT order_executed (no fill headline, no bell).
 signal auction_queued(payload: Dictionary)
-signal overlay_toggled(is_open: bool)
-signal sim_speed_cycled(new_speed: int)
-signal pause_toggled(is_paused: bool)
 signal zone_changed(new_zone: int)
 signal order_side_changed(new_side: String)
 signal quantity_changed(new_qty: int)
@@ -81,9 +78,6 @@ func bind_hud(p_hud: OrbitalHUD) -> void:
 	else:
 		_hud_ref = null
 
-func unbind_hud() -> void:
-	_hud_ref = null
-
 ## Sets the current active focus zone.
 func set_zone(p_zone: Zone) -> void:
 	if current_zone != p_zone:
@@ -99,24 +93,12 @@ func set_order_side(p_side: OrderSide) -> void:
 		clamp_quantity()
 		_emit_depth_snap()
 
-## Toggles between BUY and SELL order sides.
-func toggle_order_side() -> String:
-	if active_side == OrderSide.BUY:
-		set_order_side(OrderSide.SELL)
-	else:
-		set_order_side(OrderSide.BUY)
-	return "BUY" if active_side == OrderSide.BUY else "SELL"
-
 ## Snaps D-pad selection to a specific depth level (0..4).
 func snap_depth_level(index: int) -> int:
 	ladder_index = clampi(index, 0, MAX_LADDER_DEPTH - 1)
 	clamp_quantity()
 	_emit_depth_snap()
 	return ladder_index
-
-## Steps D-pad up/down across depth levels.
-func step_depth_level(delta: int) -> int:
-	return snap_depth_level(ladder_index + delta)
 
 ## Moves the single ladder cursor one visible row. Direction -1 is up the screen,
 ## +1 down. Asks are drawn deepest-first above the spread (best ask nearest it) and
@@ -648,7 +630,6 @@ func handle_action(action: String) -> bool:
 		"button_b", "cancel", "back":
 			if hud != null and hud.is_trading_overlay_open():
 				hud.close_trading_overlay()
-				overlay_toggled.emit(false)
 			else:
 				set_zone(Zone.TACTICAL_MAP)
 			return true
@@ -656,17 +637,14 @@ func handle_action(action: String) -> bool:
 			if hud != null:
 				var is_open: bool = hud.toggle_trading_overlay()
 				set_zone(Zone.TRADING_OVERLAY if is_open else Zone.ORDER_BOOK)
-				overlay_toggled.emit(is_open)
 				return true
 		"button_y", "cycle_speed":
 			if hud != null:
-				var sp: int = hud.cycle_sim_speed()
-				sim_speed_cycled.emit(sp)
+				hud.cycle_sim_speed()
 				return true
 		"start", "menu", "pause":
 			if hud != null:
-				var paused: bool = hud.toggle_pause()
-				pause_toggled.emit(paused)
+				hud.toggle_pause()
 				return true
 		"select", "view":
 			set_zone(Zone.SYSTEM_BAR)

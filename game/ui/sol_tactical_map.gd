@@ -9,7 +9,6 @@ extends RefCounted
 ## Binds to RunController (#10, PR 2) to observe simulation rounds and progress.
 
 signal station_selected(station_id: String)
-signal station_hovered(station_id: String)
 signal round_advanced(round_num: int)
 
 const VIEWPORT_WIDTH: float = 1280.0

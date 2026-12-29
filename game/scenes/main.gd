@@ -18,13 +18,26 @@ const VIEWPORT_SIZE: Vector2 = Vector2(VIEWPORT_WIDTH, VIEWPORT_HEIGHT)
 
 # Core presentation models
 var hud: OrbitalHUD = null
-var vector_orrery: VectorOrrery = null
 var tactical_map: SolTacticalMap = null
-var trading_overlay: TradingOverlay = null
 var tactile_audio: TactileAudio = null
 var gamepad_focus: GamepadFocus = null
 var controller: RunController = null
 var loop: M0Loop = null
+
+## CRT post-processing state (off by default since #105; shader & presets remain opt-in).
+const CRT_FLICKER_INTENSITY: float = 0.015
+const CRT_PRESET_GREEN_P31: String = "GREEN_P31"
+const CRT_PRESET_AMBER_P1: String = "AMBER_P1"
+const CRT_PRESET_CYAN_MIL_SPEC: String = "CYAN_MIL_SPEC"
+const CRT_PRESET_MONOCHROME_WHITE: String = "MONOCHROME_WHITE"
+const CRT_PRESET_TINTS: Dictionary = {
+	CRT_PRESET_GREEN_P31: Color(0.72, 1.0, 0.8, 1.0),
+	CRT_PRESET_AMBER_P1: Color(1.0, 0.82, 0.4, 1.0),
+	CRT_PRESET_CYAN_MIL_SPEC: Color(0.65, 0.92, 1.0, 1.0),
+	CRT_PRESET_MONOCHROME_WHITE: Color(0.95, 0.97, 1.0, 1.0),
+}
+var crt_enabled: bool = false
+var crt_preset: String = CRT_PRESET_GREEN_P31
 
 # Visual node references
 var viewport_container: SubViewportContainer = null
@@ -406,9 +419,7 @@ func initialize_systems(p_controller: RunController = null, p_dock_start: bool =
 		hud.unbind_controller()
 
 	tactical_map = hud.tactical_map
-	trading_overlay = hud.trading_overlay
 	gamepad_focus = hud.gamepad_focus
-	vector_orrery = hud.vector_orrery
 	tactile_audio = hud.tactile_audio
 	apply_alert_settings()
 	if loop == null:
@@ -441,8 +452,6 @@ func _on_run_restarted(rc: RunController) -> void:
 	_onb_bind_controller()
 	bags = Bags.new("m0", null, rc.run_seed)
 	tactical_map = hud.tactical_map
-	trading_overlay = hud.trading_overlay
-	vector_orrery = hud.vector_orrery
 	_mark_ui_dirty()
 	_sync_station_ambient()
 	if save_store != null:
@@ -562,9 +571,7 @@ func _reset_crt_flicker() -> void:
 
 
 func _update_crt_flicker(delta: float) -> void:
-	if _crt_material == null or settings == null or not settings.crt_filter or settings.reduced_motion:
-		return
-	if vector_orrery != null and not vector_orrery.crt_enabled:
+	if _crt_material == null or not crt_enabled or settings == null or not settings.crt_filter or settings.reduced_motion:
 		return
 	if delta <= 0.0 or SimClock.is_wake_delta(delta):
 		return
@@ -579,38 +586,36 @@ func _setup_crt_pipeline() -> void:
 	_resolve_child_nodes()
 	get_viewport_container()
 	var rm: bool = settings != null and settings.reduced_motion
-	var crt_on: bool = vector_orrery.crt_enabled if vector_orrery != null else (settings != null and settings.crt_filter)
-	if _crt_material != null and vector_orrery != null:
-		var uniforms: Dictionary = vector_orrery.get_crt_shader_uniforms("", rm)
-		for key: String in uniforms:
-			var val: Variant = uniforms[key]
-			if key == "phosphor_tint" and val is Array and (val as Array).size() >= 4:
-				val = Color(float(val[0]), float(val[1]), float(val[2]), float(val[3]))
-			_crt_material.set_shader_parameter(key, val)
-	if rm or not crt_on:
+	if _crt_material != null:
+		_crt_material.set_shader_parameter("enabled", crt_enabled)
+		_crt_material.set_shader_parameter("flicker_intensity", 0.0 if rm else CRT_FLICKER_INTENSITY)
+		if CRT_PRESET_TINTS.has(crt_preset):
+			_crt_material.set_shader_parameter("phosphor_tint", CRT_PRESET_TINTS[crt_preset])
+	if rm or not crt_enabled:
 		_reset_crt_flicker()
-	_apply_crt_bypass(crt_on)
+	_apply_crt_bypass(crt_enabled)
 
 
 func set_crt_enabled(p_enabled: bool) -> void:
 	_resolve_child_nodes()
 	get_viewport_container()
 	var rm: bool = settings != null and settings.reduced_motion
-	if vector_orrery != null:
-		vector_orrery.crt_enabled = p_enabled
+	crt_enabled = p_enabled
 	if _crt_material != null:
-		_crt_material.set_shader_parameter("enabled", p_enabled)
-		if vector_orrery != null:
-			_crt_material.set_shader_parameter("flicker_intensity", vector_orrery.get_crt_shader_uniforms("", rm)["flicker_intensity"])
-	if not p_enabled or rm:
+		_crt_material.set_shader_parameter("enabled", crt_enabled)
+		_crt_material.set_shader_parameter("flicker_intensity", 0.0 if rm else CRT_FLICKER_INTENSITY)
+	if not crt_enabled or rm:
 		_reset_crt_flicker()
-	_apply_crt_bypass(p_enabled)
+	_apply_crt_bypass(crt_enabled)
 
 
-func set_crt_preset(preset_name: String) -> void:
-	if vector_orrery != null:
-		vector_orrery.set_preset(preset_name)
-		_setup_crt_pipeline()
+func set_crt_preset(preset_name: String) -> bool:
+	var up: String = preset_name.to_upper().strip_edges()
+	if not CRT_PRESET_TINTS.has(up):
+		return false
+	crt_preset = up
+	_setup_crt_pipeline()
+	return true
 
 
 func get_layout_bounds() -> Dictionary:
@@ -635,7 +640,8 @@ func to_dict() -> Dictionary:
 		},
 		"initialized": is_initialized,
 		"hud": hud.to_dict() if hud != null else {},
-		"orrery": vector_orrery.to_dict() if vector_orrery != null else {},
+		"crt_enabled": crt_enabled,
+		"crt_preset": crt_preset,
 		"has_controller": controller != null,
 		"loop": loop.to_dict() if loop != null else {},
 	}
