@@ -1,0 +1,451 @@
+class_name FleetPanelView
+extends RefCounted
+## Fleet tab panel view extracted from `res://scenes/main.gd` (#229, #256).
+## Builds and refreshes the `FleetPanel` hull list, hull / shield / hold meters,
+## ETA chips, cargo manifest, drydock upgrades, and contracts summary.
+## Presentation only: nothing here writes sim state, saves or hashes.
+
+const FLEET_ROWS: int = 3
+const FLEET_LIST_W: float = 340.0
+const FLEET_DETAIL_W: float = 408.0
+const FLEET_GAP: float = 16.0
+const PAPER_TEXT_COLOR := HudTheme.INK
+const FLEET_ARCH_TONES: Dictionary = {
+	"HAULER": [HudTheme.OCHRE, HudTheme.INK],
+	"INTERCEPTOR": [HudTheme.RUST, HudTheme.BONE],
+	"FREIGHTER": [HudTheme.TEAL, HudTheme.BONE],
+	"SCOUT": [HudTheme.BONE, HudTheme.INK],
+	"SCRAP_BARGE": [HudTheme.INK, HudTheme.BONE],
+}
+
+var panel: Panel = null
+var nodes: Dictionary = {}
+var _kit: HudKit = null
+var _sig: String = ""
+
+
+func build(parent: Control, kit: HudKit) -> Panel:
+	_kit = kit
+	var p := Panel.new()
+	p.name = "FleetPanel"
+	HudTheme.style_panel(p, "SidebarPanel")
+	p.position = HudLayout.FLEET_RECT.position
+	p.size = HudLayout.FLEET_RECT.size
+	parent.add_child(p)
+	panel = p
+
+	nodes["eyebrow"] = kit.label(p, "FleetEyebrow", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	nodes["title"] = kit.label(p, "FleetTitle", HudTheme.ROLE_TITLE, 22, PAPER_TEXT_COLOR)
+	nodes["nav"] = kit.label(p, "FleetNav", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
+	nodes["rule"] = kit.plate(p, Rect2(), HudTheme.INK)
+	var hulls: Array = []
+	for i in FLEET_ROWS:
+		var bg: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.OCHRE, HudTheme.INK, 3.0)
+		bg.shadow = true
+		hulls.append({
+			"bg": bg,
+			"marker": kit.label(p, "FleetMarker%d" % i, HudTheme.ROLE_READOUT, 14, PAPER_TEXT_COLOR),
+			"name": kit.label(p, "FleetHull%d" % i, HudTheme.ROLE_TITLE, 17, PAPER_TEXT_COLOR),
+			"tag": kit.tag(p, "FleetArch%d" % i),
+			"status": kit.label(p, "FleetStatus%d" % i, HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK),
+			"cargo": kit.label(p, "FleetHold%d" % i, HudTheme.ROLE_READOUT, 15, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
+		})
+	nodes["hulls"] = hulls
+	nodes["divider"] = kit.plate(p, Rect2(), HudTheme.INK)
+	nodes["divider2"] = kit.plate(p, Rect2(), HudTheme.INK)
+	nodes["d_name"] = kit.label(p, "FleetDetailName", HudTheme.ROLE_TITLE, 17, PAPER_TEXT_COLOR)
+	nodes["d_tag"] = kit.tag(p, "FleetDetailArch")
+	nodes["d_state"] = kit.tag(p, "FleetDetailState")
+	nodes["d_eta"] = kit.tag(p, "FleetDetailEta")
+	var stats: Array = []
+	for i in 3:
+		stats.append({
+			"name": kit.label(p, "FleetStat%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR),
+			"bar": kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0),
+			"value": kit.label(p, "FleetStatValue%d" % i, HudTheme.ROLE_READOUT, 15, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
+		})
+	nodes["stats"] = stats
+	nodes["m_title"] = kit.label(p, "FleetManifest", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	var rows: Array = []
+	for i in Transit.COMMODITIES.size():
+		rows.append({
+			"name": kit.label(p, "FleetName%d" % i, HudTheme.ROLE_TITLE, 15, PAPER_TEXT_COLOR),
+			"qty": kit.label(p, "FleetQty%d" % i, HudTheme.ROLE_READOUT, 15, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
+		})
+	nodes["rows"] = rows
+	nodes["c_title"] = kit.label(p, "FleetContracts", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	var c_rows: Array = []
+	for i in 2:
+		var cl: Label = kit.label(p, "FleetContract%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR)
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		c_rows.append(cl)
+	nodes["c_rows"] = c_rows
+	nodes["u_title"] = kit.label(p, "FleetDrydock", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	var u_rows: Array = []
+	for i in 4:
+		u_rows.append({
+			"bg": kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0),
+			"name": kit.label(p, "FleetUpgName%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR),
+			"tier": kit.label(p, "FleetUpgTier%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR),
+			"status": kit.label(p, "FleetUpgStatus%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
+		})
+	nodes["u_rows"] = u_rows
+	nodes["foot_rule"] = kit.plate(p, Rect2(), HudTheme.INK)
+	nodes["foot"] = kit.label(p, "FleetCargo", HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR)
+	panel.visible = false
+	return panel
+
+
+static func meter_color(pct: int, base: Color) -> Color:
+	return HudTheme.RUST if pct < 35 else base
+
+
+static func _rounds_text(n: int) -> String:
+	return Loc.t("ROUNDS_ONE") if n == 1 else Loc.t("ROUNDS_MANY") % n
+
+
+func _changed(value: Variant) -> bool:
+	var s: String = var_to_str(value)
+	if _sig == s:
+		return false
+	_sig = s
+	return true
+
+
+func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
+	if panel == null or _kit == null:
+		return
+	var cargo: Dictionary = rc.cargo
+	var manifest: Array = []
+	for c in Transit.COMMODITIES:
+		if int(cargo.get(c, 0)) > 0:
+			manifest.append([c, int(cargo[c])])
+	var status: Dictionary = FleetView.status_of(rc)
+	var cursor: int = loop.selected_hull()
+	var catalog: Array[Dictionary] = FleetView.upgrade_catalog(rc)
+	var upg_cursor: int = FleetView.step_upgrade_cursor(loop.upgrade_cursor, 0)
+	var active_ctrs: Array[Dictionary] = FleetView.active_contracts_of(rc)
+	var offer_station: String = str(status["station"]) if str(status["state"]) == FleetView.STATE_DOCKED else ""
+	var station_offers: Array[Dictionary] = FleetView.station_offers_of(rc, offer_station)
+	var upg_sig: Array = []
+	for item in catalog:
+		upg_sig.append([item["id"], item["current_tier"], item["next_price"], item["locked"], item["maxed"], item["next_unlock_round"]])
+	var ctr_sig: Array = []
+	for a in active_ctrs:
+		ctr_sig.append(["a", a.get("id", ""), a.get("qty_remaining", 0), a.get("commodity", ""), a.get("destination", ""), a.get("rounds_remaining", 0)])
+	for o in station_offers:
+		ctr_sig.append(["o", o.get("id", ""), o.get("qty", 0), o.get("commodity", ""), o.get("destination", ""), o.get("rounds_remaining", 0)])
+	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, Loc.current(), _kit.text_scale]):
+		return
+
+	var p: Panel = panel
+	var tight: bool = text_scale > 1.0
+	var x0: float = HudLayout.BORDER + HudLayout.PAD
+	var w: float = p.size.x - 2.0 * x0
+	var top: float = _layout_header(rc, p, x0, w, tight)
+
+	# --- Left column: the hull list (HullRow) ---
+	var lw: float = FLEET_LIST_W
+	var ly: float = _layout_hull_list(rc, status, cursor, x0, top, lw, tight)
+
+	# --- Middle column: the selected hull (stats, ETA, manifest) ---
+	var rx: float = x0 + lw + FLEET_GAP
+	var rw: float = FLEET_DETAIL_W
+	var ry: float = _layout_selected_hull(rc, status, cursor, manifest, rx, top, rw, tight)
+
+	# --- Right column: Drydock Upgrades & Contracts (#215, #217) ---
+	var ux0: float = rx + rw + FLEET_GAP
+	var uw: float = x0 + w - ux0
+	var uy: float = _layout_drydock_and_contracts(rc, catalog, upg_cursor, active_ctrs, station_offers, ux0, top, uw, tight)
+
+	var bottom: float = maxf(maxf(ly, ry), uy) + (4.0 if tight else 6.0)
+	var dv: HudKit.Plate = nodes["divider"]
+	dv.position = Vector2(x0 + lw + FLEET_GAP * 0.5 - 1.0, top)
+	dv.size = Vector2(2.0, bottom - top)
+	var dv2: HudKit.Plate = nodes["divider2"]
+	dv2.position = Vector2(rx + rw + FLEET_GAP * 0.5 - 1.0, top)
+	dv2.size = Vector2(2.0, bottom - top)
+	var fr: HudKit.Plate = nodes["foot_rule"]
+	fr.position = Vector2(HudLayout.BORDER, bottom)
+	fr.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
+	var ft: Label = nodes["foot"]
+	_kit.fit_text(ft, tr("HUD_CARGO_TOTAL") % [rc.get_total_cargo(), rc.cargo_capacity], w)
+	var fy: float = bottom + (4.0 if tight else 8.0)
+	ft.position = Vector2(x0, fy)
+	ft.size = Vector2(w, HudKit.line_height(ft))
+	p.size.y = fy + HudKit.line_height(ft) + (6.0 if tight else 10.0)
+
+
+func _layout_header(rc: RunController, p: Panel, x0: float, w: float, tight: bool) -> float:
+	var y: float = HudLayout.BORDER + (5.0 if tight else 8.0)
+	var eb: Label = nodes["eyebrow"]
+	var ti: Label = nodes["title"]
+	var nav: Label = nodes["nav"]
+	_kit.fit_text(eb, tr("FLEET_HULLS") % rc.ships.size(), w)
+	ti.text = tr("FLEET_TITLE")
+	var eh: float = HudKit.line_height(eb)
+	var th: float = HudKit.line_height(ti)
+	eb.position = Vector2(x0, y)
+	eb.size = Vector2(w, eh)
+	ti.position = Vector2(x0, y + eh)
+	ti.size = Vector2(_kit.natural_width(ti, ti.text) + 2.0, th)
+	_kit.fit_text(nav, tr("FLEET_NAV"), 140.0)
+	nav.visible = rc.ships.size() > 1
+	nav.position = Vector2(x0 + w - 140.0, y + eh + th - HudKit.line_height(nav) - 2.0)
+	nav.size = Vector2(140.0, HudKit.line_height(nav))
+	y += eh + th + (3.0 if tight else 6.0)
+	var rule: HudKit.Plate = nodes["rule"]
+	rule.position = Vector2(HudLayout.BORDER, y)
+	rule.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
+	return y + 2.0 + (4.0 if tight else 8.0)
+
+
+func _layout_hull_list(rc: RunController, status: Dictionary, cursor: int, x0: float, top: float, lw: float, tight: bool) -> float:
+	var ly: float = top
+	var first: int = FleetView.window_start(cursor, rc.ships.size(), FLEET_ROWS)
+	var hulls: Array = nodes["hulls"]
+	for k in hulls.size():
+		var r: Dictionary = hulls[k]
+		var idx: int = first + k
+		var show: bool = idx < rc.ships.size()
+		for key in ["bg", "marker", "name", "tag", "status", "cargo"]:
+			(r[key] as CanvasItem).visible = show
+		if not show:
+			continue
+		var ship = rc.ships[idx]
+		var sel: bool = idx == cursor
+		var nm: Label = r["name"]
+		var mk: Label = r["marker"]
+		var st: Label = r["status"]
+		var cg: Label = r["cargo"]
+		var chip: HudKit.Plate = r["tag"]
+		var bg: HudKit.Plate = r["bg"]
+		nm.text = tr("FLEET_HULL_N") % (idx + 1)
+		mk.text = "▸" if sel else ""
+		var docked: bool = str(status["state"]) == FleetView.STATE_DOCKED
+		var where: String = tr("FLEET_DOCKED") % Loc.station(str(status["station"])) if docked else tr("FLEET_TRANSIT") % Loc.station(str(status["destination"]))
+		var tone: Array = FLEET_ARCH_TONES[FleetView.archetype_of(ship)]
+		var hold_w: float = 76.0
+		var status_w: float = lw - 28.0 - 12.0
+		# Cargo: the one corp hold lives on the lead hull; the others carry none of their own.
+		cg.text = (tr("FLEET_HOLD_VALUE") % [rc.get_total_cargo(), rc.cargo_capacity]) if idx == 0 else tr("FLEET_NO_HOLD")
+		_kit.fit_text(cg, cg.text, hold_w)
+		_kit.set_tag(chip, FleetView.archetype_label(ship), tone[0], tone[1], maxf(84.0, lw - 28.0 - _kit.natural_width(nm, nm.text) - 6.0 - hold_w - 14.0))
+		_kit.fit_text(st, where, status_w)
+		var sth: float = HudKit.wrapped_height(st, st.text, status_w) if st.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(st)
+		var pad_v: float = 4.0 if tight else 5.0
+		var rh: float = HudKit.line_height(nm) + sth + (9.0 if tight else 14.0)
+		st.add_theme_color_override("font_color", HudTheme.INK if sel else (HudTheme.TEAL_DARK if docked else HudTheme.OCHRE_DARK))
+		bg.position = Vector2(x0, ly)
+		bg.size = Vector2(lw, rh)
+		bg.fill = HudTheme.OCHRE
+		bg.edge = HudTheme.INK
+		bg.visible = sel
+		bg.queue_redraw()
+		mk.position = Vector2(x0 + 10.0, ly + pad_v + 1.0)
+		mk.size = Vector2(16.0, HudKit.line_height(mk))
+		var nw: float = _kit.natural_width(nm, nm.text) + 2.0
+		nm.position = Vector2(x0 + 28.0, ly + pad_v)
+		nm.size = Vector2(nw, HudKit.line_height(nm))
+		chip.position = Vector2(x0 + 28.0 + nw + 6.0, ly + pad_v + (HudKit.line_height(nm) - chip.size.y) * 0.5)
+		st.position = Vector2(x0 + 28.0, ly + pad_v + HudKit.line_height(nm) + 1.0)
+		st.size = Vector2(status_w, sth)
+		cg.position = Vector2(x0 + lw - 10.0 - hold_w, ly + pad_v)
+		cg.size = Vector2(hold_w, HudKit.line_height(cg))
+		ly += rh + (2.0 if tight else 4.0)
+	return ly
+
+
+func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, manifest: Array, rx: float, top: float, rw: float, tight: bool) -> float:
+	var ry: float = top
+	var ship_sel = rc.ships[cursor] if cursor < rc.ships.size() else {}
+	var dn: Label = nodes["d_name"]
+	dn.text = tr("FLEET_HULL_N") % (cursor + 1)
+	var dnw: float = _kit.natural_width(dn, dn.text) + 2.0
+	dn.position = Vector2(rx, ry)
+	dn.size = Vector2(dnw, HudKit.line_height(dn))
+	var atone: Array = FLEET_ARCH_TONES[FleetView.archetype_of(ship_sel)]
+	var dt: HudKit.Plate = nodes["d_tag"]
+	_kit.set_tag(dt, FleetView.archetype_label(ship_sel), atone[0], atone[1], 210.0)
+	var docked_now: bool = str(status["state"]) == FleetView.STATE_DOCKED
+	var ds: HudKit.Plate = nodes["d_state"]
+	var de: HudKit.Plate = nodes["d_eta"]
+	_kit.set_tag(ds, tr("FLEET_DOCKED") % Loc.station(str(status["station"])) if docked_now else tr("FLEET_TRANSIT") % Loc.station(str(status["destination"])), HudTheme.TEAL if docked_now else HudTheme.OCHRE, HudTheme.BONE if docked_now else HudTheme.INK, rw)
+	de.visible = not docked_now
+	if not docked_now:
+		_kit.set_tag(de, tr("FLEET_ETA") % _rounds_text(int(status["eta_rounds"])), HudTheme.INK, HudTheme.BONE, 230.0)
+	var lh: float = HudKit.line_height(dn)
+	dt.position = Vector2(rx + dnw + 6.0, ry + (lh - dt.size.y) * 0.5)
+	ry += lh + (3.0 if tight else 6.0)
+	ds.position = Vector2(rx, ry)
+	de.position = Vector2(rx + ds.size.x + 6.0, ry)
+	if not docked_now and de.position.x + de.size.x > rx + rw:
+		de.position = Vector2(rx, ry + ds.size.y + 3.0)
+		ry += de.size.y + 3.0
+	ry += ds.size.y + (4.0 if tight else 8.0)
+	var vals: Array = [
+		[tr("FLEET_STAT_HULL"), FleetView.hull_pct(ship_sel), tr("FLEET_PCT") % FleetView.hull_pct(ship_sel), HudTheme.TEAL],
+		[tr("FLEET_STAT_SHIELD"), FleetView.shield_pct(ship_sel), tr("FLEET_PCT") % FleetView.shield_pct(ship_sel), HudTheme.OCHRE],
+		[tr("FLEET_STAT_HOLD"), 0 if rc.cargo_capacity <= 0 else int(round(100.0 * rc.get_total_cargo() / rc.cargo_capacity)), tr("FLEET_HOLD_VALUE") % [rc.get_total_cargo(), rc.cargo_capacity], HudTheme.SLATE],
+	]
+	var stats: Array = nodes["stats"]
+	var name_w: float = 96.0
+	var val_w: float = 76.0
+	for i in stats.size():
+		var s: Dictionary = stats[i]
+		var nl: Label = s["name"]
+		var vl: Label = s["value"]
+		var bar: HudKit.Plate = s["bar"]
+		_kit.fit_text(nl, vals[i][0], name_w)
+		_kit.fit_text(vl, vals[i][2], val_w)
+		var sh: float = maxf(HudKit.line_height(vl), 16.0 if tight else 18.0)
+		var nh_s: float = HudKit.wrapped_height(nl, nl.text, name_w) if nl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(nl)
+		sh = maxf(sh, nh_s)
+		nl.position = Vector2(rx, ry)
+		nl.size = Vector2(name_w, sh)
+		bar.position = Vector2(rx + name_w + 6.0, ry + 3.0)
+		bar.size = Vector2(rw - name_w - val_w - 12.0, sh - 6.0)
+		bar.bar_frac = float(vals[i][1]) / 100.0
+		bar.bar_color = meter_color(int(vals[i][1]), vals[i][3] as Color) if i < 2 else (HudTheme.RUST if int(vals[i][1]) >= 90 else vals[i][3] as Color)
+		bar.queue_redraw()
+		vl.position = Vector2(rx + rw - val_w, ry)
+		vl.size = Vector2(val_w, sh)
+		ry += sh + (2.0 if tight else 4.0)
+	ry += (2.0 if tight else 4.0)
+	var mt: Label = nodes["m_title"]
+	_kit.fit_text(mt, tr("FLEET_MANIFEST") if not manifest.is_empty() else tr("FLEET_HOLD_EMPTY"), rw)
+	mt.position = Vector2(rx, ry)
+	mt.size = Vector2(rw, HudKit.line_height(mt))
+	ry += HudKit.line_height(mt) + 2.0
+	var rows: Array = nodes["rows"]
+	var row_max_h: float = 0.0
+	for i in rows.size():
+		var r: Dictionary = rows[i]
+		var showm: bool = i < manifest.size()
+		(r["name"] as CanvasItem).visible = showm
+		(r["qty"] as CanvasItem).visible = showm
+		if not showm:
+			continue
+		var nm2: Label = r["name"]
+		var q: Label = r["qty"]
+		var colw: float = (rw - 12.0) * 0.5
+		var qty_w: float = 48.0
+		var name_col_w: float = colw - qty_w - 4.0
+		_kit.fit_text(nm2, Loc.commodity(str(manifest[i][0])), name_col_w)
+		q.text = tr("FLEET_CARGO_QTY") % int(manifest[i][1])
+		var mh: float = HudKit.wrapped_height(nm2, nm2.text, name_col_w) if nm2.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(nm2)
+		row_max_h = maxf(row_max_h, mh)
+		var cx: float = rx + float(i % 2) * (colw + 12.0)
+		nm2.position = Vector2(cx, ry)
+		nm2.size = Vector2(name_col_w, mh)
+		q.position = Vector2(cx + colw - qty_w, ry)
+		q.size = Vector2(qty_w, mh)
+		if i % 2 == 1 or i == manifest.size() - 1:
+			ry += row_max_h + 2.0
+			row_max_h = 0.0
+	return ry
+
+
+func _layout_drydock_and_contracts(
+	rc: RunController,
+	catalog: Array[Dictionary],
+	upg_cursor: int,
+	active_ctrs: Array[Dictionary],
+	station_offers: Array[Dictionary],
+	ux0: float,
+	top: float,
+	uw: float,
+	tight: bool,
+) -> float:
+	var uy: float = top
+	var ut: Label = nodes["u_title"]
+	_kit.fit_text(ut, tr("FLEET_DRYDOCK"), uw)
+	ut.position = Vector2(ux0, uy)
+	ut.size = Vector2(uw, HudKit.line_height(ut))
+	uy += HudKit.line_height(ut) + (3.0 if tight else 4.0)
+	var u_rows: Array = nodes["u_rows"]
+	var u_gap_y: float = 3.0 if tight else 4.0
+	var u_pad_x: float = 8.0
+	for i in u_rows.size():
+		var ur: Dictionary = u_rows[i]
+		var showu: bool = i < catalog.size()
+		for ukey in ["bg", "name", "tier", "status"]:
+			(ur[ukey] as CanvasItem).visible = showu
+		if not showu:
+			continue
+		var item: Dictionary = catalog[i]
+		var usel: bool = i == upg_cursor
+		var ubg: HudKit.Plate = ur["bg"]
+		var unm: Label = ur["name"]
+		var utier: Label = ur["tier"]
+		var ustat: Label = ur["status"]
+		var maxed: bool = bool(item.get("maxed", false))
+		var locked: bool = bool(item.get("locked", false))
+		var next_price: int = int(item.get("next_price", 0))
+		var stat_text: String = tr("FLEET_UPG_MAX") if maxed else (tr("FLEET_UPG_LOCKED") % int(item.get("next_unlock_round", 0)) if locked else tr("FLEET_UPG_PRICE") % Loc.group_digits(next_price))
+		var tier_text: String = tr("FLEET_UPG_TIER") % [int(item.get("current_tier", 0)), int(item.get("max_tier", 0))]
+		var tier_w: float = minf(56.0, _kit.natural_width(utier, tier_text) + 4.0)
+		var stat_w: float = minf(96.0, _kit.natural_width(ustat, stat_text) + 4.0)
+		var uname_w: float = maxf(80.0, uw - 2.0 * u_pad_x - tier_w - stat_w - 12.0)
+		_kit.fit_text(unm, str(item.get("name", item.get("id", ""))), uname_w)
+		_kit.fit_text(utier, tier_text, tier_w)
+		_kit.fit_text(ustat, stat_text, stat_w)
+		var unm_h: float = HudKit.wrapped_height(unm, unm.text, uname_w) if unm.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(unm)
+		var cell_h: float = maxf(unm_h, maxf(HudKit.line_height(utier), HudKit.line_height(ustat))) + (4.0 if tight else 6.0)
+		ubg.position = Vector2(ux0, uy)
+		ubg.size = Vector2(uw, cell_h)
+		ubg.fill = HudTheme.OCHRE if usel else HudTheme.PAPER_DEEP
+		ubg.edge = HudTheme.INK
+		ubg.border = 2.0 if usel else 1.0
+		ubg.queue_redraw()
+		var stat_col: Color = HudTheme.INK if usel else (HudTheme.TEAL_DARK if maxed else (HudTheme.RUST_DARK if (locked or rc.cr < next_price) else HudTheme.INK))
+		unm.add_theme_color_override("font_color", HudTheme.INK)
+		utier.add_theme_color_override("font_color", HudTheme.INK if usel else HudTheme.SLATE)
+		ustat.add_theme_color_override("font_color", stat_col)
+		unm.position = Vector2(ux0 + u_pad_x, uy)
+		unm.size = Vector2(uname_w, cell_h)
+		utier.position = Vector2(ux0 + u_pad_x + uname_w + 6.0, uy)
+		utier.size = Vector2(tier_w, cell_h)
+		ustat.position = Vector2(ux0 + uw - u_pad_x - stat_w, uy)
+		ustat.size = Vector2(stat_w, cell_h)
+		uy += cell_h + u_gap_y
+
+	# Contracts & offers inside FleetPanel right column (#217)
+	var c_lines: Array = []
+	for a in active_ctrs:
+		c_lines.append({"text": tr("FLEET_CONTRACT_ACTIVE") % [int(a.get("qty_remaining", 0)), Loc.commodity(str(a.get("commodity", ""))), Loc.station(str(a.get("destination", ""))), int(a.get("rounds_remaining", 0))], "color": HudTheme.TEAL_DARK if bool(a.get("deliverable_now", false)) else PAPER_TEXT_COLOR})
+	for o in station_offers:
+		if c_lines.size() >= 2:
+			break
+		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.OCHRE_DARK})
+	uy += (3.0 if tight else 6.0)
+	var ct: Label = nodes["c_title"]
+	_kit.fit_text(ct, tr("FLEET_CONTRACTS"), uw)
+	ct.position = Vector2(ux0, uy)
+	ct.size = Vector2(uw, HudKit.line_height(ct))
+	uy += HudKit.line_height(ct) + 2.0
+	var c_rows: Array = nodes["c_rows"]
+	for i in c_rows.size():
+		var cl: Label = c_rows[i]
+		if c_lines.is_empty():
+			cl.visible = (i == 0)
+			if i == 0:
+				_kit.fit_text(cl, tr("FLEET_CONTRACTS_NONE"), uw)
+				var ch_none: float = HudKit.wrapped_height(cl, cl.text, uw) if cl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(cl)
+				cl.add_theme_color_override("font_color", HudTheme.SLATE)
+				cl.position = Vector2(ux0, uy)
+				cl.size = Vector2(uw, ch_none)
+				uy += ch_none + 2.0
+			continue
+		var showc: bool = i < c_lines.size()
+		cl.visible = showc
+		if not showc:
+			continue
+		var entry: Dictionary = c_lines[i]
+		_kit.fit_text(cl, str(entry["text"]), uw)
+		var ch_row: float = HudKit.wrapped_height(cl, cl.text, uw) if cl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(cl)
+		cl.add_theme_color_override("font_color", entry["color"] as Color)
+		cl.position = Vector2(ux0, uy)
+		cl.size = Vector2(uw, ch_row)
+		uy += ch_row + 2.0
+	return uy
