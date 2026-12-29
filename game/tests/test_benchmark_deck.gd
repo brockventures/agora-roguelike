@@ -310,3 +310,38 @@ func test_steam_service_caches_digital_handles_in_input_init() -> String:
 	if e1["pressed"] != ["m0_submit"] or not e2["pressed"].is_empty() or e3["released"] != ["m0_submit"]:
 		return "cached handle polling edges wrong: e1=%s e2=%s e3=%s" % [str(e1), str(e2), str(e3)]
 	return "ok"
+
+
+func test_main_subviewport_disable_3d_and_neutral_warm_crt_tint() -> String:
+	var text := FileAccess.get_file_as_string("res://scenes/main.tscn")
+	var sv_idx := text.find('[node name="SubViewport" type="SubViewport"')
+	if sv_idx == -1:
+		return "Missing SubViewport node in res://scenes/main.tscn"
+	var next_node_idx := text.find("[node ", sv_idx + 1)
+	var sv_block := text.substr(sv_idx) if next_node_idx == -1 else text.substr(sv_idx, next_node_idx - sv_idx)
+	if not sv_block.contains("disable_3d = true"):
+		return "SubViewport in main.tscn must set disable_3d = true"
+	if not text.contains("shader_parameter/phosphor_tint = Color(1, 0.985, 0.96, 1)"):
+		return "main.tscn phosphor_tint must match TitleScreen neutral-warm default Color(1, 0.985, 0.96, 1)"
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main: Variant = packed.instantiate()
+	main._resolve_child_nodes()
+	main._setup_crt_pipeline()
+	var mat_tint: Color = main._crt_material.get_shader_parameter("phosphor_tint")
+	var want_tint: Color = CrtPipeline.CRT_NEUTRAL_WARM_TINT
+	main.free()
+	if not mat_tint.is_equal_approx(want_tint):
+		return "MainScene default CRT phosphor_tint %s != neutral-warm %s" % [str(mat_tint), str(want_tint)]
+	return "ok"
+
+
+func test_benchmark_deck_header_and_workload_metrics() -> String:
+	var src: String = FileAccess.get_file_as_string(BENCHMARK_SCRIPT_PATH)
+	if src.contains("AGORA ROGUELIKE") or src.contains("AGORA Roguelike"):
+		return "benchmark_deck.gd still contains stale AGORA Roguelike header"
+	if not src.contains("SHORT THE SUN") or not src.contains("Short the Sun"):
+		return "benchmark_deck.gd missing Short the Sun header"
+	for needle in ["Tab.MARKET", "Tab.FLEET", "idle_sleep", "sleep_gated", "main.free()"]:
+		if not src.contains(needle):
+			return "benchmark_deck.gd missing %s metric/hygiene" % needle
+	return "ok"

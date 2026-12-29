@@ -11,7 +11,7 @@ shader_parameter/scanline_count = 400.0
 shader_parameter/vignette_intensity = 0.4
 shader_parameter/flicker_speed = 15.0
 shader_parameter/flicker_intensity = 0.015
-shader_parameter/phosphor_tint = Color(0.92, 1, 0.94, 1)
+shader_parameter/phosphor_tint = Color(1, 0.985, 0.96, 1)
 shader_parameter/enabled = false
 
 [node name="Main" type="Control"]
@@ -35,6 +35,7 @@ grow_vertical = 2
 stretch = true
 
 [node name="SubViewport" type="SubViewport" parent="ViewportContainer"]
+disable_3d = true
 handle_input_locally = false
 size = Vector2i(1280, 800)
 render_target_update_mode = 2

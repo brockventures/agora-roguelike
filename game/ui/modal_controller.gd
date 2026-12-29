@@ -54,17 +54,20 @@ var _settings_was_visible: bool = false
 
 var _kit: HudKit = null
 var _sig: Dictionary = {}
+var _res_fast_key: Array = []
+var _res_eval_count: int = 0
 
 
 func clear_sig() -> void:
 	_sig.clear()
+	_res_fast_key = []
 
 
 func _changed(key: String, value: Variant) -> bool:
-	var s: String = var_to_str(value)
-	if _sig.get(key, "") == s:
+	var h: int = hash(value)
+	if _sig.has(key) and int(_sig[key]) == h:
 		return false
-	_sig[key] = s
+	_sig[key] = h
 	return true
 
 
@@ -646,6 +649,7 @@ func handle_resolution_mouse_event(event: InputEvent, loop: M0Loop, controller: 
 		if res_max_scroll > 0.0:
 			res_scroll = maxf(0.0, res_scroll - 36.0)
 			_sig.erase("resolution")
+			_res_fast_key = []
 			refresh_resolution(loop, controller, onboarding, onboarding_ctrl, ui_time, motion_on, reduced_motion)
 			return true
 		return false
@@ -653,6 +657,7 @@ func handle_resolution_mouse_event(event: InputEvent, loop: M0Loop, controller: 
 		if res_max_scroll > 0.0:
 			res_scroll = minf(res_max_scroll, res_scroll + 36.0)
 			_sig.erase("resolution")
+			_res_fast_key = []
 			refresh_resolution(loop, controller, onboarding, onboarding_ctrl, ui_time, motion_on, reduced_motion)
 			return true
 		return false
@@ -714,6 +719,7 @@ func refresh_resolution(loop: M0Loop, controller: RunController, onboarding: Onb
 		res_max_scroll = 0.0
 		_res_state_key = []
 		_res_last_cursor_key = []
+		_res_fast_key = []
 		res_row_rects.clear()
 		res_action_rects.clear()
 		res["cursor_rect"] = Rect2()
@@ -726,9 +732,70 @@ func refresh_resolution(loop: M0Loop, controller: RunController, onboarding: Onb
 		_res_state_key = state_key
 		res_scroll = 0.0
 		_res_last_cursor_key = []
+		_res_fast_key = []
 	if not _res_was_visible:
 		_res_was_visible = true
 		_res_drop_born = ui_time if motion_on else -1.0
+	var debt_now: int = controller.doomsday.get_total_debt() if (controller != null and controller.doomsday != null) else 0
+	var cdeck: CrisisDeck = controller.crisis_deck if (controller != null and controller.crisis_deck != null) else loop.crisis_deck
+	var awaiting_n: int = cdeck.awaiting_ack.size() if cdeck != null else 0
+	var active_n: int = cdeck.active.size() if cdeck != null else 0
+	var top_crisis_id: String = str((cdeck.active[0] as Dictionary).get("id", "")) if (cdeck != null and active_n > 0) else ""
+	var top_crisis_uid: int = int((cdeck.active[0] as Dictionary).get("uid", -1)) if (cdeck != null and active_n > 0) else -1
+	var policy_n: int = controller.policies.picks.size() if (controller != null and controller.policies != null) else 0
+	var policy_picks_h: int = controller.policies.picks.hash() if (controller != null and controller.policies != null) else 0
+	var policy_earned: int = controller.policies.earned if (controller != null and controller.policies != null) else 0
+	var sev_pts: int = controller.profile.severance_points if (controller != null and controller.profile != null) else 0
+	var onb_id: String = onboarding.active_id() if onboarding != null else ""
+	var perk_names_n: int = loop.parachutes.perks.size() if (loop.parachutes != null) else 0
+	var rescue_ph: int = controller.rescue.phase if (controller != null and controller.rescue != null) else -1
+	var fast_key: Array = [
+		loop.overlay_state,
+		loop.collapse_phase,
+		controller.get_instance_id() if controller != null else 0,
+		controller.get_current_round() if controller != null else 0,
+		controller.cr if controller != null else 0,
+		debt_now,
+		controller.cargo.hash() if controller != null else 0,
+		controller.docked_at if controller != null else "",
+		controller.pending_bankruptcy if controller != null else false,
+		controller.end_reason if controller != null else "",
+		controller.severance_award if controller != null else 0,
+		controller.barons_broken_award if controller != null else 0,
+		controller.peak_net_worth if controller != null else 0,
+		controller.rescue_severance_award if controller != null else 0,
+		controller.consolation_severance_award if controller != null else 0,
+		loop._broken_ids.size(),
+		rescue_ph,
+		res_scroll,
+		loop.perk_cursor,
+		loop.hearing_cursor,
+		loop.policy_cursor,
+		loop.sovereign_cursor,
+		loop.crisis_cursor,
+		loop.salvage_cursor,
+		loop.piracy_cursor,
+		awaiting_n,
+		active_n,
+		top_crisis_id,
+		top_crisis_uid,
+		policy_n,
+		policy_picks_h,
+		policy_earned,
+		sev_pts,
+		perk_names_n,
+		onb_id,
+		Loc.current(),
+		Palette.current(),
+		InputRemap.active_mode,
+		_kit.text_scale if _kit != null else 1.0,
+	]
+	if fast_key == _res_fast_key:
+		if apply_modal_drop(resolution_modal, res_base_pos, _res_drop_born, ui_time, motion_on, reduced_motion):
+			_res_drop_born = -1.0
+		return
+	_res_fast_key = fast_key
+	_res_eval_count += 1
 	var model: Dictionary = resolution_model(loop, controller, onboarding, onboarding_ctrl)
 	if not _changed("resolution", [model, res_scroll, Loc.current(), Palette.current(), InputRemap.active_mode]):
 		if apply_modal_drop(resolution_modal, res_base_pos, _res_drop_born, ui_time, motion_on, reduced_motion):
@@ -948,7 +1015,7 @@ func refresh_resolution(loop: M0Loop, controller: RunController, onboarding: Onb
 	else:
 		res_max_scroll = 0.0
 		res_scroll = 0.0
-	_sig["resolution"] = var_to_str([model, res_scroll, Loc.current(), Palette.current(), InputRemap.active_mode])
+	_sig["resolution"] = hash([model, res_scroll, Loc.current(), Palette.current(), InputRemap.active_mode])
 	res_action_rects.clear()
 	var act_hosts: Array = res["actions"]
 	var actions_list: Array = model["actions"]

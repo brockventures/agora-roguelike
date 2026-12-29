@@ -220,3 +220,27 @@ func test_hud_motion_controller_delegation() -> String:
 		return "reduced_motion must settle HudMotionController outputs to 0"
 	return "ok"
 
+
+func test_hud_scroller_early_outs_when_no_overflow() -> String:
+	var sc := HudScroller.new()
+	var card := Panel.new()
+	var clip := Control.new()
+	clip.size = Vector2(200.0, 100.0)
+	var content := Control.new()
+	content.size = Vector2(200.0, 80.0)
+	content.position = Vector2(0.0, -12.0)
+	var hide := HudKit.Plate.new()
+	hide.visible = true
+	# Omit "entries" intentionally: if early-out fails and step_offset were called it would be wrong.
+	sc.scrollers.append({"clip": clip, "content": content, "hide": hide})
+	sc.scroll_t = 99.0
+	sc.update_scrollers(card)
+	var ok_reset: bool = (content.position.y == 0.0) and (not hide.visible)
+	content.free()
+	hide.free()
+	clip.free()
+	card.free()
+	if not ok_reset:
+		return "HudScroller did not early-out and reset position/hide when over <= 0.0"
+	return "ok"
+

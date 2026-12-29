@@ -17,10 +17,16 @@ var route_card: Dictionary = {}
 var _status_hint_rects: Dictionary = {}
 var _kit: HudKit = null
 var _sig: Dictionary = {}
+var _route_card_fast_key: Array = []
+var _route_card_eval_count: int = 0
+var _map_status_fast_key: Array = []
+var _map_status_eval_count: int = 0
 
 
 func clear_sig() -> void:
 	_sig.clear()
+	_route_card_fast_key = []
+	_map_status_fast_key = []
 
 
 func build(parent_map_panel: Panel, kit: HudKit) -> void:
@@ -72,6 +78,49 @@ func route_card_plan(controller: RunController, loop: M0Loop, hud: OrbitalHUD, m
 ## Refreshes the route card and returns true when map layout/redraw should be marked dirty.
 func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD, market_modal: Panel, text_scale: float) -> bool:
 	var c: HudKit.Plate = route_card["plate"]
+	var in_transit: bool = controller != null and controller.is_in_transit()
+	var origin: String = controller.docked_at if controller != null else ""
+	var dest: String = hud.active_station if hud != null else ""
+	var lane: String = hud.active_lane if hud != null else ""
+	var mkt_vis: bool = market_modal != null and market_modal.visible
+	var show_gate: bool = controller != null and loop != null and hud != null and not in_transit and origin != "" and loop.tab == M0Loop.Tab.MAP and loop.overlay_state == M0Loop.OVERLAY_NONE and not mkt_vis
+	var cargo_hash: int = controller.cargo.hash() if controller != null else 0
+	var escort_raw: bool = loop != null and loop.escort_enabled
+	var insure_on: bool = loop != null and loop.insurance_enabled
+	var round_num: int = controller.get_current_round() if controller != null else 0
+	var mkt_ver: int = hud.get_market_version() if hud != null else 0
+	var perk_hash: int = controller.perk_modifiers.hash() if controller != null else 0
+	var upg_hash: int = controller.upgrades.tiers.hash() if (controller != null and controller.upgrades != null) else 0
+	var debt_now: int = controller.doomsday.get_total_debt() if (controller != null and controller.doomsday != null) else 0
+	var bounty_traced: bool = bool(controller.world.bounty_on_player(round_num).get("traced", false)) if (controller != null and controller.world != null) else false
+	var wing_cnt: int = controller.wingman_count() if controller != null else 0
+	var fast_key: Array = [
+		show_gate,
+		controller.get_instance_id() if controller != null else 0,
+		origin,
+		dest,
+		lane,
+		round_num,
+		controller.cr if controller != null else 0,
+		debt_now,
+		cargo_hash,
+		mkt_ver,
+		perk_hash,
+		upg_hash,
+		bounty_traced,
+		controller.ships.size() if controller != null else 0,
+		wing_cnt,
+		escort_raw,
+		insure_on,
+		Loc.current(),
+		text_scale,
+		Palette.current(),
+		InputRemap.active_mode,
+	]
+	if fast_key == _route_card_fast_key:
+		return false
+	_route_card_fast_key = fast_key
+	_route_card_eval_count += 1
 	var plan: Dictionary = route_card_plan(controller, loop, hud, market_modal)
 	var next_vis: bool = not plan.is_empty()
 	var dirty: bool = false
@@ -80,14 +129,10 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 		dirty = true
 	if plan.is_empty():
 		return dirty
-	var origin: String = controller.docked_at
-	var dest: String = hud.active_station
 	var toll: int = int(plan["toll"])
 	var fuel_key: Array = [int(plan["fuel_units"]), int(plan["fuel_hold"]), int(plan["fuel_buy"]), int(plan["fuel_cr"]), int(plan["fuel_bps"]), str(plan["reason"])]
-	var escort_raw: bool = loop != null and loop.escort_enabled
 	var eq: Dictionary = loop.escort_quote(dest) if loop != null else {}
 	var escort_on: bool = escort_raw and bool(eq.get("affordable", false))
-	var insure_on: bool = loop != null and loop.insurance_enabled
 	var iq: Dictionary = loop.cargo_insurance_quote(dest) if loop != null else {}
 	var edge: Dictionary = hud.best_route_edge(dest, str(plan.get("lane", "")))
 	var risk: Dictionary = Corridors.quote(controller, origin, dest, str(plan.get("lane", "")), escort_on)
@@ -325,6 +370,49 @@ func route_card_rect_at(spot: Vector2) -> Rect2:
 
 
 func refresh_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> void:
+	var in_transit: bool = controller != null and controller.is_in_transit()
+	var transit_org: String = str(controller.transit.get("origin", "")) if in_transit else ""
+	var transit_dst: String = str(controller.transit.get("destination", "")) if in_transit else ""
+	var transit_arr: int = int(controller.transit.get("arrive_tick", 0)) if in_transit else 0
+	var transit_delay: int = int(controller.transit.get("delay_rounds", 0)) if in_transit else 0
+	var stage_i: int = controller.doomsday.stage if (controller != null and controller.doomsday != null) else -1
+	var debt_now: int = controller.doomsday.get_total_debt() if (controller != null and controller.doomsday != null) else 0
+	var open_c: Dictionary = loop.open_contract() if loop != null else {}
+	var depart_reason: String = loop.voyage_ctrl.last_depart_reason if (loop != null and loop.voyage_ctrl != null) else ""
+	var depart_check_hash: int = loop.voyage_ctrl.last_depart_check.hash() if (depart_reason != "" and loop != null and loop.voyage_ctrl != null) else 0
+	var perk_hash: int = controller.perk_modifiers.hash() if controller != null else 0
+	var upg_hash: int = controller.upgrades.tiers.hash() if (controller != null and controller.upgrades != null) else 0
+	var fast_key: Array = [
+		controller.get_instance_id() if controller != null else 0,
+		controller.get_current_round() if controller != null else 0,
+		controller.docked_at if controller != null else "",
+		in_transit,
+		transit_org,
+		transit_dst,
+		transit_arr,
+		transit_delay,
+		hud.active_station if hud != null else "",
+		hud.active_lane if hud != null else "",
+		controller.cr if controller != null else 0,
+		debt_now,
+		controller.cargo.hash() if controller != null else 0,
+		hud.get_market_version() if hud != null else 0,
+		perk_hash,
+		upg_hash,
+		stage_i,
+		depart_reason,
+		depart_check_hash,
+		int(open_c.get("id", -1)) if not open_c.is_empty() else -1,
+		int(open_c.get("qty", 0)) if not open_c.is_empty() else 0,
+		int(open_c.get("due_round", 0)) if not open_c.is_empty() else 0,
+		controller.ships[0].get("hull_pct", 100) if (controller != null and not controller.ships.is_empty() and controller.ships[0] is Dictionary) else 100,
+		Loc.current(),
+		_kit.text_scale if _kit != null else 1.0,
+	]
+	if fast_key == _map_status_fast_key:
+		return
+	_map_status_fast_key = fast_key
+	_map_status_eval_count += 1
 	var built: Dictionary = _build_map_status(controller, loop, hud)
 	var text: String = str(built["text"])
 	if not HudKit.sig_changed(_sig, "map_status", [text, Loc.current()]):

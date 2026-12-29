@@ -41,6 +41,15 @@ static func scroll_overflow(view: Dictionary) -> float:
 func update_scrollers(card_panel: Panel) -> void:
 	for view in scrollers:
 		var over: float = scroll_overflow(view)
+		if over <= 0.0:
+			if view.has("hide"):
+				var hide_plate: HudKit.Plate = view["hide"]
+				if hide_plate.visible:
+					hide_plate.visible = false
+			var content_zero: Control = view["content"]
+			if content_zero.position.y != 0.0:
+				content_zero.position.y = 0.0
+			continue
 		var off: float = marquee_offset(scroll_t, over)
 		if view.has("entries"):
 			off = step_offset(view, off, over, card_panel)

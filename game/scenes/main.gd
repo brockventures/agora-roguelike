@@ -334,19 +334,23 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if loop == null:
 		return
-	# The map ring and the ticker wipe run on UI frame time alone: a pause, a modal, the
-	# settings screen and the sim speed never move them.
-	advance_motion(delta)
-	_update_crt_flicker(delta)
+	var modal_open: bool = _modal_has_focus()
+	var paused: bool = controller != null and controller.sim_clock != null and controller.sim_clock.paused
+	var settings_open: bool = settings_menu != null and settings_menu.is_open
+	# Gate 12Hz HudMotion & 30Hz CRT flicker when paused, held, or covered by a modal
+	# so Godot low_processor_mode sleeps cleanly without idle redraw churn.
+	if not paused and _onb_hold == "" and not modal_open and not settings_open:
+		advance_motion(delta)
+		_update_crt_flicker(delta)
 	onboarding_ctrl.advance_pulse(delta)
 	# Toasts age on UI time alone (a modal, the settings screen or a pause does not hold them).
 	# A toast waits (neither drawn nor aged) while a modal owns the screen, so it never
 	# covers the dialog and is still there when the dialog closes.
-	if not _modal_has_focus():
+	if not modal_open:
 		toasts.advance(delta)
 	_onb_update()
 	# The settings screen freezes the sim, as an overlay would.
-	if settings_menu != null and settings_menu.is_open:
+	if settings_open:
 		_refresh_readouts(true)
 		return
 	# A tutorial hold freezes it the same way (never through the SimClock).
@@ -384,6 +388,8 @@ func _on_input_mode_changed() -> void:
 		trading_deck_view.clear_sig()
 	if modal_ctrl != null:
 		modal_ctrl.clear_sig()
+	if fleet_view != null:
+		fleet_view.clear_fast_key()
 	_mark_ui_dirty()
 	if loop != null and controller != null and hud != null and wordmark_label != null:
 		_refresh_readouts(true)
@@ -1582,6 +1588,8 @@ func apply_text_scale() -> void:
 	map_view.clear_sig()
 	trading_deck_view.clear_sig()
 	modal_ctrl.clear_sig()
+	if fleet_view != null:
+		fleet_view.clear_fast_key()
 	_mark_ui_dirty()
 	for l in kit.labels:
 		if l.has_meta(SCROLLS_META):
@@ -2006,16 +2014,26 @@ func _update_market_highlight() -> void:
 var fleet_view: FleetPanelView = null
 var _fleet: Dictionary = {}
 var fleet_panel: Panel = null
+var _fleet_park_sig: Array = []
 
 func _build_fleet() -> void:
 	fleet_view = FleetPanelView.new()
 	fleet_panel = fleet_view.build(hud_container, kit)
 	_fleet = fleet_view.nodes
+	_fleet_park_sig = []
 
 
 func _refresh_fleet() -> void:
-	fleet_view.refresh(controller, loop, settings.text_scale)
-	_park_below_map_status(fleet_panel)
+	var rebuilt: bool = fleet_view.refresh(controller, loop, settings.text_scale)
+	var park_sig: Array = [
+		fleet_panel.size.y if fleet_panel != null else 0.0,
+		ticker_panel.position.y if ticker_panel != null else 0.0,
+		map_label.position.y if map_label != null else 0.0,
+		map_label.size.y if map_label != null else 0.0,
+	]
+	if rebuilt or park_sig != _fleet_park_sig:
+		_fleet_park_sig = park_sig
+		_park_below_map_status(fleet_panel)
 
 
 func handle_card_mouse_event(event: InputEvent) -> bool:
@@ -2407,7 +2425,9 @@ func map_layout(round_num: int, site_tag: bool = true) -> Dictionary:
 
 
 func _refresh_map_layout() -> void:
-	map_view.refresh_map_layout(controller, hud, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, ring_march_px(), map_pulse_phase())
+	var paused: bool = controller != null and controller.sim_clock != null and controller.sim_clock.paused
+	var occluded: bool = _modal_has_focus() or (market_modal != null and market_modal.visible) or (fleet_panel != null and fleet_panel.visible)
+	map_view.refresh_map_layout(controller, hud, tactical_map, market_modal, fleet_panel, ticker_panel, settings.text_scale, ring_march_px(), map_pulse_phase(), paused or occluded)
 
 
 func _draw_map() -> void:

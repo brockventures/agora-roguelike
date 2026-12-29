@@ -53,9 +53,13 @@ func test_main_scene_instantiation() -> String:
 
 	var main: Variant = scene
 	if main.VIEWPORT_WIDTH != 1280.0 or main.VIEWPORT_HEIGHT != 800.0:
-		return "viewport size constants mismatch (expected 1280x800, got %dx%d)" % [main.VIEWPORT_WIDTH, main.VIEWPORT_HEIGHT]
+		var msg := "viewport size constants mismatch (expected 1280x800, got %dx%d)" % [main.VIEWPORT_WIDTH, main.VIEWPORT_HEIGHT]
+		scene.free()
+		return msg
 	if main.custom_minimum_size != Vector2(1280.0, 800.0):
-		return "root Control custom_minimum_size mismatch: %s" % str(main.custom_minimum_size)
+		var msg2 := "root Control custom_minimum_size mismatch: %s" % str(main.custom_minimum_size)
+		scene.free()
+		return msg2
 
 	scene.free()
 	return "ok"
@@ -1476,6 +1480,175 @@ func test_run_persistence_crt_motion_and_scroller_delegation() -> String:
 
 	if main.save_store != main.run_persistence.save_store or main.bags != main.run_persistence.bags:
 		bad.append("RunPersistence property aliases out of sync")
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_low_processor_sleep_gates_and_flicker_wrap() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.run_motion_from(1.0)
+	main.settings.crt_filter = true
+	main.settings.reduced_motion = false
+	main.set_crt_enabled(true)
+	var bad: Array[String] = []
+
+	# Paused gates advance_motion & _update_crt_flicker.
+	rc.sim_clock.set_paused(true)
+	var t0: float = main.ui_time
+	var f0: float = main.crt_pipeline.flicker_time
+	main._process(0.1)
+	if main.ui_time != t0 or main.crt_pipeline.flicker_time != f0:
+		bad.append("paused _process advanced ui_time or flicker_time")
+	rc.sim_clock.set_paused(false)
+
+	# Onboarding hold gates advance_motion & _update_crt_flicker.
+	main._onb_hold = "tabs"
+	main._process(0.1)
+	if main.ui_time != t0 or main.crt_pipeline.flicker_time != f0:
+		bad.append("_onb_hold _process advanced ui_time or flicker_time")
+	main._onb_hold = ""
+
+	# Full-screen modal gates advance_motion & _update_crt_flicker.
+	main.loop.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	main._process(0.1)
+	if main.ui_time != t0 or main.crt_pipeline.flicker_time != f0:
+		bad.append("modal _process advanced ui_time or flicker_time")
+	main.loop.overlay_state = M0Loop.OVERLAY_NONE
+
+	# Settings modal gates advance_motion & _update_crt_flicker.
+	main.settings_menu.open()
+	main._process(0.1)
+	if main.ui_time != t0 or main.crt_pipeline.flicker_time != f0:
+		bad.append("settings_menu _process advanced ui_time or flicker_time")
+	main.settings_menu.close()
+
+	# Unpaused, unheld, no modal -> advances motion and wraps flicker_time with fmod(..., TAU).
+	main._process(0.1)
+	if main.ui_time <= t0 or main.crt_pipeline.flicker_time <= f0:
+		bad.append("active _process did not advance ui_time/flicker_time")
+	main.crt_pipeline.flicker_time = TAU - 0.02
+	main.crt_pipeline.flicker_accum = 0.0
+	main.crt_pipeline.update_crt_flicker(0.05, main.settings)
+	if main.crt_pipeline.flicker_time < 0.0 or main.crt_pipeline.flicker_time >= TAU:
+		bad.append("crt_pipeline.flicker_time did not wrap into [0, TAU): %.4f" % main.crt_pipeline.flicker_time)
+
+	# refresh_map_layout suppresses 12 Hz motion-only redraw when paused or occluded.
+	main.map_view.refresh_map_layout(rc, main.hud, main.tactical_map, main.market_modal, main.fleet_panel, main.ticker_panel, 1.0, 0.0, 0.0, false)
+	var march_saved: float = main.map_view._map_last_ring_march
+	main.map_view.refresh_map_layout(rc, main.hud, main.tactical_map, main.market_modal, main.fleet_panel, main.ticker_panel, 1.0, 7.0, 0.25, true)
+	if not is_equal_approx(main.map_view._map_last_ring_march, march_saved):
+		bad.append("suppress_motion_redraw=true still updated _map_last_ring_march")
+	main.map_view.refresh_map_layout(rc, main.hud, main.tactical_map, main.market_modal, main.fleet_panel, main.ticker_panel, 1.0, 7.0, 0.25, false)
+	if not is_equal_approx(main.map_view._map_last_ring_march, 7.0):
+		bad.append("suppress_motion_redraw=false did not update _map_last_ring_march")
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_wave3_fast_keys_vistas_and_rival_archetypes() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.world = Barons.for_new_run()
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.loop.dock_at("mars")
+	main.hud.set_station("ceres")
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	main._refresh_readouts(true)
+	var bad: Array[String] = []
+
+	# 1. Idle frames skip header, map_status, and route_card evaluations.
+	var h0: int = main.chrome_view._header_eval_count
+	var ms0: int = main.map_view._route_card_view._map_status_eval_count
+	var rc0: int = main.map_view._route_card_view._route_card_eval_count
+	for _i in 5:
+		main._refresh_readouts(true)
+	if main.chrome_view._header_eval_count != h0:
+		bad.append("header re-evaluated on idle frames (%d -> %d)" % [h0, main.chrome_view._header_eval_count])
+	if main.map_view._route_card_view._map_status_eval_count != ms0:
+		bad.append("map_status re-evaluated on idle frames (%d -> %d)" % [ms0, main.map_view._route_card_view._map_status_eval_count])
+	if main.map_view._route_card_view._route_card_eval_count != rc0:
+		bad.append("route_card re-evaluated on idle frames (%d -> %d)" % [rc0, main.map_view._route_card_view._route_card_eval_count])
+
+	# 2. FleetPanelView idle cache-hit skips re-evaluation.
+	main.loop.set_tab(M0Loop.Tab.FLEET)
+	main._refresh_readouts(true)
+	var fl0: int = main.fleet_view._eval_count
+	for _i in 5:
+		main._refresh_readouts(true)
+	if main.fleet_view._eval_count != fl0:
+		bad.append("FleetPanelView re-evaluated on idle frames (%d -> %d)" % [fl0, main.fleet_view._eval_count])
+
+	# 3. ModalController idle cache-hit skips resolution_model().
+	main.loop.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	main._refresh_readouts(true)
+	var mr0: int = main.modal_ctrl._res_eval_count
+	for _i in 5:
+		main._refresh_readouts(true)
+	if main.modal_ctrl._res_eval_count != mr0:
+		bad.append("ModalController re-evaluated resolution_model on idle frames (%d -> %d)" % [mr0, main.modal_ctrl._res_eval_count])
+	main.loop.overlay_state = M0Loop.OVERLAY_NONE
+
+	# 4. Toast transform writes gated once settled (anim_step < 0).
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	main.toasts.clear()
+	main.toasts.push(ToastTray.KIND_FILLED, "BUY 10 ORE @ 50.0")
+	main._refresh_toasts()
+	main.toasts.toasts[0]["age"] = ToastTray.ANIM_SECONDS + 0.1
+	main._refresh_toasts()
+	var tw0: int = main.chrome_view._toast_transform_writes
+	for _i in 5:
+		main._refresh_toasts()
+	if main.chrome_view._toast_transform_writes != tw0:
+		bad.append("settled toast wrote transform on idle frames (%d -> %d)" % [tw0, main.chrome_view._toast_transform_writes])
+
+	# 5. Station vista cards wired when no crisis card is active (docked & transit), replaced by crisis.
+	main.loop.crisis_deck.active = []
+	main.loop.dock_at("mars")
+	main._refresh_readouts(true)
+	var art: HudKit.Plate = main._card["art"]
+	if not art.visible or art.texture != CardArt.texture("card_mars"):
+		bad.append("docked mars CardPanel did not display card_mars vista texture")
+	main.loop.dock_at("earth")
+	main._refresh_readouts(true)
+	if not art.visible or art.texture != CardArt.texture("card_earth"):
+		bad.append("docked earth CardPanel did not display card_earth vista texture")
+	rc.depart("ceres", main.loop.market)
+	main._refresh_readouts(true)
+	if not art.visible or art.texture != CardArt.texture("card_ceres"):
+		bad.append("transit->ceres CardPanel did not display card_ceres vista texture")
+	main.loop.crisis_deck.active = [{"uid": 99, "id": "localized_shortage", "kind": "shortage", "tier": "early", "name": "Localized Shortage", "text": "x", "band": "high", "station": "mars", "commodity": "ORE", "started_round": 1, "expires_round": 6, "rounds": 5, "effects": {"price_bps": 1000}}]
+	main._refresh_readouts(true)
+	if not art.visible or art.texture != CardArt.texture("localized_shortage"):
+		bad.append("active crisis did not replace station vista card art")
+
+	# 6. map_state_sig quantizes transit prog to 12 Hz via HudMotion.step_index.
+	var map_src: String = FileAccess.get_file_as_string("res://ui/tactical_map_view.gd")
+	if not map_src.contains("HudMotion.step_index(raw_prog, HudMotion.FPS)"):
+		bad.append("map_state_sig missing HudMotion.step_index quantization")
+	var dm_idx: int = map_src.find("func draw_map(")
+	var dm_end: int = map_src.find("\nfunc ", dm_idx + 1)
+	var dm_body: String = map_src.substr(dm_idx, dm_end - dm_idx) if dm_idx >= 0 else ""
+	if dm_body.contains("get_station_screen_pos("):
+		bad.append("draw_map() still calls get_station_screen_pos() instead of reusing discs")
+
+	# 7. Distinct rival archetypes.
+	if TacticalMapView.rival_archetype("kessler_freight") != FleetView.FREIGHTER:
+		bad.append("kessler_freight archetype mismatch")
+	if TacticalMapView.rival_archetype("blackwater_lines") != FleetView.INTERCEPTOR:
+		bad.append("blackwater_lines archetype mismatch")
+	if TacticalMapView.rival_archetype("ember_haulage") != FleetView.HAULER:
+		bad.append("ember_haulage archetype mismatch")
 
 	main.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

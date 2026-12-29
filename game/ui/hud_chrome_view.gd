@@ -51,10 +51,18 @@ var toast_rows: Array = []
 
 var _kit: HudKit = null
 var _sig: Dictionary = {}
+var _header_fast_key: Array = []
+var _header_eval_count: int = 0
+var _toast_last_anchor_top: float = -1.0
+var _toast_last_modal: bool = false
+var _toast_last_rm: bool = false
+var _toast_transform_writes: int = 0
 
 
 func clear_sig() -> void:
 	_sig.clear()
+	_header_fast_key = []
+	_toast_last_anchor_top = -1.0
 
 
 # --- Header: wordmark, paper tabs, stacked stat chips ---
@@ -86,6 +94,45 @@ func build_header(p_header_panel: Panel, kit: HudKit) -> void:
 
 
 func refresh_header(hud: OrbitalHUD, loop: M0Loop, onb_held: bool, round_pulse_timer: float, reduced_motion: bool) -> void:
+	var rc: RunController = hud.controller if hud != null else null
+	var clock_secs: int = 0
+	var stage_i: int = -1
+	var paused_now: bool = false
+	var speed_now: int = 0
+	var cr_now: int = 0
+	var debt_now: int = 0
+	if rc != null:
+		cr_now = rc.cr
+		if rc.sim_clock != null:
+			paused_now = rc.sim_clock.paused
+			speed_now = rc.sim_clock.speed
+		if rc.doomsday != null:
+			clock_secs = rc.doomsday.ticks_remaining / DoomsdayClock.DEFAULT_TICKS_PER_SECOND
+			stage_i = rc.doomsday.stage
+			debt_now = rc.doomsday.get_total_debt()
+	var pulsing: bool = round_pulse_timer > 0.0 and not reduced_motion
+	var rescue_pct: int = loop.rescue_clock_pct() if loop != null else 100
+	var fast_key: Array = [
+		rc.get_instance_id() if rc != null else 0,
+		cr_now,
+		debt_now,
+		paused_now,
+		speed_now,
+		onb_held,
+		stage_i,
+		clock_secs,
+		rescue_pct,
+		int(loop.tab) if loop != null else -1,
+		pulsing,
+		Loc.current(),
+		Palette.current(),
+		InputRemap.active_mode,
+		_kit.text_scale if _kit != null else 1.0,
+	]
+	if fast_key == _header_fast_key:
+		return
+	_header_fast_key = fast_key
+	_header_eval_count += 1
 	var h: Dictionary = hud.get_header_telemetry()
 	var secs: int = int(h["ticks_remaining"]) / DoomsdayClock.DEFAULT_TICKS_PER_SECOND
 	var stage: String = str(h["stage_name"])
@@ -93,12 +140,11 @@ func refresh_header(hud: OrbitalHUD, loop: M0Loop, onb_held: bool, round_pulse_t
 		[tr("HUD_CHIP_CREDITS"), Loc.group_digits(int(h["cr"]))],
 		[tr("HUD_CHIP_DEBT"), Loc.group_digits(int(h["total_debt"]))],
 		[tr("HUD_CHIP_SPEED"), tr("ONB_HELD") if onb_held else str(h["speed_label"])],
-		[tr("HUD_CHIP_DOOMSDAY") % Loc.stage(stage), "%d:%02d" % [secs / 60, secs % 60] + (" " + tr("HUD_CLOCK_SPEED") % loop.rescue_clock_pct() if loop.rescue_clock_pct() < 100 else "")],
+		[tr("HUD_CHIP_DOOMSDAY") % Loc.stage(stage), "%d:%02d" % [secs / 60, secs % 60] + (" " + tr("HUD_CLOCK_SPEED") % rescue_pct if rescue_pct < 100 else "")],
 	]
 	var tab_names: Array = []
 	for i in M0Loop.TAB_NAMES.size():
 		tab_names.append(Loc.tab(i))
-	var pulsing: bool = round_pulse_timer > 0.0 and not reduced_motion
 	if not HudKit.sig_changed(_sig, "header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current(), InputRemap.active_mode]):
 		return
 	wordmark_label.text = tr("HUD_TITLE")
@@ -533,12 +579,19 @@ func refresh_toasts(modal_has_focus: bool, text_scale: float, reduced_motion: bo
 	for t in live:
 		sig.append([t["kind"], t["text"]])
 	var relayout: bool = HudKit.sig_changed(_sig, "toasts", sig)
+	var anchor_changed: bool = not is_equal_approx(anchor_top, _toast_last_anchor_top) or modal_has_focus != _toast_last_modal or reduced_motion != _toast_last_rm
+	_toast_last_anchor_top = anchor_top
+	_toast_last_modal = modal_has_focus
+	_toast_last_rm = reduced_motion
 	var y: float = anchor_top
 	for i in toast_rows.size():
 		var r: Dictionary = toast_rows[i]
 		var host: Control = r["host"]
-		host.visible = i < live.size() and not modal_has_focus
-		if i >= live.size() or not host.visible:
+		var should_vis: bool = i < live.size() and not modal_has_focus
+		var vis_changed: bool = host.visible != should_vis
+		if vis_changed:
+			host.visible = should_vis
+		if i >= live.size() or not should_vis:
 			continue
 		var t: Dictionary = live[i]
 		var kind_l: Label = r["kind"]
@@ -548,7 +601,8 @@ func refresh_toasts(modal_has_focus: bool, text_scale: float, reduced_motion: bo
 		var frame: HudKit.Plate = r["frame"]
 		var shadow: HudKit.Plate = r["shadow"]
 		var style: Array = toast_kind_style(str(t["kind"]))
-		if relayout or host.size == Vector2.ZERO:
+		var did_layout: bool = relayout or host.size == Vector2.ZERO
+		if did_layout:
 			kind_l.text = tr(str(style[0]))
 			kind_l.add_theme_color_override("font_color", style[2])
 			chip.fill = style[1]
@@ -584,18 +638,27 @@ func refresh_toasts(modal_has_focus: bool, text_scale: float, reduced_motion: bo
 		if anchor_top > TOAST_TOP and y + host.size.y > HudLayout.VIEWPORT.y - 8.0:
 			host.visible = false
 			continue
-		host.position = Vector2(TOAST_RIGHT - frame.size.x - HudTheme.SHADOW_OFFSET.x, y)
-		# The design's stepped pop (filled, notice) and shake (rejected) while the toast is young.
-		host.pivot_offset = frame.size * 0.5
-		if reduced_motion:
-			host.scale = Vector2.ONE
-		else:
-			var step: int = ToastTray.anim_step(float(t["age"]))
-			if str(t["kind"]) == ToastTray.KIND_REJECTED:
-				host.scale = Vector2.ONE
-				host.position.x += ToastTray.shake_offset(step)
-			else:
-				host.scale = Vector2.ONE * ToastTray.pop_scale(step)
+		var step: int = -1 if reduced_motion else ToastTray.anim_step(float(t["age"]))
+		var last_step: int = int(host.get_meta("toast_anim_step", -99))
+		if did_layout or anchor_changed or vis_changed or step >= 0 or last_step != step:
+			var want_pos := Vector2(TOAST_RIGHT - frame.size.x - HudTheme.SHADOW_OFFSET.x, y)
+			var want_pivot: Vector2 = frame.size * 0.5
+			var want_scale: Vector2 = Vector2.ONE
+			if not reduced_motion:
+				if str(t["kind"]) == ToastTray.KIND_REJECTED:
+					want_pos.x += ToastTray.shake_offset(step)
+				else:
+					want_scale = Vector2.ONE * ToastTray.pop_scale(step)
+			if host.position != want_pos:
+				host.position = want_pos
+				_toast_transform_writes += 1
+			if host.pivot_offset != want_pivot:
+				host.pivot_offset = want_pivot
+				_toast_transform_writes += 1
+			if host.scale != want_scale:
+				host.scale = want_scale
+				_toast_transform_writes += 1
+			host.set_meta("toast_anim_step", step)
 		y += frame.size.y + TOAST_GAP
 
 

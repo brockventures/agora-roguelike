@@ -42,6 +42,7 @@ var board: Dictionary = {}
 var _board_dirty: bool = true
 var _board_fast_key_cache: Array = []
 var _board_eval_count: int = 0
+var _board_park_sig: Array = []
 
 ## Quantized 3-step trade fill flash on the order ticket.
 var _trade_flash_born: float = -1.0
@@ -54,6 +55,7 @@ var _sig: Dictionary = {}
 
 func clear_sig() -> void:
 	_sig.clear()
+	_board_park_sig = []
 
 
 func mark_dirty() -> void:
@@ -92,11 +94,15 @@ static func depth_bar_track(fill: Color) -> Color:
 static func park_below_map_status(p: Panel, ticker_panel: Panel, map_label: Label) -> void:
 	var min_y: float = HudLayout.MAP_RECT.position.y + 4.0
 	var max_h: float = maxf(64.0, ticker_panel.position.y - 6.0 - min_y)
-	p.size.y = minf(p.size.y, max_h)
+	var next_h: float = minf(p.size.y, max_h)
+	if not is_equal_approx(p.size.y, next_h):
+		p.size.y = next_h
 	var top: float = HudLayout.MAP_RECT.position.y + map_label.position.y + map_label.size.y + 8.0
 	var limit: float = ticker_panel.position.y - p.size.y - 6.0
 	var want_y: float = maxf(top, HudLayout.BOARD_RECT.position.y) if top <= limit else limit
-	p.position.y = clampf(want_y, min_y, maxf(min_y, limit))
+	var next_y: float = clampf(want_y, min_y, maxf(min_y, limit))
+	if not is_equal_approx(p.position.y, next_y):
+		p.position.y = next_y
 
 
 static func active_crises(loop: M0Loop) -> Array:
@@ -1012,6 +1018,7 @@ func card_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb
 		InputRemap.active_mode,
 		controller.docked_at,
 		controller.is_in_transit(),
+		str(controller.transit.get("destination", "")) if controller.is_in_transit() else "",
 		controller.cr,
 		debt,
 		controller.pending_bankruptcy,
@@ -1027,6 +1034,24 @@ func card_is_clean(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb
 	return not _card_dirty and card_fast_key(controller, hud, loop, onboarding, onb_hold, onb_shown_size, modal_has_focus, text_scale) == _card_fast_key_cache
 
 
+const VISTA_STATIONS: Array[String] = ["earth", "mars", "luna", "ceres"]
+
+
+## Station vista card id for normal docked/transit play when no crisis card is active (#263).
+static func vista_card_id(controller: RunController, hud: OrbitalHUD) -> String:
+	var st: String = ""
+	if controller != null:
+		if controller.is_in_transit():
+			st = str(controller.transit_info().get("destination", "")).strip_edges().to_lower()
+		else:
+			st = controller.docked_at.strip_edges().to_lower()
+	if not VISTA_STATIONS.has(st) and hud != null:
+		st = hud.active_station.strip_edges().to_lower()
+	if VISTA_STATIONS.has(st):
+		return "card_" + st
+	return ""
+
+
 func refresh_card(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onboarding: Onboarding, onb_hold: String, onb_shown_size: int, modal_has_focus: bool, text_scale: float, notes: Array) -> void:
 	var fast_key: Array = card_fast_key(controller, hud, loop, onboarding, onb_hold, onb_shown_size, modal_has_focus, text_scale)
 	if not _card_dirty and fast_key == _card_fast_key_cache:
@@ -1040,7 +1065,8 @@ func refresh_card(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onbo
 	var crisis_sig: Array = []
 	if not crisis.is_empty():
 		crisis_sig = [crisis.get("uid", 0), crisis["tier"], Loc.crisis_name(crisis), maxi(0, int(crisis["expires_round"]) - round_num), CrisisDeck.describe(crisis, true)]
-	if not _changed("card", [held, notes, crisis_sig, Loc.current(), InputRemap.active_mode]):
+	var vista_id: String = vista_card_id(controller, hud) if crisis.is_empty() else ""
+	if not _changed("card", [held, notes, crisis_sig, vista_id, Loc.current(), InputRemap.active_mode]):
 		return
 	_card_rebuild_count += 1
 	var w: float = card_panel.size.x - 2.0 * (HudLayout.BORDER + HudLayout.PAD)
@@ -1057,9 +1083,9 @@ func refresh_card(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onbo
 	var crisis_view: Dictionary = card["crisis"]
 	var notes_view: Dictionary = card["notes"]["view"]
 	var has_crisis: bool = not crisis.is_empty()
-	art.visible = has_crisis
 	(crisis_view["clip"] as Control).visible = has_crisis
 	if has_crisis:
+		art.visible = true
 		var art_h: float = 120.0 if text_scale < 1.1 else (100.0 if text_scale < 1.2 else 84.0)
 		art.position = Vector2(x0, y1)
 		art.size = Vector2(art_h * 4.0 / 3.0, art_h)
@@ -1099,10 +1125,26 @@ func refresh_card(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onbo
 		bd.size = Vector2(w, bh)
 		(crisis_view["content"] as Control).size = Vector2(w, eh + nh + bh)
 	else:
+		var vista_tex: Texture2D = CardArt.texture(vista_id) if vista_id != "" else null
+		art.visible = (vista_tex != null)
 		var notes_clip: Control = notes_view["clip"]
-		notes_clip.position = Vector2(x0, y1)
-		notes_clip.size = Vector2(w, maxf(0.0, bottom - y1))
-		notes_fill(card["notes"], notes, w, text_scale)
+		if vista_tex != null:
+			var vista_h: float = 120.0 if text_scale < 1.1 else (100.0 if text_scale < 1.2 else 84.0)
+			art.position = Vector2(x0, y1)
+			art.size = Vector2(vista_h * 4.0 / 3.0, vista_h)
+			art.texture = vista_tex
+			art.hatch = false
+			art.queue_redraw()
+			var al_v: Label = card["art_l"]
+			al_v.visible = false
+			var nx_v: float = x0 + art.size.x + 12.0
+			notes_clip.position = Vector2(nx_v, y1)
+			notes_clip.size = Vector2(x0 + w - nx_v, maxf(0.0, bottom - y1))
+			notes_fill(card["notes"], notes, notes_clip.size.x, text_scale)
+		else:
+			notes_clip.position = Vector2(x0, y1)
+			notes_clip.size = Vector2(w, maxf(0.0, bottom - y1))
+			notes_fill(card["notes"], notes, w, text_scale)
 
 
 # --- Market tab: the quote board (a paper panel over the map) ---
@@ -1161,10 +1203,16 @@ func board_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, te
 
 
 func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, ticker_panel: Panel, map_label: Label, text_scale: float) -> void:
+	var park_sig: Array = [
+		ticker_panel.position.y if ticker_panel != null else 0.0,
+		map_label.position.y if map_label != null else 0.0,
+		map_label.size.y if map_label != null else 0.0,
+	]
 	var fast_key: Array = board_fast_key(controller, hud, loop, text_scale)
 	if not _board_dirty and fast_key == _board_fast_key_cache:
-		park_below_map_status(market_modal, ticker_panel, map_label)
-		update_market_highlight()
+		if park_sig != _board_park_sig:
+			_board_park_sig = park_sig
+			park_below_map_status(market_modal, ticker_panel, map_label)
 		return
 	_board_dirty = false
 	_board_fast_key_cache = fast_key
@@ -1228,8 +1276,9 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 		entries.append(e)
 	var maker: String = Loc.maker_name(loop.market.maker_for(st), loop.market.world)
 	if not _changed("board", [entries, st, hud.active_commodity, maker, Palette.current(), Loc.current(), InputRemap.active_mode]):
-		park_below_map_status(market_modal, ticker_panel, map_label)
-		update_market_highlight()
+		if park_sig != _board_park_sig:
+			_board_park_sig = park_sig
+			park_below_map_status(market_modal, ticker_panel, map_label)
 		return
 	var p: Panel = market_modal
 	var b: Dictionary = board
@@ -1391,6 +1440,7 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 	ft.position = Vector2(x0, y + foot_gap)
 	ft.size = Vector2(w, fh)
 	p.size.y = y + foot_gap + fh + (6.0 if tight else 10.0)
+	_board_park_sig = park_sig
 	park_below_map_status(p, ticker_panel, map_label)
 	update_market_highlight()
 

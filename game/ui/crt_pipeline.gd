@@ -8,6 +8,7 @@ extends RefCounted
 ## CRT post-processing state (off by default since #105; shader & presets remain opt-in).
 const CRT_FLICKER_INTENSITY: float = 0.015
 const CRT_FLICKER_UPDATE_INTERVAL: float = 1.0 / 30.0
+const CRT_NEUTRAL_WARM_TINT: Color = Color(1.0, 0.985, 0.96, 1.0)
 const CRT_PRESET_GREEN_P31: String = "GREEN_P31"
 const CRT_PRESET_AMBER_P1: String = "AMBER_P1"
 const CRT_PRESET_CYAN_MIL_SPEC: String = "CYAN_MIL_SPEC"
@@ -21,6 +22,7 @@ const CRT_PRESET_TINTS: Dictionary = {
 
 var enabled: bool = false
 var preset: String = CRT_PRESET_GREEN_P31
+var _preset_explicit: bool = false
 var material: ShaderMaterial = null
 var flicker_time: float = 0.0
 var flicker_accum: float = 0.0
@@ -76,7 +78,7 @@ func update_crt_flicker(delta: float, settings: AccessibilitySettings) -> void:
 		return
 	flicker_accum += delta
 	if flicker_accum >= CRT_FLICKER_UPDATE_INTERVAL:
-		flicker_time += flicker_accum
+		flicker_time = fmod(flicker_time + flicker_accum, TAU)
 		flicker_accum = 0.0
 		material.set_shader_parameter("flicker_time", flicker_time)
 
@@ -93,7 +95,9 @@ func setup_crt_pipeline(
 	if material != null:
 		material.set_shader_parameter("enabled", enabled)
 		material.set_shader_parameter("flicker_intensity", 0.0 if rm else CRT_FLICKER_INTENSITY)
-		if CRT_PRESET_TINTS.has(preset):
+		if preset == CRT_PRESET_GREEN_P31 and not _preset_explicit:
+			material.set_shader_parameter("phosphor_tint", CRT_NEUTRAL_WARM_TINT)
+		elif CRT_PRESET_TINTS.has(preset):
 			material.set_shader_parameter("phosphor_tint", CRT_PRESET_TINTS[preset])
 	if rm or not enabled:
 		reset_crt_flicker()
@@ -132,5 +136,6 @@ func set_crt_preset(
 	if not CRT_PRESET_TINTS.has(up):
 		return false
 	preset = up
+	_preset_explicit = true
 	setup_crt_pipeline(container, sub_viewport, host, background, hud_container, settings)
 	return true

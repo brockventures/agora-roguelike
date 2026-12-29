@@ -71,7 +71,7 @@ func _parse_args() -> void:
 
 
 func _print_help() -> void:
-	print("""AGORA Roguelike — Steam Deck Physical Hardware Benchmark (#38)
+	print("""Short the Sun — Steam Deck Physical Hardware Benchmark (#38)
 Usage:
   godot --path game -s res://tools/benchmark_deck.gd [--headless] -- [options]
   ./run_demo.sh --deck --benchmark
@@ -85,9 +85,35 @@ Options:
 """)
 
 
+func _sample_phase(label: String, frame_count: int) -> Dictionary:
+	var proc_ms_samples: Array = []
+	var dc_samples: Array = []
+	for _f in range(frame_count):
+		await process_frame
+		proc_ms_samples.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
+		dc_samples.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	proc_ms_samples.sort()
+	var n: int = proc_ms_samples.size()
+	var sum_ms: float = 0.0
+	for v in proc_ms_samples:
+		sum_ms += float(v)
+	var sum_dc: float = 0.0
+	for v in dc_samples:
+		sum_dc += float(v)
+	return {
+		"phase": label,
+		"frames": n,
+		"avg_proc_ms": sum_ms / float(maxi(1, n)),
+		"median_proc_ms": float(proc_ms_samples[int(n * 0.50)]) if n > 0 else 0.0,
+		"p95_proc_ms": float(proc_ms_samples[int(n * 0.95)]) if n > 0 else 0.0,
+		"max_proc_ms": float(proc_ms_samples[n - 1]) if n > 0 else 0.0,
+		"avg_draw_calls": sum_dc / float(maxi(1, n)),
+	}
+
+
 func _run_benchmark() -> String:
 	print("============================================================")
-	print(" AGORA ROGUELIKE — STEAM DECK PHYSICAL HARDWARE BENCHMARK   ")
+	print(" SHORT THE SUN — STEAM DECK PHYSICAL HARDWARE BENCHMARK     ")
 	print("============================================================")
 
 	# --- 1. Resolution, Scaling, and Viewport Verification ---
@@ -170,6 +196,24 @@ func _run_benchmark() -> String:
 			if verbose:
 				print("Frame drop detected at frame %d: %.2f ms (proc=%.2f ms)" % [f, delta_ms, proc_ms])
 
+	# --- 3b. Tab.MARKET, Tab.FLEET, and Idle-Sleep Metrics (#263) ---
+	var sub_frames: int = maxi(10, mini(30, frames_to_sample / 6))
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main._refresh_readouts(true)
+	var market_metrics: Dictionary = await _sample_phase("tab_market", sub_frames)
+	main.loop.set_tab(M0Loop.Tab.FLEET)
+	main._refresh_readouts(true)
+	var fleet_metrics: Dictionary = await _sample_phase("tab_fleet", sub_frames)
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	rc.sim_clock.set_paused(true)
+	main._refresh_readouts(true)
+	var ui_t_before: float = main.ui_time
+	var idle_metrics: Dictionary = await _sample_phase("idle_sleep", sub_frames)
+	var idle_ui_time_delta: float = main.ui_time - ui_t_before
+	idle_metrics["ui_time_delta"] = idle_ui_time_delta
+	idle_metrics["sleep_gated"] = is_equal_approx(idle_ui_time_delta, 0.0)
+	rc.sim_clock.set_paused(false)
+
 	# --- 4. Statistical Aggregation ---
 	process_times_ms.sort()
 	var sample_count: int = process_times_ms.size()
@@ -237,6 +281,9 @@ func _run_benchmark() -> String:
 	print("Frame Drops (>18ms):  %d drops (%.2f%%)" % [frame_drops, (float(frame_drops) / float(sample_count)) * 100.0])
 	print("Draw Calls (Avg):     %.1f calls / frame" % avg_draw_calls)
 	print("Static Memory Footprint: %.2f MB" % static_mem_mb)
+	print("Tab.MARKET (Avg):     %.2f ms (max %.2f ms, %.1f dc)" % [float(market_metrics["avg_proc_ms"]), float(market_metrics["max_proc_ms"]), float(market_metrics["avg_draw_calls"])])
+	print("Tab.FLEET (Avg):      %.2f ms (max %.2f ms, %.1f dc)" % [float(fleet_metrics["avg_proc_ms"]), float(fleet_metrics["max_proc_ms"]), float(fleet_metrics["avg_draw_calls"])])
+	print("Idle Sleep (Paused):  %.2f ms (max %.2f ms, ui_dt=%.4f, gated=%s)" % [float(idle_metrics["avg_proc_ms"]), float(idle_metrics["max_proc_ms"]), float(idle_metrics["ui_time_delta"]), str(idle_metrics["sleep_gated"])])
 	print("------------------------------------------------------------")
 	print("Power & Battery (measured on the Deck, not modeled):")
 	print("  APU Power (amdgpu):   %s  (%d samples)" % [_fmt_w(apu_power_w), apu_power_samples.size()])
@@ -286,6 +333,11 @@ func _run_benchmark() -> String:
 				"headless": headless,
 				"passed": crit_fps
 			},
+			"workloads": {
+				"tab_market": market_metrics,
+				"tab_fleet": fleet_metrics,
+				"idle_sleep": idle_metrics,
+			},
 			"power_profiling": {
 				"apu_power_w": apu_power_w,
 				"system_power_w": system_power_w,
@@ -306,7 +358,10 @@ func _run_benchmark() -> String:
 			printerr("Warning: Could not open %s for writing." % out_path)
 
 	if main != null:
-		main.queue_free()
+		if main.get_parent() == root:
+			root.remove_child(main)
+		main.free()
+		main = null
 
 	return overall_status
 

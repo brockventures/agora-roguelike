@@ -24,8 +24,14 @@ var panel: Panel = null
 var nodes: Dictionary = {}
 var _kit: HudKit = null
 var _sig: Array = []
+var _fast_key: Array = []
+var _eval_count: int = 0
 var _hull_first: int = 0
 var _drydock_view: FleetDrydockView = FleetDrydockView.new()
+
+
+func clear_fast_key() -> void:
+	_fast_key = []
 
 
 func build(parent: Control, kit: HudKit) -> Panel:
@@ -176,9 +182,98 @@ func _changed(value: Array) -> bool:
 	return true
 
 
-func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
-	if panel == null or _kit == null:
-		return
+static func _accept_contract_bind_sig() -> Array:
+	var out: Array = []
+	if InputMap.has_action(M0Loop.ACT_ACCEPT_CONTRACT):
+		for ev in InputMap.action_get_events(M0Loop.ACT_ACCEPT_CONTRACT):
+			if ev is InputEventJoypadButton:
+				out.append(int((ev as InputEventJoypadButton).button_index))
+			elif ev is InputEventKey:
+				var ek := ev as InputEventKey
+				out.append(10000 + int(ek.physical_keycode if ek.physical_keycode != KEY_NONE else ek.keycode))
+	return out
+
+
+func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> bool:
+	if panel == null or _kit == null or rc == null or loop == null:
+		return false
+	var ship_fast: Array = []
+	for s in rc.ships:
+		if s is Dictionary:
+			var sd_s: Dictionary = s
+			ship_fast.append([str(sd_s.get("id", "")), int(sd_s.get("hull_value_cr", 0)), str(sd_s.get("archetype", "")), int(sd_s.get("hull_pct", -1)), int(sd_s.get("shield_pct", -1)), bool(sd_s.get("auxiliary", false)), str(sd_s.get("role", ""))])
+		else:
+			ship_fast.append(str(s))
+	var in_transit: bool = rc.is_in_transit()
+	var transit_org: String = str(rc.transit.get("origin", "")) if in_transit else ""
+	var transit_dst: String = str(rc.transit.get("destination", "")) if in_transit else ""
+	var transit_arr: int = int(rc.transit.get("arrive_tick", 0)) if in_transit else 0
+	var transit_delay: int = int(rc.transit.get("delay_rounds", 0)) if in_transit else 0
+	var debt_now: int = rc.doomsday.get_total_debt() if rc.doomsday != null else 0
+	var upg_sig_fast: int = rc.upgrades.tiers.hash() if rc.upgrades != null else 0
+	var ctr_active_n: int = rc.contracts.active.size() if rc.contracts != null else 0
+	var ctr_avail_n: int = rc.contracts.available.size() if rc.contracts != null else 0
+	var ctr_seq: int = rc.contracts.next_seq if rc.contracts != null else 0
+	var ctr_done: int = (rc.contracts.fulfilled_count + rc.contracts.expired_count) if rc.contracts != null else 0
+	var ctr_bind: Array = _accept_contract_bind_sig() if ctr_avail_n > 0 else []
+	var short_n: int = rc.short_desk.positions.size() if rc.short_desk != null else 0
+	var short_hash: int = rc.short_desk.positions.hash() if (rc.short_desk != null and short_n > 0) else 0
+	var sev_pts: int = rc.profile.severance_points if rc.profile != null else 0
+	var sel_hull: String = rc.profile.selected_hull if rc.profile != null else ""
+	var unlocked_hulls_n: int = rc.profile.unlocked_hulls.size() if rc.profile != null else 0
+	var mkt_ver: int = loop.hud.get_market_version() if loop.hud != null else 0
+	var active_com: String = loop.hud.active_commodity if loop.hud != null else ""
+	var order_qty: int = loop.hud.gamepad_focus.order_qty if (loop.hud != null and loop.hud.gamepad_focus != null) else 0
+	var fence_n: int = rc.fenced_lots.size()
+	var fast_key: Array = [
+		rc.get_instance_id(),
+		rc.get_current_round(),
+		rc.cr,
+		debt_now,
+		rc.cargo.hash(),
+		rc.cargo_capacity,
+		rc.docked_at,
+		in_transit,
+		transit_org,
+		transit_dst,
+		transit_arr,
+		transit_delay,
+		ship_fast,
+		rc.macro_regime,
+		rc.active_mandate,
+		rc.pending_bankruptcy,
+		rc.perk_modifiers.hash(),
+		upg_sig_fast,
+		ctr_active_n,
+		ctr_avail_n,
+		ctr_seq,
+		ctr_done,
+		ctr_bind,
+		fence_n,
+		short_n,
+		short_hash,
+		active_com,
+		order_qty,
+		sev_pts,
+		sel_hull,
+		unlocked_hulls_n,
+		mkt_ver,
+		loop.selected_hull(),
+		loop.upgrade_cursor,
+		loop.fleet_section,
+		loop.contract_cursor,
+		loop.credit_cursor,
+		loop.short_cursor,
+		loop.hull_select_cursor,
+		Palette.current(),
+		Loc.current(),
+		_kit.text_scale,
+		InputRemap.active_mode,
+	]
+	if fast_key == _fast_key:
+		return false
+	_fast_key = fast_key
+	_eval_count += 1
 	var cargo: Dictionary = rc.cargo
 	var manifest: Array = []
 	for c in Transit.COMMODITIES:
@@ -217,13 +312,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 		var sd_p: Dictionary = sd_pos_raw[sd_i]
 		sd_sel_sig = [sd_p.get("id", ""), sd_p.get("commodity", ""), sd_p.get("qty", 0), sd_p.get("entry_price", 0), sd_p.get("unrealized_pnl_cr", 0)]
 	var short_sig: Array = [sd.get("open_count", 0), sd.get("unrealized_pnl_cr", 0), sd.get("remaining_units", 0), sd.get("can_open", false), sd.get("can_cover", false), sd.get("commodity", ""), sd_sel_sig]
-	var ship_sig: Array = []
-	for s in rc.ships:
-		if s is Dictionary:
-			var sd_s: Dictionary = s
-			ship_sig.append([str(sd_s.get("id", "")), int(sd_s.get("hull_value_cr", 0)), str(sd_s.get("archetype", "")), int(sd_s.get("hull_pct", -1)), int(sd_s.get("shield_pct", -1)), bool(sd_s.get("auxiliary", false)), str(sd_s.get("role", ""))])
-		else:
-			ship_sig.append(str(s))
+	var ship_sig: Array = ship_fast
 	var status_sig: Array = [str(status.get("state", "")), str(status.get("station", "")), str(status.get("destination", "")), int(status.get("eta_rounds", 0))]
 	var cd_sig: Array = [bool(cd.get("can_borrow", false)), bool(cd.get("can_service", false)), int(cd.get("borrow_amount", 0)), int(cd.get("service_amount", 0)), int(cd.get("borrow_step", 0)), int(cd.get("total_debt", 0)), int(cd.get("headroom", 0))]
 	var fence_sig: Array = []
@@ -238,7 +327,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	var ctr_cursor: int = clampi(loop.contract_cursor, 0, maxi(0, station_offers.size() - 1))
 	var cr_cursor: int = clampi(loop.credit_cursor, 0, 1)
 	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale]):
-		return
+		return false
 
 	var p: Panel = panel
 	var tight: bool = text_scale > 1.0
@@ -297,6 +386,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 	ft.position = Vector2(x0 + w - ft_w, fy)
 	ft.size = Vector2(ft_w, foot_h)
 	p.size.y = fy + foot_h + (1.0 if tight else 3.0)
+	return true
 
 
 func _layout_header(rc: RunController, p: Panel, x0: float, w: float, tight: bool, regime_info: Dictionary = {}, mandate_info: Dictionary = {}) -> float:

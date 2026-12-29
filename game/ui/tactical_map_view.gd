@@ -31,6 +31,12 @@ const MAP_LABEL_LINE_GAP: float = MapLabelLayout.MAP_LABEL_LINE_GAP
 const DOCKED_RING_CLEARANCE_PX: float = MapLabelLayout.DOCKED_RING_CLEARANCE_PX
 ## Extra clearance beyond Sol's disc so the SOL tag clears its upper Dyson arc.
 const SOL_LABEL_CLEARANCE_PX: float = MapLabelLayout.SOL_LABEL_CLEARANCE_PX
+## Distinct visual hull archetypes for named rival trade fleets (#263).
+const RIVAL_ARCHETYPES: Dictionary = {
+	"kessler_freight": FleetView.FREIGHTER,
+	"blackwater_lines": FleetView.INTERCEPTOR,
+	"ember_haulage": FleetView.HAULER,
+}
 
 var _route_card_view: RouteCardView = RouteCardView.new()
 var _label_layout: MapLabelLayout = MapLabelLayout.new()
@@ -275,14 +281,15 @@ func map_state_sig(round_num: int, controller: RunController, hud: OrbitalHUD, m
 	var docked: String = controller.docked_at if controller != null else ""
 	var in_transit: bool = controller != null and controller.is_in_transit()
 	var rival_cnt: int = controller.world.rival_voyages().size() if (controller != null and controller.world != null) else 0
-	var prog: float = controller.get_round_progress() if (controller != null and (in_transit or rival_cnt > 0)) else 0.0
+	var raw_prog: float = controller.get_round_progress() if (controller != null and (in_transit or rival_cnt > 0)) else 0.0
+	var prog_step: int = HudMotion.step_index(raw_prog, HudMotion.FPS) if (in_transit or rival_cnt > 0) else 0
 	var rescue_site: String = ""
 	if controller != null and controller.rescue != null and controller.rescue.is_open():
 		rescue_site = str(controller.rescue.current().get("site", ""))
 	var card_plate: Control = route_card.get("plate")
 	return [
 		round_num,
-		prog,
+		prog_step,
 		docked,
 		hud.active_station if hud != null else "",
 		hud.active_lane if hud != null else "",
@@ -310,13 +317,13 @@ func map_state_sig(round_num: int, controller: RunController, hud: OrbitalHUD, m
 
 ## Computes map layout and positions the route card OUTSIDE draw_map(), then queues
 ## a map redraw only when map state or the 12 FPS ring march actually changed.
-func refresh_map_layout(controller: RunController, hud: OrbitalHUD, tactical_map: SolTacticalMap, market_modal: Panel, fleet_panel: Panel, ticker_panel: Panel, text_scale: float, march: float, pulse: float) -> void:
+func refresh_map_layout(controller: RunController, hud: OrbitalHUD, tactical_map: SolTacticalMap, market_modal: Panel, fleet_panel: Panel, ticker_panel: Panel, text_scale: float, march: float, pulse: float, suppress_motion_redraw: bool = false) -> void:
 	if tactical_map == null or map_panel == null:
 		return
 	var round_num: int = controller.get_current_round() if controller != null else 0
 	var sig: Array = map_state_sig(round_num, controller, hud, market_modal, fleet_panel, ticker_panel, text_scale)
 	var has_beacon: bool = controller != null and (controller.docked_at != "" or controller.is_in_transit())
-	var motion_changed: bool = not is_equal_approx(march, _map_last_ring_march) or (has_beacon and not is_equal_approx(pulse, _map_last_pulse_phase))
+	var motion_changed: bool = (not suppress_motion_redraw) and (not is_equal_approx(march, _map_last_ring_march) or (has_beacon and not is_equal_approx(pulse, _map_last_pulse_phase)))
 	var layout_changed: bool = map_dirty or sig != _map_layout_sig
 	if layout_changed:
 		map_dirty = false
@@ -352,8 +359,10 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 		var ring_color: Color = HudTheme.RUST if ring_active else HudTheme.INK
 		if st == "luna":
 			continue  # Luna orbits Earth: no ring of its own at all
-		var pos_m: Vector2 = tactical_map.get_station_screen_pos(st, round_num)
-		draw_orbit(pos_m.distance_to(SolTacticalMap.MAP_CENTER), ring_color, Vector2(discs[st]), ring_active)
+		var body_pos: Vector2 = Vector2(discs[st])
+		var d_ell: Vector2 = body_pos - center
+		var orbit_r: float = Vector2(d_ell.x / HudLayout.MAP_STRETCH.x, d_ell.y / HudLayout.MAP_STRETCH.y).length()
+		draw_orbit(orbit_r, ring_color, body_pos, ring_active)
 	# Lane pass: route preview, rival lanes and player transit lane stay under planets/labels.
 	var plan: Dictionary = route_card_plan(controller, loop, hud, market_modal)
 	if not plan.is_empty() and discs.has(hud.active_station) and discs.has(controller.docked_at):
@@ -421,6 +430,12 @@ func free_tag_pos(hull: Vector2, w: float, font: Font, fs: int, discs: Dictionar
 	return _label_layout.free_tag_pos(hull, w, font, fs, discs, placed, ticker_panel, docked)
 
 
+static func rival_archetype(fleet_id: String) -> String:
+	if RIVAL_ARCHETYPES.has(fleet_id):
+		return str(RIVAL_ARCHETYPES[fleet_id])
+	return FleetView.FREIGHTER if fleet_id.begins_with("baron") else FleetView.SCOUT
+
+
 ## Rival fleets in flight (Epic 3 task 10): a thin dashed slate lane, a small bone hull
 ## with an ink contour, and the fleet's short tag where the layout found room for it. The
 ## player's own ship is drawn after, so it stays on top where lanes cross.
@@ -433,7 +448,7 @@ func draw_rival_fleets(layout: Dictionary, text_scale: float, hide_labels: bool 
 		var end_pt: Vector2 = Vector2(v["end"])
 		var heading: float = (end_pt - start_pt).angle() + PI * 0.5
 		var hull_pos: Vector2 = Vector2(v["hull"])
-		var arch: String = FleetView.FREIGHTER if str(v.get("fleet", "")).begins_with("baron") else FleetView.SCOUT
+		var arch: String = rival_archetype(str(v.get("fleet", "")))
 		if not MapIcons.draw_vessel(map_panel, arch, hull_pos, heading, 18.0):
 			HudTheme.draw_flat_disc(map_panel, hull_pos, 6.0, HudTheme.BONE, HudTheme.INK)
 		if not hide_labels and v["spot"] != null and not (board_local.size != Vector2.ZERO and board_local.has_point(hull_pos)):
