@@ -118,8 +118,9 @@ func test_holding_the_pipeline_stock_at_the_anchor_corners_it() -> String:
 	var ev: Array = _boundary(c, 2)
 	if not _kinds(ev, ARES).has("lever_corner") or int(Levers.corners(w, ARES).get("ORE", 0)) != 1:
 		return "60 units did not corner it: %s %s" % [str(_kinds(ev)), str(s.scratch)]
-	# The first 100 units of cover come out of Ares's own stock (300 ORE): treasury untouched.
-	if int(s.inventory["ORE"]) != 200 or s.treasury_cr != 60000 or s.debt_cr != 0:
+	# The first 100 units of cover come out of Ares's own stock (300 ORE): only 2 rounds of upkeep left treasury.
+	var upkeep: int = int(w.def(ARES)["upkeep_cr_per_round"])
+	if int(s.inventory["ORE"]) != 200 or s.treasury_cr != 60000 - 2 * upkeep or s.debt_cr != 0:
 		return "stock-first cover wrong: %s" % str(s.to_dict())
 	# The book shows the squeeze: ask +50%, ask depth thinned, bids untouched.
 	var mods: Array = w.market_mods()
@@ -151,20 +152,21 @@ func test_the_cover_drains_stock_then_treasury_then_becomes_debt() -> String:
 	var s: BaronState = w.state(ARES)
 	rc.cargo = {"ORE": 100}
 	var squeezed: int = int(round(16.5 * 100.0)) * 15000 / 10000 * 100 / 100  # cents per unit x100 units / 100 = CR for 100 units
+	var upkeep: int = int(w.def(ARES)["upkeep_cr_per_round"])
 	for r in range(1, 4):
 		_boundary(c, r)
-	if int(s.inventory["ORE"]) != 0 or s.treasury_cr != 60000:
+	if int(s.inventory["ORE"]) != 0 or s.treasury_cr != 60000 - 3 * upkeep:
 		return "three rounds of stock-first cover left %s" % str(s.to_dict())
 	_boundary(c, 4)
-	if s.treasury_cr != 60000 - squeezed:
-		return "a bought round cost %d, want %d" % [60000 - s.treasury_cr, squeezed]
+	if s.treasury_cr != 60000 - squeezed - 4 * upkeep:
+		return "a bought round cost %d, want %d" % [60000 - s.treasury_cr, squeezed + 4 * upkeep]
 	if Levers.cover_cost(w, ARES, "ORE")["cost"] != squeezed:
 		return "cover_cost disagrees"
 	# A treasury that cannot pay puts the rest on credit: debt, never a negative treasury.
 	s.treasury_cr = 1000
 	var ev: Array = _boundary(c, 5)
-	if s.treasury_cr != 0 or s.debt_cr != squeezed - 1000:
-		return "unpaid cover not in debt: treasury %d debt %d" % [s.treasury_cr, s.debt_cr]
+	if s.treasury_cr != 0 or s.debt_cr != squeezed - 1000 + upkeep:
+		return "unpaid cover not in debt: treasury %d debt %d (want %d)" % [s.treasury_cr, s.debt_cr, squeezed - 1000 + upkeep]
 	var unpaid: bool = false
 	for e in ev:
 		if str(e["kind"]) == "lever_corner" and int(e["unpaid"]) == squeezed - 1000:
@@ -535,14 +537,14 @@ func test_tender_offers_need_the_perk_and_buy_the_public_float_at_a_premium() ->
 	var s: BaronState = w.state(ARES)
 	_boundary(c, 1)
 	var o: Dictionary = Takeover.tender_offer(w, ARES, rc)
-	# NAV: (60000 + half the stock marked at 300 x 19.25 + 200 x 21.2) / 1000 = 65; x 150% = 97.
-	if int(o.get("qty", 0)) != 50 or int(o.get("px", 0)) != 97:
+	# NAV after 1 round of 400 upkeep: (59600 + half the stock marked at 300 x 19.25 + 200 x 21.2) / 1000 = 64; x 150% = 96.
+	if int(o.get("qty", 0)) != 50 or int(o.get("px", 0)) != 96:
 		return "tender offer %s" % str(o)
 	if Takeover.public_float(w, ARES) != 400:
 		return "public float %d, want 400 (1000 - 600 treasury)" % Takeover.public_float(w, ARES)
 	var t0: int = s.treasury_cr
 	var r: Dictionary = w.tender_shares(rc, "mars", 50)
-	if not bool(r["ok"]) or int(r["n"]) != 50 or int(r["cost"]) != 50 * 97 or rc.cr != 100000 - 50 * 97:
+	if not bool(r["ok"]) or int(r["n"]) != 50 or int(r["cost"]) != 50 * 96 or rc.cr != 100000 - 50 * 96:
 		return "tender: %s cr %d" % [str(r), rc.cr]
 	# The cash goes to the sellers, not the treasury; the treasury's shares are untouched.
 	if s.treasury_cr != t0 or s.treasury_shares != 600 or int(s.shares["player"]) != 50:
@@ -702,7 +704,7 @@ func test_the_credit_key_extends_the_line_and_a_refusal_says_why() -> String:
 	w.state(ARES).treasury_cr = 1000
 	if not lp.dispatch_action(M0Loop.ACT_CREDIT) or rc.cr != 90000:
 		return "the key did not extend the line: '%s'" % lp.last_credit_reason
-	if not _any(_texts(c["hud"]), "takes your credit line: 10000 CR at 20%, 12000 CR due round 5"):
+	if not _any(_texts(c["hud"]), "takes your credit line: 10,000 CR at 20%, 12,000 CR due round 5"):
 		return "no acceptance headline: %s" % str(_texts(c["hud"]))
 	if lp.dispatch_action(M0Loop.ACT_CREDIT) or lp.last_credit_reason != "OPEN":
 		return "a second line: '%s'" % lp.last_credit_reason
@@ -766,7 +768,7 @@ func test_the_sidebar_notes_follow_the_levers() -> String:
 	var texts: Array = []
 	for n in lp.lever_notes("mars"):
 		texts.append(str(n["text"]))
-	for want in ["MARGIN PRESSURE", "ORE PRESSURE -20%", "CREDIT LINE OFFER", "10000 CR @ 20%, DUE IN 5 RDS", "G / R3 EXTENDS THE LINE"]:
+	for want in ["MARGIN PRESSURE", "ORE PRESSURE -20%", "CREDIT LINE OFFER", "10,000 CR @ 20%, DUE IN 5 RDS", "G / R3 EXTENDS THE LINE"]:
 		if not texts.has(want):
 			return "missing row '%s' in %s" % [want, str(texts)]
 	if not str(texts[texts.find("MARGIN PRESSURE") + 1]).begins_with("COLLATERAL ") or not texts.any(func(t): return str(t).ends_with("CALL BELOW 105%")):
@@ -775,7 +777,7 @@ func test_the_sidebar_notes_follow_the_levers() -> String:
 	texts = []
 	for n in lp.lever_notes("mars"):
 		texts.append(str(n["text"]))
-	if not texts.has("CREDIT LINE") or not texts.has("OWES YOU 12000 CR, DUE RD 6"):
+	if not texts.has("CREDIT LINE") or not texts.has("OWES YOU 12,000 CR, DUE RD 6"):
 		return "open-line rows: %s" % str(texts)
 	w.state(ARES).holder = "player"
 	if not lp.lever_notes("mars").is_empty() or lp.lever_tag("mars", "ORE") != "":
@@ -794,12 +796,12 @@ func test_the_shares_key_tenders_when_no_lot_is_on_offer() -> String:
 	var rows: Array = []
 	for n in lp.lever_notes("mars"):
 		rows.append(str(n["text"]))
-	for want in ["TENDER OFFER", "TENDER: 50 SHARES @ 97 CR", "YOU HOLD 0 OF 451 SHARES", "F / L3 BUYS THE LOT"]:
+	for want in ["TENDER OFFER", "TENDER: 50 SHARES @ 96 CR", "YOU HOLD 0 OF 451 SHARES", "F / L3 BUYS THE LOT"]:
 		if not rows.has(want):
 			return "missing '%s' in %s" % [want, str(rows)]
 	if not lp.dispatch_action(M0Loop.ACT_SHARES) or int(w.state(ARES).shares["player"]) != 50:
 		return "the key did not tender: '%s'" % lp.last_shares_reason
-	if not _any(_texts(c["hud"]), "You tender for 50 ARES HEAVY shares at 97 CR each: 50 of 451 held"):
+	if not _any(_texts(c["hud"]), "You tender for 50 ARES HEAVY shares at 96 CR each: 50 of 451 held"):
 		return "no tender headline: %s" % str(_texts(c["hud"]))
 	if lp.dispatch_action(M0Loop.ACT_SHARES):
 		return "a second tender in the same round"
@@ -821,7 +823,7 @@ func test_the_lever_headlines_read_well() -> String:
 	lp._post_baron_event({"kind": "credit_repaid", "baron": ARES, "due": 12000})
 	lp._post_baron_event({"kind": "credit_default", "baron": ARES, "due": 12000})
 	var t: Array = _texts(c["hud"])
-	for want in ["ARES HEAVY is cornered on ORE: 100 units of cover from stock, 0 CR bought at the squeeze", "ARES HEAVY cannot pay for its cover: 475 CR added to its debt", "the ORE corner ends", "ARES HEAVY margin call: 90 units sold at a haircut for 650 CR, 2350 CR written off as debt", "repays your credit line: 12000 CR", "defaults on your credit line: 12000 CR added to its debt, your claim"]:
+	for want in ["ARES HEAVY is cornered on ORE: 100 units of cover from stock, 0 CR bought at the squeeze", "ARES HEAVY cannot pay for its cover: 475 CR added to its debt", "the ORE corner ends", "ARES HEAVY margin call: 90 units sold at a haircut for 650 CR, 2,350 CR written off as debt", "repays your credit line: 12,000 CR", "defaults on your credit line: 12,000 CR added to its debt, your claim"]:
 		if not _any(t, want):
 			return "missing headline '%s' in %s" % [want, str(t)]
 	return "ok"
@@ -937,4 +939,23 @@ func test_the_same_lever_run_hashes_the_same_twice() -> String:
 		return "the same lever run hashed twice differently"
 	if _session(7).state_hash() == a.state_hash():
 		return "two seeds hashed alike"
+	return "ok"
+
+
+func test_open_credit_books_due_in_debt_cr_immediately_and_avoids_double_count() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	var s: BaronState = w.state(ARES)
+	s.treasury_cr = 5000
+	var r: Dictionary = w.open_credit(rc, "mars")
+	if not bool(r["ok"]):
+		return "open_credit refused: %s" % str(r)
+	if s.debt_cr != 12000 or int(Takeover.claims(w, ARES).get("player", 0)) != 12000:
+		return "open_credit did not book due in debt_cr/claims: debt=%d claims=%s" % [s.debt_cr, str(Takeover.claims(w, ARES))]
+	# Maturity default must not double-count due.
+	for rd in range(1, 6):
+		_boundary(c, rd)
+	if int(Takeover.claims(w, ARES).get("player", 0)) != 12000 or s.debt_cr != 12000:
+		return "default double-counted credit debt: debt=%d claims=%s" % [s.debt_cr, str(Takeover.claims(w, ARES))]
 	return "ok"

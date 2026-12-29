@@ -130,8 +130,9 @@ func test_hoarding_thins_the_ask_and_buys_stock_with_treasury() -> String:
 	var bought: int = int(st.inventory["FUEL"]) - inv0
 	if bought < 36 or bought > 40:
 		return "Titan stocked %d units, want about hoard_cap_qty (40)" % bought
-	if cr0 - st.treasury_cr != bought * 25:
-		return "paid %d CR for %d units at 25 base" % [cr0 - st.treasury_cr, bought]
+	var upkeep: int = int(w.def(TITAN)["upkeep_cr_per_round"])
+	if cr0 - st.treasury_cr != bought * 25 + upkeep:
+		return "paid %d CR for %d units at 25 base + %d upkeep" % [cr0 - st.treasury_cr, bought, upkeep]
 	# The mod shows in the reseeded book: about `bought` fewer units on the ask.
 	var m: StationMarket = c["market"]
 	var left: int = 0
@@ -178,7 +179,8 @@ func test_stock_reaching_the_corner_line_corners_the_book() -> String:
 	if _kinds(events).count("corner") != 1:
 		return "the corner was announced %d times" % _kinds(events).count("corner")
 	var mods: Array = w.market_mods().filter(func(m): return str(m.get("station", "")) == "ceres" and str(m.get("commodity", "")) == "FUEL" and m.has("price_bps"))
-	if mods.size() != 1 or int(mods[0]["price_bps"]) != 2500 or int(mods[0]["ask_depth_bps"]) != 4000:
+	var want_bid_bps: int = TitanCryoHydro.corner_bid_bps(w, TITAN, "FUEL")
+	if mods.size() != 1 or int(mods[0]["price_bps"]) != want_bid_bps or int(mods[0].get("ask_price_bps", 0)) != 2500 - want_bid_bps or int(mods[0]["ask_depth_bps"]) != 4000:
 		return "corner mod wrong: %s" % str(mods)
 	var lad: Dictionary = (c["market"] as StationMarket).ladder("ceres", "FUEL", 1)
 	# Base FUEL at Ceres 24.5: a corner lifts the mid ~25% over an unmodified book.
@@ -539,4 +541,68 @@ func test_continue_equals_uninterrupted_in_the_middle_of_a_hoard() -> String:
 		var r := _continue_equal(sd, true)
 		if r != "ok":
 			return r
+	return "ok"
+
+
+func test_food_corner_does_not_flicker_under_normal_spoilage() -> String:
+	var c := _ctx()
+	var w: Barons = c["world"]
+	_eat(c, "FOOD", 70)
+	_round(c, 1)
+	var r: int = _until_phase(c, "cornered", 1, "FOOD")
+	if _phase(c, "FOOD") != "cornered":
+		return "FOOD never cornered"
+	w.state(TITAN).scratch["hoard"]["FOOD"]["hold"] = 30
+	w.state(TITAN).inventory["FOOD"] = 300
+	# Across 3 consecutive rounds of 5% spoilage (300->285->271->258 >= 240), stay cornered.
+	for step in 3:
+		r += 1
+		_round(c, r)
+		if _phase(c, "FOOD") != "cornered":
+			return "FOOD flickered to '%s' on step %d with inventory %d (exit floor %d)" % [_phase(c, "FOOD"), step + 1, int(w.state(TITAN).inventory["FOOD"]), TitanCryoHydro.corner_exit_qty(300)]
+	return "ok"
+
+
+func test_release_lasts_exactly_release_rounds_before_idle() -> String:
+	var c := _ctx()
+	_start(c)
+	var rel_start: int = _until_phase(c, "releasing", 1)
+	if _phase(c, "FUEL") != "releasing":
+		return "FUEL never entered releasing"
+	var rel_rounds: int = 1
+	var r: int = rel_start
+	for _i in 6:
+		r += 1
+		_round(c, r)
+		if _phase(c, "FUEL") == "releasing":
+			rel_rounds += 1
+		else:
+			break
+	if rel_rounds != 2:
+		return "expected release_rounds == 2, observed %d rounds in releasing" % rel_rounds
+	if _phase(c, "FUEL") != "":
+		return "expected idle after releasing, got '%s'" % _phase(c, "FUEL")
+	return "ok"
+
+
+func test_corner_premium_is_asymmetric_and_blocks_self_dumping() -> String:
+	for com in ["FUEL", "FOOD"]:
+		var c := _ctx()
+		var m: StationMarket = c["market"]
+		var normal_ask: float = float(m.ladder("ceres", com, 1)["best_ask"])
+		var plain := StationMarket.new(["ceres"])
+		var plain_bid: float = float(plain.ladder("ceres", com, 1)["best_bid"])
+		var plain_ask: float = float(plain.ladder("ceres", com, 1)["best_ask"])
+		_eat(c, com, 70)
+		_round(c, 1)
+		_until_phase(c, "cornered", 1, com)
+		if _phase(c, com) != "cornered":
+			return "%s never cornered" % com
+		var lad: Dictionary = m.ladder("ceres", com, 1)
+		if float(lad["best_bid"]) >= normal_ask:
+			return "%s cornered bid %.1f >= normal Ceres ask %.1f (self-dump loop!)" % [com, float(lad["best_bid"]), normal_ask]
+		if float(lad["best_bid"]) <= plain_bid:
+			return "%s cornered bid %.1f did not lift over plain bid %.1f" % [com, float(lad["best_bid"]), plain_bid]
+		if float(lad["best_ask"]) < plain_ask * 1.2:
+			return "%s cornered ask %.1f lost full corner premium over plain %.1f" % [com, float(lad["best_ask"]), plain_ask]
 	return "ok"

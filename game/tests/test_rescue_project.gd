@@ -439,3 +439,32 @@ func test_rescues_completed_defaults_to_zero_and_is_saved_only_above_zero() -> S
 	if MetaProfile.from_dict({"rescues_completed": "x"}).rescues_completed != 0:
 		return "junk should read 0"
 	return "ok"
+
+
+func test_phase4_exempts_fuel_from_ceres_embargo_and_validates_exemptions() -> String:
+	var p := _proj()
+	p.phase = 3  # Phase 4: ignition_array at ceres
+	var mods: Array = p.embargo_mods()
+	for m in mods:
+		if str(m.get("station", "")) == "ceres" and str(m.get("commodity", "")) == "FUEL":
+			return "FUEL must be exempt from Phase 4 Ceres embargo: %s" % str(mods)
+	if mods != [
+		{"station": "ceres", "commodity": "MACHINERY", "ask_depth_bps": 0},
+		{"station": "ceres", "commodity": "ORE", "ask_depth_bps": 0},
+	]:
+		return "unexpected Phase 4 embargo mods: %s" % str(mods)
+	# Phase 2 at earth still embargoes FUEL.
+	p.phase = 1
+	var p2: Array = p.embargo_mods()
+	if not p2.any(func(m): return str(m.get("station", "")) == "earth" and str(m.get("commodity", "")) == "FUEL"):
+		return "Phase 2 earth FUEL embargo should remain active: %s" % str(p2)
+	# Validator rejects bad embargo_exempt values.
+	var bad: Dictionary = RescueProject.load_data()
+	bad["phases"][3]["embargo_exempt"] = ["UNOBTAINIUM"]
+	if RescueProject.validate(bad).is_empty():
+		return "validator accepted unknown embargo_exempt commodity"
+	var bad2: Dictionary = RescueProject.load_data()
+	bad2["phases"][3]["embargo_exempt"] = "FUEL"
+	if RescueProject.validate(bad2).is_empty():
+		return "validator accepted non-array embargo_exempt"
+	return "ok"

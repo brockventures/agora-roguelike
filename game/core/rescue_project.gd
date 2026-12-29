@@ -185,9 +185,16 @@ func embargo_mods() -> Array:
 	var needs = ph.get("needs", {})
 	if not (needs is Dictionary):
 		return out
+	var exempt: Array = []
+	var raw_exempt = ph.get("embargo_exempt", [])
+	if raw_exempt is Array:
+		for ex in raw_exempt:
+			exempt.append(str(ex))
 	var keys: Array = needs.keys()
 	keys.sort()
 	for c in keys:
+		if exempt.has(str(c)):
+			continue
 		out.append({"station": str(ph.get("site", "")), "commodity": str(c), "ask_depth_bps": 0})
 	return out
 
@@ -409,6 +416,14 @@ static func validate(d: Dictionary) -> Array:
 					errs.append("%s: needs.%s is not a commodity" % [where, str(c)])
 				elif not _is_int(needs[c]) or int(needs[c]) <= 0:
 					errs.append("%s: needs.%s must be a positive whole number" % [where, str(c)])
+		if ph.has("embargo_exempt"):
+			var ex = ph.get("embargo_exempt", null)
+			if not (ex is Array):
+				errs.append("%s: embargo_exempt must be an array" % where)
+			else:
+				for ec in ex:
+					if not Transit.COMMODITIES.has(str(ec)):
+						errs.append("%s: embargo_exempt.%s is not a commodity" % [where, str(ec)])
 		if not _is_int(ph.get("cr", null)) or int(ph["cr"]) < 0:
 			errs.append("%s: cr must be a whole number >= 0" % where)
 		var kb = ph.get("keep_bps", null)

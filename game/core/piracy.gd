@@ -618,6 +618,120 @@ func recent_raids(since_round: int = 0, limit: int = 20) -> Array[Dictionary]:
 		res = res.slice(0, limit)
 	return res
 
+## Returns an interactive escort quote for hiring security on a departure.
+static func escort_quote(commodity: String, qty: int, available_cr: int = 0, hold_value: Variant = null) -> Dictionary:
+	var val: int = int(hold_value) if hold_value != null else cargo_value(commodity, qty)
+	var fee: int = int(float(val) * ESCORT_PCT)
+	return {
+		"cargo_value": val,
+		"fee": fee,
+		"cut_bps": int(round(ESCORT_CUT * 10000.0)),
+		"affordable": fee >= 0 and available_cr >= fee,
+	}
+
+## Returns a pending raid demand by transit_id (or latest pending demand for agent_id), {} if none.
+func pending_demand(transit_id: String = "", agent_id: String = "") -> Dictionary:
+	if not transit_id.is_empty():
+		var row = _raids.get(transit_id, null)
+		if row is Dictionary and str(row.get("status", "")) == "pending":
+			if agent_id.is_empty() or str(row.get("agent_id", "")) == agent_id:
+				return (row as Dictionary).duplicate(true)
+		return {}
+	for r in recent_raids(0, _raids.size()):
+		if str(r.get("status", "")) == "pending":
+			if agent_id.is_empty() or str(r.get("agent_id", "")) == agent_id:
+				return r.duplicate(true)
+	return {}
+
+## True while there is at least one unresolved pending pirate demand.
+func has_pending_demand(agent_id: String = "") -> bool:
+	return not pending_demand("", agent_id).is_empty()
+
+## Builds interactive resolution options (Pay / Surrender / Fight) for a pending demand.
+func resolution_options(transit_id: String, available_cr: int = 0) -> Dictionary:
+	var row: Dictionary = pending_demand(transit_id)
+	if row.is_empty():
+		return {}
+	var ransom: int = int(row["ransom"])
+	var surrender_qty: int = int(row["surrender_qty"])
+	var loss_base: int = int(row.get("manifest_qty", row["cargo_qty"]))
+	var fight_loss_qty: int = int(float(loss_base) * FIGHT_LOSS)
+	var can_pay: bool = available_cr >= ransom
+	return {
+		"transit_id": transit_id,
+		"agent_id": str(row["agent_id"]),
+		"commodity": str(row["commodity"]),
+		"ransom": ransom,
+		"surrender_qty": surrender_qty,
+		"escorted": int(row.get("escorted", 0)) == 1,
+		"choices": {
+			"pay": {
+				"enabled": can_pay,
+				"cost_cr": ransom,
+				"reason": "" if can_pay else "insufficient_credits",
+			},
+			"surrender": {
+				"enabled": true,
+				"loss_qty": surrender_qty,
+				"fenced_at": FENCE_STATION,
+				"reason": "",
+			},
+			"fight": {
+				"enabled": true,
+				"escape_bps": int(round(FIGHT_ESCAPE * 10000.0)),
+				"loss_qty": fight_loss_qty,
+				"delay_rounds": FIGHT_DELAY.duplicate(),
+				"reason": "",
+			},
+		},
+	}
+
+## Interactive wrapper: settle pending demand by paying ransom.
+func pay_ransom(agent_id: String, transit_id: String, available_cr: int = 1000000) -> Dictionary:
+	return respond(agent_id, transit_id, "pay", available_cr)
+
+## Interactive wrapper: settle pending demand by surrendering cargo.
+func surrender_cargo(agent_id: String, transit_id: String) -> Dictionary:
+	return respond(agent_id, transit_id, "surrender")
+
+## Interactive wrapper: settle pending demand by fighting raiders.
+func fight_raiders(agent_id: String, transit_id: String) -> Dictionary:
+	return respond(agent_id, transit_id, "fight")
+
+## Applies a piracy_respond_ok payload cleanly to a RunController (credits, cargo, delay).
+static func apply_resolution(rc: RunController, resolution: Dictionary) -> Dictionary:
+	if rc == null or str(resolution.get("kind", "")) != "piracy_respond_ok":
+		return {"ok": false, "cr_taken": 0, "qty_taken": 0, "delay": 0, "status": ""}
+	var row: Dictionary = resolution.get("payload", {})
+	var cr_taken: int = mini(maxi(0, rc.cr), maxi(0, int(row.get("cr_taken", 0))))
+	rc.cr -= cr_taken
+	var want_qty: int = maxi(0, int(row.get("qty_taken", 0)))
+	var qty_taken: int = 0
+	if want_qty > 0:
+		var com: String = str(row.get("commodity", "")).to_upper()
+		var order: Array = rc.cargo.keys()
+		order.sort()
+		if not com.is_empty() and order.has(com):
+			order.erase(com)
+			order.push_front(com)
+		for k in order:
+			if qty_taken >= want_qty:
+				break
+			var have: int = int(rc.cargo.get(k, 0))
+			var take: int = mini(have, want_qty - qty_taken)
+			if take <= 0:
+				continue
+			if have - take <= 0:
+				rc.cargo.erase(k)
+			else:
+				rc.cargo[k] = have - take
+			qty_taken += take
+	var delay: int = maxi(0, int(row.get("delay", 0)))
+	if delay > 0 and not rc.transit.is_empty():
+		rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + delay * rc.ticks_per_round
+		rc.transit["delay_rounds"] = int(rc.transit.get("delay_rounds", 0)) + delay
+	return {"ok": true, "cr_taken": cr_taken, "qty_taken": qty_taken, "delay": delay, "status": str(row.get("status", ""))}
+
 ## Compatibility class alias matching Python PiracyDesk.
 class PiracyDesk:
 	extends Piracy

@@ -387,6 +387,29 @@ static func _margin_step(w: Barons, id: String) -> Array:
 	return events
 
 
+static func _credit_booked(s: BaronState) -> bool:
+	var raw = s.scratch.get("credit", null) if s != null else null
+	return raw is Dictionary and int((raw as Dictionary).get("booked", 0)) == 1
+
+
+static func _remove_claim(w: Barons, id: String, amount: int, creditor: String) -> void:
+	var s: BaronState = _s(w, id)
+	if s == null or amount <= 0:
+		return
+	s.debt_cr = maxi(0, s.debt_cr - amount)
+	if creditor != "" and creditor != Takeover.SYSTEM:
+		var cl: Dictionary = Takeover.claims(w, id)
+		var left: int = int(cl.get(creditor, 0)) - amount
+		if left > 0:
+			cl[creditor] = left
+		else:
+			cl.erase(creditor)
+		if cl.is_empty():
+			s.scratch.erase("claims")
+		else:
+			s.scratch["claims"] = cl
+
+
 static func _credit_maturity(w: Barons, id: String, round_num: int, rc: RunController) -> Array:
 	var events: Array = []
 	var s: BaronState = _s(w, id)
@@ -394,15 +417,19 @@ static func _credit_maturity(w: Barons, id: String, round_num: int, rc: RunContr
 	if c.is_empty() or round_num < int(c["due_round"]):
 		return events
 	var due: int = int(c["due"])
+	var booked: bool = _credit_booked(s)
 	if s.treasury_cr >= due:
 		if rc == null:
 			return events  # nobody to pay: it waits for the player's controller
 		s.treasury_cr -= due
 		rc.cr += due
+		if booked:
+			_remove_claim(w, id, due, PLAYER)
 		s.scratch.erase("credit")
 		events.append({"kind": "credit_repaid", "baron": id, "due": due})
 	else:
-		Takeover.add_debt(w, id, due, PLAYER)
+		if not booked:
+			Takeover.add_debt(w, id, due, PLAYER)
 		s.scratch.erase("credit")
 		events.append({"kind": "credit_default", "baron": id, "due": due})
 		Heat.raise(w, id, int(Heat.settings(w)["credit_default"]))
@@ -455,7 +482,8 @@ static func open_credit(w: Barons, station: String, rc: RunController) -> Dictio
 	var due_round: int = rc.get_current_round() + int(cfg["term_rounds"])
 	rc.cr -= principal
 	s.treasury_cr += principal * (10000 - clampi(int(cfg["spend_bps"]), 0, 10000)) / 10000
-	s.scratch["credit"] = {"principal": principal, "due": due, "due_round": due_round, "rate_bps": rate_bps}
+	Takeover.add_debt(w, id, due, PLAYER)
+	s.scratch["credit"] = {"principal": principal, "due": due, "due_round": due_round, "rate_bps": rate_bps, "booked": 1}
 	out["ok"] = true
 	out["principal"] = principal
 	out["due"] = due
@@ -465,13 +493,17 @@ static func open_credit(w: Barons, station: String, rc: RunController) -> Dictio
 	return out
 
 
-## Bankruptcy calls the line in: the amount due joins the debt as the player's claim.
+## Bankruptcy calls the line in: the amount due joins the debt as the player's claim
+## (if not already booked at open_credit() time).
 static func accelerate(w: Barons, id: String) -> void:
 	var c: Dictionary = credit(w, id)
 	if c.is_empty():
 		return
-	_s(w, id).scratch.erase("credit")
-	Takeover.add_debt(w, id, int(c["due"]), PLAYER)
+	var s: BaronState = _s(w, id)
+	var booked: bool = _credit_booked(s)
+	s.scratch.erase("credit")
+	if not booked:
+		Takeover.add_debt(w, id, int(c["due"]), PLAYER)
 
 
 ## A takeover cancels what the taker was owed by itself and ends every lever.

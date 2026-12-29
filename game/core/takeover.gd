@@ -292,6 +292,12 @@ static func advance(w: Barons, id: String, round_num: int, rc: RunController) ->
 				rc.cr += r
 		return events
 	var cfg: Dictionary = settings(w)
+	var upkeep: int = maxi(0, int(w.def(id).get("upkeep_cr_per_round", 0)))
+	if upkeep > 0:
+		var paid_upkeep: int = mini(maxi(0, s.treasury_cr), upkeep)
+		s.treasury_cr -= paid_upkeep
+		if upkeep > paid_upkeep:
+			add_debt(w, id, upkeep - paid_upkeep)
 	var a: Dictionary = assess(w, id)
 	if not bool(a["insolvent"]):
 		if s.strain != 0:

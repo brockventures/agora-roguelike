@@ -75,17 +75,39 @@ static func squeeze(w: Barons, id: String) -> Dictionary:
 	}
 
 
+## The outsider ask surcharge in bps for `commodity` on the baron's anchor pipeline.
+static func outsider_ask_surcharge_bps(w: Barons, id: String, commodity: String) -> int:
+	for pipe in w.def(id).get("privileges", {}).get("pipelines", []):
+		if str(pipe.get("commodity", "")) == commodity:
+			return maxi(0, int(pipe.get("outsider_ask_bps", 0)))
+	return 0
+
+
 ## The squeeze as a book mod on the anchor (empty when none is active).
+## Also waives the pipeline's outsider ask surcharge on an accepted defense
+## contract's commodity so contracted deliveries aren't taxed by Ares itself.
 static func squeeze_mods(w: Barons, id: String) -> Array:
+	var out: Array = []
+	var anchor: String = str(w.def(id).get("anchor", ""))
+	var c: Dictionary = contract(w, id)
+	if str(c.get("state", "")) == "accepted" and not w.is_insider(StationMarket.PLAYER_ID, id):
+		var com: String = str(c["commodity"])
+		var surcharge: int = outsider_ask_surcharge_bps(w, id, com)
+		if surcharge > 0:
+			out.append({
+				"station": anchor,
+				"commodity": com,
+				"ask_price_bps": -surcharge,
+			})
 	var q: Dictionary = squeeze(w, id)
-	if q.is_empty():
-		return []
-	return [{
-		"station": str(w.def(id).get("anchor", "")),
-		"commodity": str(q["commodity"]),
-		"depth_bps": int(q["depth_bps"]),
-		"price_bps": int(q["price_bps"]),
-	}]
+	if not q.is_empty():
+		out.append({
+			"station": anchor,
+			"commodity": str(q["commodity"]),
+			"depth_bps": int(q["depth_bps"]),
+			"price_bps": int(q["price_bps"]),
+		})
+	return out
 
 
 ## Contract unit price: the anchor's BASE price for the commodity plus the bid

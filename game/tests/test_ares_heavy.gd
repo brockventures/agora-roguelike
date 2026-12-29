@@ -112,9 +112,9 @@ func test_price_is_frozen_at_the_base_price_plus_the_bid_premium() -> String:
 	var c := _ctx()
 	var o := _offer(c)
 	var base: float = float(Transit.BASE_PRICES["mars"][o["commodity"]])
-	var want: int = int(round(base * 1.15))
+	var want: int = int(round(base * 1.30))
 	if int(o["unit_px"]) != want:
-		return "unit price %d, want %d (base %.1f + 15%%)" % [o["unit_px"], want, base]
+		return "unit price %d, want %d (base %.1f + 30%%)" % [o["unit_px"], want, base]
 	if int(o["unit_px"]) <= int(round(base)):
 		return "the contract pays no premium over base"
 	if int(o["total"]) != int(o["unit_px"]) * int(o["qty"]):
@@ -147,8 +147,15 @@ func test_offer_halts_the_clock_and_a_declines_leaves_no_trace() -> String:
 		return "declining did not lower the modal and resume the clock"
 	if rc.world.has_pending_offer() or not rc.world.open_contract().is_empty():
 		return "a declined offer is still on the books"
-	# No trace: the world state is what it was before any offer existed.
-	if RunSave.canonical(rc.world.to_dict()) != RunSave.canonical(before):
+	# No trace: the world state matches what it would be with no offer (only per-round upkeep moved treasury_cr).
+	var after: Dictionary = rc.world.to_dict()
+	for id in rc.world.ids():
+		var upkeep: int = int(rc.world.def(id)["upkeep_cr_per_round"])
+		var want_tr: int = maxi(0, int(before["barons"][id]["treasury_cr"]) - rc.get_current_round() * upkeep)
+		if int(after["barons"][id]["treasury_cr"]) != want_tr:
+			return "declined offer altered %s treasury_cr: %d (want %d)" % [id, int(after["barons"][id]["treasury_cr"]), want_tr]
+		after["barons"][id]["treasury_cr"] = before["barons"][id]["treasury_cr"]
+	if RunSave.canonical(after) != RunSave.canonical(before):
 		return "a declined offer changed the saved world state"
 	var st: BaronState = rc.world.state("ares_heavy")
 	if not st.scratch.is_empty():
@@ -652,4 +659,44 @@ func test_two_runs_of_the_same_seed_hash_alike_and_offers_move_the_hash() -> Str
 		return "the same seed hashed differently"
 	if a.controller.world.state("ares_heavy").scratch.is_empty():
 		return "700 frames at 30 ticks a round produced no contract state"
+	return "ok"
+
+
+func test_accepted_contract_waives_outsider_ask_surcharge_and_is_positive_ev() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	var o := _offer(c, 8)
+	var com: String = str(o["commodity"])
+	var surcharge: int = AresHeavy.outsider_ask_surcharge_bps(w, "ares_heavy", com)
+	if surcharge <= 0:
+		return "expected positive outsider ask surcharge for %s at mars" % com
+	# Verify contract bid beats base price plus outsider ask surcharge (positive EV).
+	var base: float = float(Transit.BASE_PRICES["mars"][com])
+	if float(o["unit_px"]) <= base * float(10000 + surcharge) / 10000.0:
+		return "contract unit_px %d does not beat base %.1f + %d bps surcharge" % [int(o["unit_px"]), base, surcharge]
+	# Before accepting: full outsider ask surcharge applies.
+	var before_sum: int = 0
+	for m in w.market_mods():
+		if str(m.get("station", "")) == "mars" and str(m.get("commodity", "")) == com:
+			before_sum += int(m.get("ask_price_bps", 0))
+	if before_sum != surcharge:
+		return "before accept ask_price_bps %d, want %d" % [before_sum, surcharge]
+	# After accepting: surcharge is waived for the contracted commodity.
+	w.accept_offer(rc)
+	var after_sum: int = 0
+	for m in w.market_mods():
+		if str(m.get("station", "")) == "mars" and str(m.get("commodity", "")) == com:
+			after_sum += int(m.get("ask_price_bps", 0))
+	if after_sum != 0:
+		return "after accept ask_price_bps %d, want 0 (waived)" % after_sum
+	# After delivery: surcharge is restored.
+	rc.cargo = {com: int(o["qty"])}
+	w.try_deliver(rc)
+	var done_sum: int = 0
+	for m in w.market_mods():
+		if str(m.get("station", "")) == "mars" and str(m.get("commodity", "")) == com:
+			done_sum += int(m.get("ask_price_bps", 0))
+	if done_sum != surcharge:
+		return "after deliver ask_price_bps %d, want %d" % [done_sum, surcharge]
 	return "ok"

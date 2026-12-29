@@ -11,7 +11,7 @@
     {"id": "containment_shell", "name": "Containment Shell", "site": "mars", "needs": {"FOOD": 100, "FRAG": 100},
      "cr": 7000, "keep_bps": 1500},
     {"id": "ignition_array", "name": "Ignition Array", "site": "ceres",
-     "needs": {"MACHINERY": 100, "ORE": 100, "FUEL": 100}, "cr": 8000, "keep_bps": 0}
+     "needs": {"MACHINERY": 100, "ORE": 100, "FUEL": 100}, "embargo_exempt": ["FUEL"], "cr": 8000, "keep_bps": 0}
   ],
   "win": {"severance_base": 500, "severance_per_round_left": 10, "phase_consolation": 100}
 }

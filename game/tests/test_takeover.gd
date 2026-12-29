@@ -161,11 +161,11 @@ func test_a_distressed_baron_offers_shares_at_a_discount_up_to_the_cap() -> Stri
 func test_a_small_shortfall_offers_only_the_shares_that_cover_it() -> String:
 	var c := _ctx()
 	var w: Barons = c["world"]
-	_distress(w, ARES, 15)  # 15 CR short: ceil(15 / 7) = 3 shares
+	_distress(w, ARES, 15)  # 15 CR short + 400 CR upkeep = 415 CR short: ceil(415 / 7) = 60 shares
 	_boundary(c, 1)
 	var o: Dictionary = w.distress_at("mars")
-	if int(o.get("qty", 0)) != 3:
-		return "lot %s, want 3 shares" % str(o)
+	if int(o.get("qty", 0)) != 60:
+		return "lot %s, want 60 shares" % str(o)
 	return "ok"
 
 
@@ -220,7 +220,8 @@ func test_buying_the_lot_moves_cash_and_shares() -> String:
 	if rc.cr != cr0 or w.state(ARES).treasury_cr != tr0:
 		return "a bid moved cash before the lot cleared"
 	_boundary(c, 2)
-	if rc.cr != cr0 - 280 or w.state(ARES).treasury_cr != tr0 + 280:
+	var upkeep: int = int(w.def(ARES)["upkeep_cr_per_round"])
+	if rc.cr != cr0 - 280 or w.state(ARES).treasury_cr != tr0 + 280 - upkeep:
 		return "cash did not move at the clearing: cr %d treasury %d" % [rc.cr, w.state(ARES).treasury_cr]
 	var s: BaronState = w.state(ARES)
 	if s.treasury_shares != 560 or int(s.shares["player"]) != 40:
@@ -794,7 +795,7 @@ func test_the_sidebar_rows_follow_the_baron() -> String:
 	_distress(w, ARES, 50000)
 	_boundary(c, 1)
 	var rows: Array = lp.takeover_lines("mars")
-	if rows != ["DISTRESS LOT: 100 SHARES, RESERVE 7 CR", "INSOLVENT RD 1 OF 6", "YOU HOLD 0 OF 501 SHARES", "YOUR VALUE 10 CR A SHARE", "F / L3 BIDS AT YOUR VALUE. PRESS AGAIN TO RAISE"]:
+	if rows != ["DISTRESS LOT: 100 SHARES, RESERVE 7 CR", "INSOLVENT RD 1 OF 6", "YOU HOLD 0 OF 501 SHARES", "YOUR VALUE 10 CR A SHARE", "L3 / F: BID VALUE (PRESS AGAIN)"]:
 		return "distress rows: %s" % str(rows)
 	if lp.takeover_state("mars") != "distress":
 		return "state %s" % lp.takeover_state("mars")
@@ -810,10 +811,10 @@ func test_the_sidebar_rows_follow_the_baron() -> String:
 	w.state(ARES).scratch["distress"] = {"px": 7, "qty": 100, "round": 1}
 	# Away from the baron's dock there is nothing to press, so no hint (and it shows only to a player with no stake).
 	w.state(ARES).shares.erase("player")
-	if not (lp.takeover_lines("mars") as Array).has("F / L3 BIDS AT YOUR VALUE. PRESS AGAIN TO RAISE"):
+	if not (lp.takeover_lines("mars") as Array).has("L3 / F: BID VALUE (PRESS AGAIN)"):
 		return "no hint at the dock: %s" % str(lp.takeover_lines("mars"))
 	rc.docked_at = "earth"
-	if (lp.takeover_lines("mars") as Array).has("F / L3 BIDS AT YOUR VALUE. PRESS AGAIN TO RAISE"):
+	if (lp.takeover_lines("mars") as Array).has("L3 / F: BID VALUE (PRESS AGAIN)"):
 		return "hint shown away from the dock"
 	rc.docked_at = "mars"
 	w.state(ARES).holder = "player"
@@ -988,4 +989,72 @@ func test_forfeit_does_not_return_forced_lot_shares_to_treasury() -> String:
 	Takeover.forfeit(w)
 	if s.treasury_shares != ts0 or s.shares.has(Takeover.PLAYER) or s.scratch.has("tendered"):
 		return "forced-lot shares leaked into treasury: %d (want %d), scratch=%s" % [s.treasury_shares, ts0, str(s.scratch)]
+	return "ok"
+
+
+func test_upkeep_cr_per_round_deducts_each_round_and_shortfall_becomes_debt() -> String:
+	var c := _ctx()
+	var w: Barons = c["world"]
+	var s: BaronState = w.state(ARES)
+	var upkeep: int = int(w.def(ARES)["upkeep_cr_per_round"])
+	if upkeep <= 0:
+		return "ares_heavy upkeep must be positive"
+	var t0: int = s.treasury_cr
+	_boundary(c, 1)
+	if s.treasury_cr != t0 - upkeep or s.debt_cr != 0:
+		return "round 1 upkeep mismatch: treasury %d (want %d), debt %d" % [s.treasury_cr, t0 - upkeep, s.debt_cr]
+	# Shortfall becomes unattributed system debt instead of negative treasury.
+	s.treasury_cr = 100
+	_boundary(c, 2)
+	if s.treasury_cr != 0 or s.debt_cr != upkeep - 100:
+		return "upkeep shortfall wrong: treasury %d debt %d (want 0, %d)" % [s.treasury_cr, s.debt_cr, upkeep - 100]
+	# A held baron pays rent instead of upkeep.
+	s.holder = Takeover.PLAYER
+	s.treasury_cr = 500
+	var debt_before: int = s.debt_cr
+	_boundary(c, 3)
+	if s.treasury_cr != 500 or s.debt_cr != debt_before:
+		return "held baron should not pay upkeep: treasury %d debt %d" % [s.treasury_cr, s.debt_cr]
+	return "ok"
+
+
+func test_sol_central_call_auction_sell_respects_treasury_floor() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	var s: BaronState = w.state(SOL)
+	rc.docked_at = "earth"
+	c["market"].unlock_station("earth")
+	var au: Dictionary = w.auction_at("earth", 5, rc.run_seed)
+	if au.is_empty():
+		return "no Sol Central auction at round 5"
+	var com: String = str(au["commodity"])
+	rc.cargo = {com: 10}
+	s.inventory[com] = 0
+	s.treasury_cr = 0
+	var bid: int = int(c["market"].ladder("earth", com, 1)["best_bid"])
+	rc.sim_clock.total_ticks = 5 * TPR
+	var q: Dictionary = w.submit_auction_order(rc, "earth", "SELL", 5, maxi(1, bid - 12))
+	if not bool(q.get("ok", false)):
+		return "failed to queue sell: %s" % str(q)
+	var cr0: int = rc.cr
+	var ev: Array = _boundary(c, 6)
+	if _kinds(ev, SOL).has("auction_clear") or rc.cr != cr0 or int(rc.cargo.get(com, 0)) != 10 or s.treasury_cr != 0:
+		return "zero-treasury call auction minted CR: ev=%s cr=%d->%d cargo=%s treasury=%d" % [str(_kinds(ev, SOL)), cr0, rc.cr, str(rc.cargo), s.treasury_cr]
+	# Insolvent baron with non-zero cash also refuses SELL payouts.
+	s.treasury_cr = 5000
+	s.debt_cr = 999999
+	rc.sim_clock.total_ticks = 10 * TPR
+	var au2: Dictionary = w.auction_at("earth", 10, rc.run_seed)
+	var com2: String = str(au2["commodity"])
+	rc.cargo = {com2: 10}
+	s.inventory[com2] = 0
+	var bid2: int = int(c["market"].ladder("earth", com2, 1)["best_bid"])
+	var q2: Dictionary = w.submit_auction_order(rc, "earth", "SELL", 5, maxi(1, bid2 - 12))
+	if not bool(q2.get("ok", false)):
+		return "failed to queue sell 2: %s" % str(q2)
+	var cr1: int = rc.cr
+	var ev2: Array = _boundary(c, 11)
+	if _kinds(ev2, SOL).has("auction_clear") or rc.cr != cr1 or int(rc.cargo.get(com2, 0)) != 10:
+		return "insolvent call auction paid SELL proceeds: ev=%s cr=%d->%d cargo=%s" % [str(_kinds(ev2, SOL)), cr1, rc.cr, str(rc.cargo)]
 	return "ok"

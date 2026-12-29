@@ -474,6 +474,11 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 			f = _affordable_qty(rc, price, rc.cr, f)
 			if f <= 0:
 				continue
+		else:
+			var spendable: int = 0 if bool(Takeover.assess(w, id)["insolvent"]) else maxi(0, s.treasury_cr)
+			f = mini(f, spendable / maxi(1, price))
+			if f <= 0:
+				continue
 		var cost: int = f * price
 		var fee: int = rc.trade_fee(cost)
 		if str(o["side"]) == SIDE_BUY:

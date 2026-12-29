@@ -65,7 +65,7 @@
         "squeeze_depth_bps": 3000,
         "contract_every_rounds": 8,
         "contract_qty": [30, 60],
-        "contract_bid_bps": 1500,
+        "contract_bid_bps": 3000,
         "contract_penalty_bps": 2000,
         "contract_deadline_rounds": 6
       }

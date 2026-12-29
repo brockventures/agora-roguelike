@@ -319,3 +319,49 @@ func test_hire_sponsor_casing_preserved() -> String:
 		return "expected sponsor casing 'AmosCorp' preserved, got '%s'" % str(c["sponsor"] if c else null)
 
 	return "ok"
+
+
+func test_interactive_escort_quote_and_resolution_helpers() -> String:
+	var eq: Dictionary = Piracy.escort_quote("FRAG", 1000, 500)
+	if int(eq["fee"]) != 600 or int(eq["cut_bps"]) != 7500 or bool(eq["affordable"]):
+		return "escort_quote wrong for unaffordable trip: %s" % str(eq)
+	var eq_ok: Dictionary = Piracy.escort_quote("FRAG", 1000, 1000)
+	if not bool(eq_ok["affordable"]):
+		return "escort_quote should be affordable with 1000 CR"
+
+	var desk := Piracy.new([1.0, 1.0], null, null, 200)
+	if desk.has_pending_demand("player"):
+		return "fresh desk should have no pending demand"
+	desk.roll_departure("tx-int-1", "player", "ceres", "mars", true, "FRAG", 100, false, 1)
+	if not desk.has_pending_demand("player"):
+		return "expected pending demand after 100% raid"
+	var opts: Dictionary = desk.resolution_options("tx-int-1", 100)
+	if opts.is_empty() or bool(opts["choices"]["pay"]["enabled"]):
+		return "pay should be disabled with 100 CR against 225 ransom: %s" % str(opts)
+	if not bool(opts["choices"]["surrender"]["enabled"]) or not bool(opts["choices"]["fight"]["enabled"]):
+		return "surrender and fight must be enabled: %s" % str(opts)
+
+	var rc := RunController.new(null, 200, null, {}, 30)
+	rc.cr = 1000
+	rc.cargo = {"FRAG": 100}
+	var res: Dictionary = desk.pay_ransom("player", "tx-int-1", rc.cr)
+	var applied: Dictionary = Piracy.apply_resolution(rc, res)
+	if not bool(applied["ok"]) or int(applied["cr_taken"]) != 225 or rc.cr != 775:
+		return "pay_ransom/apply_resolution wrong: %s cr=%d" % [str(applied), rc.cr]
+	if desk.has_pending_demand("player"):
+		return "demand should no longer be pending after pay"
+
+	desk.roll_departure("tx-int-2", "player", "ceres", "mars", true, "FRAG", 100, false, 2)
+	var res_s: Dictionary = desk.surrender_cargo("player", "tx-int-2")
+	var app_s: Dictionary = Piracy.apply_resolution(rc, res_s)
+	if not bool(app_s["ok"]) or int(app_s["qty_taken"]) != 25 or int(rc.cargo.get("FRAG", 0)) != 75:
+		return "surrender_cargo/apply_resolution wrong: %s cargo=%s" % [str(app_s), str(rc.cargo)]
+
+	desk.roll_departure("tx-int-3", "player", "ceres", "mars", true, "FRAG", 40, false, 3)
+	desk.bags.force("escape", false)
+	rc.transit = {"origin": "ceres", "destination": "mars", "arrive_tick": 100}
+	var res_f: Dictionary = desk.fight_raiders("player", "tx-int-3")
+	var app_f: Dictionary = Piracy.apply_resolution(rc, res_f)
+	if not bool(app_f["ok"]) or int(app_f["qty_taken"]) != 20 or int(app_f["delay"]) < 1 or int(rc.transit["arrive_tick"]) <= 100:
+		return "fight_raiders/apply_resolution wrong: %s transit=%s" % [str(app_f), str(rc.transit)]
+	return "ok"

@@ -161,7 +161,13 @@ func test_a_run_that_queues_nothing_leaves_no_trace() -> String:
 	var before: Dictionary = w.state(SOL).to_dict()
 	for r in range(1, 42):
 		_boundary(c, r)
-	if w.state(SOL).to_dict() != before:
+	var after: Dictionary = w.state(SOL).to_dict()
+	var upkeep: int = int(w.def(SOL)["upkeep_cr_per_round"])
+	var want_tr: int = maxi(0, int(before["treasury_cr"]) - 41 * upkeep)
+	if int(after["treasury_cr"]) != want_tr:
+		return "unused auction altered Sol Central treasury_cr: %d (want %d)" % [int(after["treasury_cr"]), want_tr]
+	after["treasury_cr"] = before["treasury_cr"]
+	if after != before:
 		return "an unused auction changed Sol Central's state: %s" % str(w.state(SOL).scratch)
 	if not w.market_mods().filter(func(m): return str(m.get("station", "")) == "earth" and m.has("price_bps")).is_empty():
 		return "Sol Central moved the Earth price"

@@ -11,8 +11,9 @@ extends RefCounted
 ##    thinning `ask_depth_bps` mod, since it cannot edit the book), pays the base
 ##    price from its treasury and stocks the units.
 ##  - cornered once its stock reaches `corner_inventory_qty[commodity]`: the ask is
-##    thinned to `corner_ask_depth_bps` and the price is `corner_premium_bps` over
-##    mid on both sides (so hauling stock in and selling into it pays).
+##    thinned to `corner_ask_depth_bps` and priced `corner_premium_bps` over mid,
+##    split asymmetrically (small bid lift, majority on ask) so hauling stock in
+##    still pays while buying at Ceres to self-dump into the corner does not.
 ##  - releasing after `release_after_rounds` (+/- 1, one draw) or when the treasury
 ##    can no longer cover a round's buy: the ask floods and the price falls by
 ##    `release_discount_bps` for `release_rounds` rounds while Titan sells its
@@ -36,6 +37,38 @@ extends RefCounted
 const PHASE_HOARDING: String = "hoarding"
 const PHASE_CORNERED: String = "cornered"
 const PHASE_RELEASING: String = "releasing"
+## Hysteresis floor (bps of corner_inventory_qty) so 5% FOOD spoilage cannot flicker
+## CORNERED <-> HOARDING every round; a major depletion still lapses the corner.
+const CORNER_EXIT_BPS: int = 8000
+## Share of `corner_premium_bps` applied to both sides (`price_bps`); the remainder
+## lands on `ask_price_bps` only so Ceres's cornered bid never climbs above its
+## normal outsider ask (blocking buy-at-Ceres -> trigger-corner -> self-dump loops).
+const CORNER_BID_SHARE_BPS: int = 2000
+
+
+## Inventory floor below which an already-cornered commodity lapses back to hoarding.
+static func corner_exit_qty(corner_qty: int) -> int:
+	return corner_qty * CORNER_EXIT_BPS / 10000
+
+
+static func _outsider_ask_bps(w: Barons, id: String, commodity: String) -> int:
+	for pipe in w.def(id).get("privileges", {}).get("pipelines", []):
+		if str(pipe.get("commodity", "")) == commodity:
+			return maxi(0, int(pipe.get("outsider_ask_bps", 0)))
+	return 0
+
+
+## Bid-side share of `corner_premium_bps` in bps: lifts bids modestly for hauled-in
+## stock while staying strictly below the pipeline's outsider ask surcharge.
+static func corner_bid_bps(w: Barons, id: String, commodity: String) -> int:
+	var prem: int = int(_params(w, id).get("corner_premium_bps", 0))
+	if prem <= 0:
+		return 0
+	var bid_bps: int = prem * CORNER_BID_SHARE_BPS / 10000
+	var outsider_bps: int = _outsider_ask_bps(w, id, commodity)
+	if outsider_bps > 0:
+		bid_bps = mini(bid_bps, maxi(0, outsider_bps - 100))
+	return bid_bps
 
 
 static func _state(w: Barons, id: String) -> BaronState:
@@ -125,8 +158,12 @@ static func mods(w: Barons, id: String) -> Array:
 			PHASE_HOARDING:
 				m["ask_depth_bps"] = int(h["ask_depth_bps"])
 			PHASE_CORNERED:
+				var prem: int = int(p.get("corner_premium_bps", 0))
+				var bid_bps: int = corner_bid_bps(w, id, c)
 				m["ask_depth_bps"] = int(p.get("corner_ask_depth_bps", 10000))
-				m["price_bps"] = int(p.get("corner_premium_bps", 0))
+				m["price_bps"] = bid_bps
+				if prem > bid_bps:
+					m["ask_price_bps"] = prem - bid_bps
 			PHASE_RELEASING:
 				m["ask_depth_bps"] = int(p.get("release_ask_depth_bps", 10000))
 				m["price_bps"] = -int(p.get("release_discount_bps", 0))
@@ -263,12 +300,13 @@ static func _step(w: Barons, id: String, c: String, h: Dictionary, round_num: in
 				h["announced"] = true
 				events.append({"kind": "corner", "baron": id, "station": anchor, "commodity": c, "price_bps": int(p.get("corner_premium_bps", 0))})
 	elif phase == PHASE_CORNERED:
-		# Decay can drop the stock back under the corner line: the premium lapses
-		# and Titan buys again until the hold runs out.
-		if int(s.inventory.get(c, 0)) < corner_qty:
+		# Hysteresis absorbs ordinary 5% perishable spoilage without flickering
+		# CORNERED <-> HOARDING; only a major drop lapses the corner.
+		if int(s.inventory.get(c, 0)) < corner_exit_qty(corner_qty):
 			phase = PHASE_HOARDING
 	elif phase == PHASE_RELEASING:
-		if int(h["rel"]) >= int(p.get("release_rounds", 1)):
+		var rel_rounds: int = maxi(1, int(p.get("release_rounds", 2)))
+		if int(h["rel"]) >= rel_rounds:
 			_drop(s, c)
 			var cool = s.scratch.get("cooldown", {})
 			if not (cool is Dictionary):
