@@ -334,3 +334,34 @@ func test_settings_view_mouse_click_toggle_close_and_bind_width() -> String:
 	if not close_hit or not closed:
 		return "mouse click on CLOSE button did not close SettingsMenu (hit=%s closed=%s)" % [str(close_hit), str(closed)]
 	return "ok"
+
+
+func test_main_settings_open_and_close_end_qty_hold() -> String:
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main: Variant = packed.instantiate()
+	main.initialize_systems(RunController.new(null, 7))
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	var gf: GamepadFocus = main.hud.gamepad_focus
+
+	gf.begin_qty_hold(1)
+	gf.advance_qty_hold(0.20)
+	main.loop._held["m0_right"] = true
+	var open_ev := InputEventAction.new()
+	open_ev.action = InputRemap.ACT_SETTINGS
+	open_ev.pressed = true
+	var consumed: bool = main.handle_input(open_ev)
+	var open_ok: bool = consumed and main.settings_menu.is_open and gf._qty_hold_dir == 0 and gf._qty_hold_elapsed == 0.0 and main.loop._held.is_empty()
+
+	# Simulate a hold remaining active while open; closing settings must clear it too.
+	gf.begin_qty_hold(-1)
+	gf.advance_qty_hold(0.15)
+	main.loop._held["m0_left"] = true
+	main.settings_menu.close()
+	var close_ok: bool = not main.settings_menu.is_open and gf._qty_hold_dir == 0 and gf._qty_hold_elapsed == 0.0 and main.loop._held.is_empty()
+
+	main.free()
+	if not open_ok:
+		return "opening settings via ACT_SETTINGS did not clear qty hold and _held"
+	if not close_ok:
+		return "closing settings did not clear qty hold and _held"
+	return "ok"

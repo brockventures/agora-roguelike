@@ -669,3 +669,204 @@ func test_board_live_row_inline_tag_alignment() -> String:
 	if not errs.is_empty():
 		return "; ".join(PackedStringArray(errs))
 	return "ok"
+
+
+func test_start_new_run_replaces_loop_market() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc1: RunController = main.start_new_run(101)
+	var m1: StationMarket = main.loop.market
+	m1.unlock_station("ceres")
+	m1.execute("ceres", "ORE", "BUY", 1, 9999.0)
+	var rc2: RunController = main.start_new_run(202)
+	var m2: StationMarket = main.loop.market
+	var ok_diff: bool = m2 != null and m2 != m1
+	var ok_hud: bool = main.hud.market == m2
+	var ok_world: bool = m2.world == rc2.world and m2.world != rc1.world
+	var ok_books: bool = not m2.has_book("ceres", "ORE")
+	main.free()
+	if not ok_diff:
+		return "start_new_run() reused previous loop.market instance"
+	if not ok_hud:
+		return "start_new_run() did not rebind hud.market to fresh StationMarket"
+	if not ok_world:
+		return "start_new_run() leaked previous world reference on loop.market"
+	if not ok_books:
+		return "start_new_run() leaked unlocked ceres book from prior run"
+	return "ok"
+
+
+func test_ticket_fast_key_tracks_insolvency_and_queued_auctions() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 21, DoomsdayClock.new(36000, 0, 0, 0), {}, 30)
+	rc.world = Barons.for_new_run()
+	rc.cr = 50000
+	rc.cargo = {}
+	rc.docked_at = "earth"
+	rc.sim_clock.total_ticks = 5 * 30
+	var au: Dictionary = rc.world.auction_at("earth", 5, rc.run_seed)
+	if au.is_empty():
+		main.free()
+		return "expected open Sol Central auction at round 5"
+	var com: String = str(au["commodity"])
+	main.initialize_systems(rc, false)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main.hud.set_station("earth")
+	main.hud.set_commodity(com)
+	main._refresh_readouts(true)
+
+	var en_prompts: Array = main.prompts()
+	var has_queue_bid: bool = false
+	var has_ch11_0: bool = false
+	for p in en_prompts:
+		if str(p[0]) == "A" and str(p[1]) == "Queue Bid":
+			has_queue_bid = true
+		if str(p[0]) == "X":
+			has_ch11_0 = true
+
+	var k0: Array = main._ticket_fast_key()
+	var ask: int = int(main.loop.market.ladder("earth", com, 1)["best_ask"])
+	var qres: Dictionary = rc.world.submit_auction_order(rc, "earth", "BUY", 1, ask + 10)
+	if not bool(qres.get("ok", false)):
+		main.free()
+		return "failed to queue Sol Central auction order: %s" % str(qres)
+	var k1: Array = main._ticket_fast_key()
+	main._refresh_readouts(true)
+	var has_withdraw: bool = false
+	for p in main.prompts():
+		if str(p[0]) == "B" and str(p[1]) == "Withdraw":
+			has_withdraw = true
+
+	rc.world.withdraw_auction_orders("earth")
+	var k2: Array = main._ticket_fast_key()
+	main._refresh_readouts(true)
+	var has_back: bool = false
+	for p in main.prompts():
+		if str(p[0]) == "B" and str(p[1]) == "Back":
+			has_back = true
+
+	# Push debt above liquidation value without modifying cr, cargo, or pending_bankruptcy.
+	rc.doomsday.principal_debt = 999999
+	var k_ins: Array = main._ticket_fast_key()
+	main._refresh_readouts(true)
+	var has_ch11_1: bool = false
+	for p in main.prompts():
+		if str(p[0]) == "X" and str(p[1]) == "Ch. 11":
+			has_ch11_1 = true
+
+	# Verify localized prompt strings translate under pseudo-localization.
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	var pseudo_queue: String = TranslationServer.translate("HUD_PROMPT_QUEUE_BID")
+	var pseudo_withdraw: String = TranslationServer.translate("HUD_PROMPT_WITHDRAW")
+	var pseudo_fit: String = TranslationServer.translate("HUD_PROMPT_FIT")
+	var pseudo_price: String = TranslationServer.translate("CRISIS_PROFITEER_PRICE")
+	var pseudo_norelief: String = TranslationServer.translate("CRISIS_PROFITEER_NO_RELIEF")
+	Loc.set_locale(Loc.LOCALE_EN)
+	main.free()
+
+	if not has_queue_bid or has_ch11_0:
+		return "initial prompts unexpected: %s" % str(en_prompts)
+	if k1 == k0 or not has_withdraw:
+		return "_ticket_fast_key did not update for queued auction order (withdraw=%s)" % str(has_withdraw)
+	if k2 != k0 or not has_back:
+		return "_ticket_fast_key did not revert after withdrawing auction orders (back=%s)" % str(has_back)
+	if k_ins == k2 or not has_ch11_1:
+		return "_ticket_fast_key did not update when controller became insolvent (ch11=%s)" % str(has_ch11_1)
+	if pseudo_queue == "Queue Bid" or pseudo_withdraw == "Withdraw" or pseudo_fit == "Fit" or pseudo_price == "+%d%% PRICE" or pseudo_norelief == "NO RELIEF":
+		return "new prompt/crisis keys did not translate under pseudo-localization"
+	return "ok"
+
+
+func test_resolution_scroll_resets_on_state_change_and_follows_cursor() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.settings.text_scale = 1.3
+	main.apply_text_scale()
+
+	# Add 3 enabled rows (filling the 12-slot perk pool with long wrapping names) so h_total > RESOLUTION_MAX_HEIGHT.
+	main.loop.parachutes = Parachutes.load()
+	for i in 3:
+		var pid: String = "scroll_test_perk_%d" % i
+		main.loop.parachutes.perks[pid] = {
+			"id": pid,
+			"name": ("Extended Sovereign Restructuring Provision %d " % i).repeat(6),
+			"description": "",
+			"branch": "Regulatory Capture",
+			"tier": 3,
+			"cost": 500,
+			"requires": [],
+			"requires_any": [],
+			"enabled": true,
+		}
+	main.loop.overlay_state = M0Loop.OVERLAY_COLLAPSED
+	main.loop.collapse_phase = M0Loop.PHASE_PERKS
+	main.loop.perk_cursor = 0
+	main._refresh_resolution()
+	var max_s: float = main._res_max_scroll
+	var scroll_at_top: float = main._res_scroll
+
+	# Navigate cursor to the bottom row: _res_scroll must advance so cursor stays visible.
+	var last_idx: int = main.loop.perk_rows().size()
+	main.loop.perk_cursor = last_idx
+	main._refresh_resolution()
+	var scroll_at_bot: float = main._res_scroll
+	var focus_vis_bot: bool = main.resolution_focus_bar.visible
+
+	# Navigate cursor back to the top row: _res_scroll must scroll back up to keep cursor in view.
+	main.loop.perk_cursor = 0
+	main._refresh_resolution()
+	var scroll_back_top: float = main._res_scroll
+	var focus_vis_top: bool = main.resolution_focus_bar.visible
+	var focus_y_top: float = main.resolution_focus_bar.position.y
+
+	# Scroll down again and switch phase directly while keeping modal visible: _res_scroll must reset to 0.0.
+	main.loop.perk_cursor = last_idx
+	main._refresh_resolution()
+	main.loop.collapse_phase = M0Loop.PHASE_SUMMARY
+	main._refresh_resolution()
+	var scroll_after_phase: float = main._res_scroll
+
+	# Also check _crisis_model uses localized profiteer tags.
+	main.loop.overlay_state = M0Loop.OVERLAY_NONE
+	main.loop.collapse_phase = M0Loop.PHASE_NONE
+	var deck: CrisisDeck = main.loop.crisis_deck
+	var shortage_def: Dictionary = {}
+	for def in deck.data["crises"]:
+		if str(def.get("id", "")) == "localized_shortage":
+			shortage_def = def
+			break
+	var crisis_tag_en: String = ""
+	var crisis_tag_ps: String = ""
+	if not shortage_def.is_empty():
+		deck.active = [{"uid": 77, "id": "localized_shortage", "kind": "shortage", "tier": "early", "name": "Localized Shortage", "text": "x", "band": "high", "station": "mars", "commodity": "MACHINERY", "started_round": 1, "expires_round": 6, "rounds": 5, "effects": {"price_bps": 0}}]
+		deck.awaiting_ack = [77]
+		crisis_tag_en = str(main._crisis_model()["rows"][-2]["tag"])
+		Loc.set_locale(Loc.LOCALE_PSEUDO)
+		crisis_tag_ps = str(main._crisis_model()["rows"][-2]["tag"])
+		Loc.set_locale(Loc.LOCALE_EN)
+		deck.active = []
+		deck.awaiting_ack = []
+	main.free()
+
+	if max_s <= 0.0:
+		return "expected tall perks modal at 1.3x to require scrolling (_res_max_scroll=%.1f)" % max_s
+	if scroll_at_top != 0.0:
+		return "expected _res_scroll=0.0 at top cursor, got %.1f" % scroll_at_top
+	if scroll_at_bot <= 0.0 or not focus_vis_bot:
+		return "D-pad cursor move to last perk row did not scroll into view (scroll=%.1f max=%.1f focus=%s)" % [scroll_at_bot, max_s, str(focus_vis_bot)]
+	if scroll_back_top >= scroll_at_bot or not focus_vis_top or focus_y_top < 0.0:
+		return "D-pad cursor move back to top perk row did not scroll back into view (top=%.1f bot=%.1f focus=%s y=%.1f)" % [scroll_back_top, scroll_at_bot, str(focus_vis_top), focus_y_top]
+	if scroll_after_phase != 0.0:
+		return "expected _res_scroll to reset to 0.0 on collapse_phase change, got %.1f" % scroll_after_phase
+	if not shortage_def.is_empty() and (crisis_tag_en != "NO RELIEF" or crisis_tag_ps == "NO RELIEF"):
+		return "_crisis_model profiteer tag localization failed (en='%s', ps='%s')" % [crisis_tag_en, crisis_tag_ps]
+	return "ok"

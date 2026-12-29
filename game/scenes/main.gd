@@ -161,6 +161,8 @@ func _init() -> void:
 func _on_settings_closed() -> void:
 	if loop != null:
 		loop._held.clear()
+	if hud != null and hud.gamepad_focus != null:
+		hud.gamepad_focus.end_qty_hold()
 
 
 
@@ -238,6 +240,8 @@ func handle_input(event: InputEvent) -> bool:
 		if InputMap.has_action(InputRemap.ACT_SETTINGS) and event.is_action_pressed(InputRemap.ACT_SETTINGS) and not event.is_echo():
 			if loop != null:
 				loop._held.clear()
+			if hud != null and hud.gamepad_focus != null:
+				hud.gamepad_focus.end_qty_hold()
 			settings_menu.open()
 			return true
 	if resolution_modal != null and resolution_modal.visible and event is InputEventMouseButton and event.is_pressed():
@@ -276,6 +280,8 @@ func start_new_run(p_seed: int = DEFAULT_RUN_SEED) -> RunController:
 	rc.attach_sovereign()  # #33: Secret Final Boss (Sol Government nationalization decree)
 	rc.attach_contracts(true)  # #216/#259: station delivery contracts with auto-posted offers
 	bags = Bags.new("m0", null, p_seed)
+	if loop != null:
+		loop.set_market(StationMarket.new())
 	initialize_systems(rc)
 	return rc
 
@@ -2558,19 +2564,19 @@ func prompts(can_submit_override: Variant = null) -> Array:
 				out.append([tr("HUD_PAD_A"), tr("HUD_PROMPT_DEPART")])
 		elif on_fleet:
 			var can_fit: bool = bool(FleetView.can_buy_upgrade(controller, loop.selected_upgrade_id()).get("ok", false))
-			out.append([tr("HUD_PAD_A"), "Fit" if can_fit else tr("HUD_ACT_LOCKED")])
+			out.append([tr("HUD_PAD_A"), tr("HUD_PROMPT_FIT") if can_fit else tr("HUD_ACT_LOCKED")])
 		else:
 			var can_sub: bool = bool(can_submit_override) if can_submit_override != null else (hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order())
 			var auction_open: bool = false
 			if controller != null and controller.world != null and hud != null:
 				var au: Dictionary = controller.world.auction_at(hud.active_station, controller.get_current_round(), controller.run_seed)
 				auction_open = not au.is_empty() and str(au.get("commodity", "")) == hud.active_commodity.to_upper()
-			out.append([tr("HUD_PAD_A"), ("Queue Bid" if auction_open else tr("HUD_PROMPT_SUBMIT")) if can_sub else tr("HUD_ACT_LOCKED")])
+			out.append([tr("HUD_PAD_A"), (tr("HUD_PROMPT_QUEUE_BID") if auction_open else tr("HUD_PROMPT_SUBMIT")) if can_sub else tr("HUD_ACT_LOCKED")])
 	if not on_map:
 		var has_queued_auction: bool = false
 		if on_market and controller != null and controller.world != null and controller.docked_at != "":
 			has_queued_auction = not controller.world.auction_orders(controller.docked_at, controller.get_current_round(), controller.run_seed).is_empty()
-		out.append([tr("HUD_PAD_B"), "Withdraw" if has_queued_auction else tr("HUD_PROMPT_BACK")])
+		out.append([tr("HUD_PAD_B"), tr("HUD_PROMPT_WITHDRAW") if has_queued_auction else tr("HUD_PROMPT_BACK")])
 	var can_ch11: bool = not in_transit and controller != null and (controller.pending_bankruptcy or bool(controller.assess().get("insolvent", false)))
 	if can_ch11:
 		out.append([tr("HUD_PAD_X"), tr("HUD_PROMPT_CH11")])
@@ -2587,6 +2593,10 @@ func _ticket_fast_key() -> Array:
 	var cargo_hash: int = controller.cargo.hash() if controller != null else 0
 	var audit_cap: int = controller.trade_cap_qty() if controller != null else 0
 	var audit_rem: int = controller.audit_units_remaining() if (controller != null and audit_cap > 0) else -1
+	var insolvent: bool = bool(controller.assess().get("insolvent", false)) if controller != null else false
+	var queued_auction_count: int = 0
+	if controller != null and controller.world != null and controller.docked_at != "":
+		queued_auction_count = controller.world.auction_orders(controller.docked_at, controller.get_current_round(), controller.run_seed).size()
 	return [
 		controller.get_instance_id() if controller != null else 0,
 		hud.get_market_version(),
@@ -2606,6 +2616,8 @@ func _ticket_fast_key() -> Array:
 		cargo_hash,
 		controller.cargo_capacity if controller != null else 0,
 		controller.pending_bankruptcy if controller != null else false,
+		insolvent,
+		queued_auction_count,
 		audit_cap,
 		audit_rem,
 		int(loop.tab) if loop != null else -1,
@@ -3623,7 +3635,7 @@ func _crisis_model() -> Dictionary:
 		})
 		var fx: Dictionary = c.get("effects", {}) as Dictionary
 		var price_pct: int = int(fx.get("price_bps", 0)) / 100
-		var profiteer_tag: String = ("+%d%% PRICE" % price_pct) if price_pct > 0 else "NO RELIEF"
+		var profiteer_tag: String = (tr("CRISIS_PROFITEER_PRICE") % price_pct) if price_pct > 0 else tr("CRISIS_PROFITEER_NO_RELIEF")
 		rows.append({
 			"kind": "perk",
 			"cursor": loop.crisis_cursor == 1,
@@ -3772,9 +3784,8 @@ func _summary_model() -> Dictionary:
 		{"kind": "kv", "key": tr("SUM_ROUNDS"), "value": str(int(r["rounds_survived"]))}]
 	# The Rescue Project's own numbers (#32): the win's stats, or how far a lost run got.
 	rows.append_array(_rescue_summary_rows(r))
-	# The severance calculation: per filing (only when > 0), the peak-net-worth share, per broken baron, total.
-	if int(r["severance_filings"]) > 0:
-		rows.append({"kind": "kv", "key": tr("SUM_SEV_FILINGS") % [int(r["severance_filings"]), Parachutes.SEVERANCE_PER_FILING], "value": tr("SUM_SEV_VALUE") % int(r["severance_filings_pts"])})
+	# The severance calculation: per filing, the peak-net-worth share, per broken baron, total.
+	rows.append({"kind": "kv", "key": tr("SUM_SEV_FILINGS") % [int(r["severance_filings"]), Parachutes.SEVERANCE_PER_FILING], "value": tr("SUM_SEV_VALUE") % int(r["severance_filings_pts"])})
 	rows.append({"kind": "kv", "key": tr("SUM_SEV_PEAK") % ("%.1f" % (float(Parachutes.SEVERANCE_NET_WORTH_BPS) / 100.0)), "value": tr("SUM_SEV_VALUE") % int(r["severance_peak_pts"])})
 	rows.append({"kind": "kv", "key": tr("SUM_SEV_ROUNDS") % [int(r.get("severance_rounds", 0)), Parachutes.SEVERANCE_PER_ROUND], "value": tr("SUM_SEV_VALUE") % int(r.get("severance_rounds_pts", 0))})
 	# A win holds every baron, so its three named rows would be the same three each time: one
@@ -3927,6 +3938,8 @@ func _layout_footer(m: Dictionary, width: float, y: float, actions: Array) -> fl
 const RESOLUTION_MAX_HEIGHT: float = 712.0
 var _res_scroll: float = 0.0
 var _res_max_scroll: float = 0.0
+var _res_state_key: Array = []
+var _res_last_cursor_key: Array = []
 var _res_row_rects: Dictionary = {}
 var _res_action_rects: Array = []
 
@@ -4008,6 +4021,8 @@ func _refresh_resolution() -> void:
 		resolution_label.text = ""
 		_res_scroll = 0.0
 		_res_max_scroll = 0.0
+		_res_state_key = []
+		_res_last_cursor_key = []
 		_res_row_rects.clear()
 		_res_action_rects.clear()
 		_res["cursor_rect"] = Rect2()
@@ -4015,6 +4030,11 @@ func _refresh_resolution() -> void:
 		_res_drop_born = -1.0
 		_sig.erase("resolution")
 		return
+	var state_key: Array = [loop.overlay_state, loop.collapse_phase]
+	if state_key != _res_state_key:
+		_res_state_key = state_key
+		_res_scroll = 0.0
+		_res_last_cursor_key = []
 	if not _res_was_visible:
 		_res_was_visible = true
 		_res_drop_born = ui_time if motion_active() else -1.0
@@ -4199,11 +4219,19 @@ func _refresh_resolution() -> void:
 	y = maxf(y, art_bottom) + 6.0
 	var h_total: float = _layout_footer(_res, w, y, model["actions"])
 	var foot_h: float = h_total - y
+	var cursor_key: Array = [loop.perk_cursor, loop.hearing_cursor, loop.policy_cursor, loop.sovereign_cursor, loop.crisis_cursor, loop.salvage_cursor]
+	var cursor_moved: bool = cursor_key != _res_last_cursor_key
+	_res_last_cursor_key = cursor_key
 	if h_total > RESOLUTION_MAX_HEIGHT:
 		_res_max_scroll = h_total - RESOLUTION_MAX_HEIGHT
-		_res_scroll = clampf(_res_scroll, 0.0, _res_max_scroll)
 		h_total = RESOLUTION_MAX_HEIGHT
 		var foot_y: float = h_total - foot_h
+		if cursor_moved and cursor_rect.size != Vector2.ZERO:
+			if cursor_rect.position.y - _res_scroll < band_bottom:
+				_res_scroll = cursor_rect.position.y - band_bottom
+			elif cursor_rect.end.y - _res_scroll > foot_y:
+				_res_scroll = cursor_rect.end.y - foot_y
+		_res_scroll = clampf(_res_scroll, 0.0, _res_max_scroll)
 		_layout_footer(_res, w, foot_y, model["actions"])
 		if art_on:
 			art_plate.position.y -= _res_scroll
@@ -4229,6 +4257,7 @@ func _refresh_resolution() -> void:
 	else:
 		_res_max_scroll = 0.0
 		_res_scroll = 0.0
+	_sig["resolution"] = var_to_str([model, _res_scroll, Loc.current(), Palette.current()])
 	_res_action_rects.clear()
 	var act_hosts: Array = _res["actions"]
 	var actions_list: Array = model["actions"]

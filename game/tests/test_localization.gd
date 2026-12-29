@@ -103,7 +103,7 @@ func test_every_csv_key_is_reachable() -> String:
 	# Ship upgrade and delivery contract keys are named in their data tables (#232).
 	corpus += FileAccess.get_file_as_string("res://data/upgrades.json")
 	corpus += FileAccess.get_file_as_string("res://data/contracts.json")
-	var derived := ["STATION_", "COMMODITY_", "STAGE_", "TAB_", "CAT_", "CRISIS_TIER_", "PERK_BRANCH_", "POLICY_BRANCH_", "MAKER_", "MAKERTAG_", "LANG_", "SET_ACT_", "SET_PALETTE_", "LANE_", "COMM_NAME_", "COMM_PORTFOLIO_", "COMM_DESC_"]
+	var derived := ["STATION_", "COMMODITY_", "STAGE_", "TAB_", "CAT_", "CRISIS_TIER_", "PERK_BRANCH_", "POLICY_BRANCH_", "MAKER_", "MAKERTAG_", "LANG_", "SET_ACT_", "SET_PALETTE_", "LANE_", "COMM_NAME_", "COMM_PORTFOLIO_", "COMM_DESC_", "FLEET_DEBT_"]
 	var dead: Array = []
 	for k in rows:
 		var fam := false
@@ -437,6 +437,12 @@ func test_credit_desk_copy_present() -> String:
 		"FLEET_DEBT_NO_DEBT": "no debt owed",
 		"FLEET_DEBT_NO_CR": "not enough CR",
 		"FLEET_DEBT_INVALID": "amount must be positive",
+		"FLEET_DEBT_WOULD_BANKRUPT": "would leave you insolvent",
+		"HUD_PROMPT_FIT": "Fit",
+		"HUD_PROMPT_QUEUE_BID": "Queue Bid",
+		"HUD_PROMPT_WITHDRAW": "Withdraw",
+		"CRISIS_PROFITEER_PRICE": "+%d%% PRICE",
+		"CRISIS_PROFITEER_NO_RELIEF": "NO RELIEF",
 	}
 	Loc.set_locale(Loc.LOCALE_EN)
 	for k in want_exact:

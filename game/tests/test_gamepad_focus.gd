@@ -692,3 +692,19 @@ func test_qty_hold_repeat_stepped_accel_and_clear() -> String:
 	if lf._qty_hold_dir != 0:
 		return "releasing D-pad right must clear active qty hold"
 	return "ok"
+
+
+func test_end_qty_hold_resets_elapsed_and_next() -> String:
+	var hud := OrbitalHUD.new()
+	var focus := hud.gamepad_focus
+	focus.begin_qty_hold(-1)
+	focus.advance_qty_hold(0.25)
+	# Mismatched direction must not clear an active hold in the opposite direction.
+	focus.end_qty_hold(1)
+	if focus._qty_hold_dir != -1 or focus._qty_hold_elapsed <= 0.0:
+		return "end_qty_hold(+1) wrongly cleared a -1 hold"
+	# Default dir=0 clears any direction plus elapsed/next timers.
+	focus.end_qty_hold()
+	if focus._qty_hold_dir != 0 or focus._qty_hold_elapsed != 0.0 or focus._qty_hold_next != 0.0:
+		return "end_qty_hold() did not reset dir/elapsed/next (%d, %.2f, %.2f)" % [focus._qty_hold_dir, focus._qty_hold_elapsed, focus._qty_hold_next]
+	return "ok"
