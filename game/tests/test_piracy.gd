@@ -521,3 +521,23 @@ func test_deduct_cargo_preferred_then_sorted_order() -> String:
 	if taken2 != 5 or not cargo.is_empty():
 		return "expected 5 taken and empty cargo, got taken=%d cargo=%s" % [taken2, str(cargo)]
 	return "ok"
+
+
+func test_piracy_fence_direct_and_alias_parity() -> String:
+	if Piracy.FENCE_STATION != PiracyFence.FENCE_STATION or Piracy.FENCE_DISCOUNT_BPS != PiracyFence.FENCE_DISCOUNT_BPS:
+		return "Piracy fence constant aliases diverged from PiracyFence"
+	if Piracy.FENCE_HEAT_PENALTY != PiracyFence.FENCE_HEAT_PENALTY or Piracy.FENCE_BYPASS_TRANSPONDER_TIER != PiracyFence.FENCE_BYPASS_TRANSPONDER_TIER:
+		return "Piracy fence heat/transponder aliases diverged from PiracyFence"
+	for com in Piracy.REF_PRICE:
+		if Piracy.fence_unit_price(str(com)) != PiracyFence.fence_unit_price(str(com)):
+			return "fence_unit_price diverged for %s" % str(com)
+	var fence := PiracyFence.new()
+	var rec: Dictionary = fence.record_fenced_lot("tx-direct-1", "FUEL", 10, 4, "surrender", "earth", "ceres")
+	if rec.is_empty() or fence.fenced_lots().size() != 1:
+		return "PiracyFence direct record/list failed: %s" % str(rec)
+	var desk := Piracy.new(true)
+	desk.load_fenced_lots(fence.export_fenced_lots())
+	var res: Dictionary = desk.buy_fenced_lot(str(rec["lot_id"]), 10, 10000, PiracyFence.FENCE_STATION)
+	if not bool(res["ok"]) or not desk.fenced_lots().is_empty():
+		return "Piracy/PiracyFence roundtrip buy failed: %s" % str(res)
+	return "ok"

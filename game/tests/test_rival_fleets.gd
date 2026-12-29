@@ -905,3 +905,20 @@ func test_try_bounty_skips_escorted_departure() -> String:
 	if events.is_empty() or w.bounty_on_player(0).is_empty():
 		return "unescorted departure should still allow privateer bounty"
 	return "ok"
+
+
+func test_rival_front_run_direct_delegation() -> String:
+	var c := _world(22, {"front_run_chance_bps": 10000, "bounty_trace_bps": 10000})
+	var rc: RunController = c["rc"]
+	var w: Barons = c["w"]
+	var fid: String = w.rival_ids()[0]
+	var f: RivalFleet = w.rival(fid)
+	f.front = {"station": "mars", "commodity": "ORE", "depth_bps": 6000, "until_round": 5}
+	if Rivals.mods_of(f) != RivalFrontRun.mods_of(f):
+		return "Rivals.mods_of diverged from RivalFrontRun.mods_of"
+	if Rivals.front_on(w, "mars", "ORE") != RivalFrontRun.front_on(w, "mars", "ORE"):
+		return "Rivals.front_on diverged from RivalFrontRun.front_on"
+	var evs_direct: Array = RivalFrontRun.front_arrivals(w, 5, rc)
+	if not f.front.is_empty() or not evs_direct.is_empty():
+		return "expected front_arrivals to expire standing front-run cleanly"
+	return "ok"
