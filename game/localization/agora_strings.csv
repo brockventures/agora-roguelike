@@ -866,3 +866,12 @@ SIDE_COUNTER_SHORT,SHORT WINDOW OPEN (J)
 SIDE_COUNTER_HINT_BID,Press F or L3 to bid the distress lot.
 SIDE_COUNTER_HINT_CREDIT,"%s CR AT %d%% · %d RDS"
 SIDE_COUNTER_HINT_CORNER,HOLD %d OF %d %s TO CORNER
+HUD_KEY_ARROWS,Arrows
+HUD_KEY_ALT_L,Alt+L
+HUD_PAD_RSTICK,R-STICK
+BOARD_HINT_KB,"%s commodity   %s ladder/qty   %s back"
+SET_HINT_KB,Arrows move   Left/Right change   Enter select   Esc back
+SET_LISTEN_HINT_KB,Press the new button or key. Esc cancels.
+SLEEP_PRESS_START_KB,Press %s to resume.
+ONB_CONTINUE_KB,%s: CONTINUE
+ONB_HINT_KB,%s: Opt out of orientation

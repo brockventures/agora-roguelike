@@ -2561,6 +2561,11 @@ func file_chapter_11() -> Dictionary:
 
 ## Routes a Godot InputEvent through the m0_* actions. Sticks fire once per push.
 func handle_input(event: InputEvent) -> bool:
+	if event is InputEventKey and event.is_pressed() and not event.is_echo():
+		var lk := event as InputEventKey
+		var lcode: int = lk.physical_keycode if lk.physical_keycode != 0 else lk.keycode
+		if lcode == KEY_L and lk.alt_pressed and not lk.ctrl_pressed and not lk.meta_pressed:
+			return dispatch_action(ACT_LOCALE)
 	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and not event.is_echo():
 		if event is InputEventAction and event.is_pressed():
 			var act_name: String = str((event as InputEventAction).action)

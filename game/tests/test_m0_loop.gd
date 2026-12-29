@@ -275,10 +275,11 @@ func test_input_actions_are_declared_with_pad_and_keyboard() -> String:
 				key = true
 			elif ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
 				pad = true
-		# The language button (View) became the settings button (#37); on a pad the
-		# language is the Language row of the settings screen, the L key stays direct.
+		# Language is switched from Settings on a pad, or Alt+L (guarded in M0Loop.handle_input);
+		# m0_locale stays declared with empty events in project.godot for Steam Input (#275).
 		if action == M0Loop.ACT_LOCALE:
 			pad = true
+			key = true
 		if not (pad and key):
 			return "%s needs both a joypad and a keyboard binding (pad %s key %s)" % [action, pad, key]
 	return "ok"
@@ -1625,4 +1626,63 @@ func test_baron_counterplay_state_and_action_delegation() -> String:
 	if Takeover.player_bid(rc.world, bid).is_empty() and Takeover.shares_of(rc.world, bid, Takeover.PLAYER) <= 0:
 		return "ACT_BARON_COUNTER did not delegate bid into Takeover state"
 	return "ok"
+
+
+func test_pc_defaults_space_pause_enter_submit_and_alt_l_locale_guard() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var ctx := _loop(84)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	rc.cr = 50000
+
+	var mk_key := func(code: int, alt: bool = false) -> InputEventKey:
+		var k := InputEventKey.new()
+		k.physical_keycode = code
+		k.keycode = code
+		k.alt_pressed = alt
+		k.pressed = true
+		return k
+
+	var bad: Array[String] = []
+	# Binding checks for PC defaults.
+	if not mk_key.call(KEY_SPACE).is_action(M0Loop.ACT_PAUSE) or not mk_key.call(KEY_P).is_action(M0Loop.ACT_PAUSE):
+		bad.append("m0_pause must bind Space and P")
+	if mk_key.call(KEY_SPACE).is_action(M0Loop.ACT_SUBMIT):
+		bad.append("Space must not trigger m0_submit")
+	if not mk_key.call(KEY_ENTER).is_action(M0Loop.ACT_SUBMIT) or not mk_key.call(KEY_KP_ENTER).is_action(M0Loop.ACT_SUBMIT):
+		bad.append("m0_submit must bind Enter and KP_Enter")
+	if not mk_key.call(KEY_BRACKETLEFT).is_action(M0Loop.ACT_STATION_PREV) or not mk_key.call(KEY_BRACKETRIGHT).is_action(M0Loop.ACT_STATION_NEXT):
+		bad.append("m0_station_prev/next must bind [ and ]")
+	if not mk_key.call(KEY_COMMA).is_action(M0Loop.ACT_COMMODITY_PREV) or not mk_key.call(KEY_PERIOD).is_action(M0Loop.ACT_COMMODITY_NEXT):
+		bad.append("m0_commodity_prev/next must bind , and .")
+	if not InputMap.action_get_events(M0Loop.ACT_LOCALE).is_empty():
+		bad.append("m0_locale must keep empty events in InputMap")
+
+	# Space toggles pause.
+	var p0: bool = rc.sim_clock.paused
+	if not lp.handle_input(mk_key.call(KEY_SPACE)) or rc.sim_clock.paused == p0:
+		bad.append("Space did not toggle pause")
+	lp.handle_input(mk_key.call(KEY_SPACE))
+
+	# Enter submits an order on Tab.MARKET.
+	lp.set_tab(M0Loop.Tab.MARKET)
+	var cr0: int = rc.cr
+	if not lp.handle_input(mk_key.call(KEY_ENTER)) or rc.cr >= cr0:
+		bad.append("Enter did not submit BUY order on Tab.MARKET")
+
+	# Bare L does NOT trigger ACT_LOCALE; Alt+L and dispatch_action(ACT_LOCALE) DO.
+	var locale_hits: Array[String] = []
+	lp.action_handled.connect(func(act: String) -> void:
+		if act == M0Loop.ACT_LOCALE:
+			locale_hits.append(act)
+	)
+	if lp.handle_input(mk_key.call(KEY_L)) or not locale_hits.is_empty():
+		bad.append("bare L must not trigger ACT_LOCALE")
+	if not lp.handle_input(mk_key.call(KEY_L, true)) or locale_hits.size() != 1:
+		bad.append("Alt+L must trigger ACT_LOCALE")
+	if not lp.dispatch_action(M0Loop.ACT_LOCALE) or locale_hits.size() != 2:
+		bad.append("dispatch_action(ACT_LOCALE) must still trigger ACT_LOCALE")
+
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
 

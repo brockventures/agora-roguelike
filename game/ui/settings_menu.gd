@@ -161,11 +161,12 @@ func text(max_rows: int = 99) -> String:
 ## The one line under the list: the listen prompt while rebinding, else the last result
 ## (message), else the control hint. text() ends with it; the view draws it on its own.
 func footer_text() -> String:
+	var kb: bool = InputRemap.active_mode == InputRemap.InputMode.KEYBOARD_MOUSE
 	if listening_action != "":
-		return Loc.t("SET_LISTEN_HINT")
+		return Loc.t("SET_LISTEN_HINT_KB" if kb else "SET_LISTEN_HINT")
 	if not message.is_empty():
 		return Loc.t(str(message[0])) % message.slice(1)
-	return Loc.t("SET_HINT")
+	return Loc.t("SET_HINT_KB" if kb else "SET_HINT")
 
 
 ## One row as the view draws it: {"label", "kind" (slider|choice|toggle|binding|button),

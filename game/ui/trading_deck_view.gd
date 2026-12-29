@@ -163,6 +163,7 @@ func ladder_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, m
 		Palette.current(),
 		Loc.current(),
 		text_scale,
+		InputRemap.active_mode,
 		controller.get_current_round() if controller != null else 0,
 	]
 
@@ -189,7 +190,7 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	for r in bids:
 		makers.append(maker_chip(r, loop))
 	var maker_name: String = Loc.maker_name(loop.market.maker_for(hud.active_station), loop.market.world)
-	if not _changed("ladder", [lad_data, buying, f.ladder_index, on_ladder, makers, hud.active_station, hud.active_commodity, maker_name, Palette.current(), Loc.current()]):
+	if not _changed("ladder", [lad_data, buying, f.ladder_index, on_ladder, makers, hud.active_station, hud.active_commodity, maker_name, Palette.current(), Loc.current(), InputRemap.active_mode]):
 		return
 	var rows: Array = ladder["rows"]
 	var title: Label = ladder["title"]
@@ -198,7 +199,7 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	var x0: float = HudLayout.BORDER
 	# Title row.
 	var title_text: String = tr("HUD_LADDER_TITLE") % [Loc.commodity(hud.active_commodity).to_upper(), maker_name]
-	hint.text = tr("HUD_LADDER_HINT")
+	hint.text = tr("HUD_LADDER_HINT") if InputRemap.active_mode == InputRemap.InputMode.GAMEPAD else ("‹ %s ›" % InputRemap.prompt_label("commodity"))
 	var hw: float = _kit.natural_width(hint, hint.text)
 	var tw: float = _kit.fit_text(title, title_text, inner_w - 2.0 * HudLayout.PAD - hw - LADDER_TITLE_GAP)
 	var title_h: float = maxf(36.0, HudKit.line_height(title) + 12.0)
@@ -434,32 +435,36 @@ static func prompts(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	var on_map: bool = loop == null or loop.tab == M0Loop.Tab.MAP
 	var on_fleet: bool = loop != null and loop.tab == M0Loop.Tab.FLEET
 	var on_market: bool = loop != null and loop.tab == M0Loop.Tab.MARKET
+	var btn_a: String = InputRemap.prompt_label(M0Loop.ACT_SUBMIT)
+	var btn_b: String = InputRemap.prompt_label(M0Loop.ACT_CANCEL)
+	var btn_x: String = InputRemap.prompt_label(M0Loop.ACT_CHAPTER_11)
+	var btn_y: String = InputRemap.prompt_label(M0Loop.ACT_SPEED)
 	if onb_hold != "":
 		# A tutorial hold takes the A press (Main consumes it before M0Loop), so A is continue.
-		out.append([Loc.t("HUD_PAD_A"), Loc.t("HUD_PROMPT_NEXT")])
+		out.append([btn_a, Loc.t("HUD_PROMPT_NEXT")])
 	elif not in_transit:
 		if on_map:
 			if controller != null and hud != null and hud.active_station != controller.docked_at:
-				out.append([Loc.t("HUD_PAD_A"), Loc.t("HUD_PROMPT_DEPART")])
+				out.append([btn_a, Loc.t("HUD_PROMPT_DEPART")])
 		elif on_fleet:
 			var can_fit: bool = bool(FleetView.can_buy_upgrade(controller, loop.selected_upgrade_id()).get("ok", false))
-			out.append([Loc.t("HUD_PAD_A"), Loc.t("HUD_PROMPT_FIT") if can_fit else Loc.t("HUD_ACT_LOCKED")])
+			out.append([btn_a, Loc.t("HUD_PROMPT_FIT") if can_fit else Loc.t("HUD_ACT_LOCKED")])
 		else:
 			var can_sub: bool = bool(can_submit_override) if can_submit_override != null else (hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order())
 			var auction_open: bool = false
 			if controller != null and controller.world != null and hud != null:
 				var au: Dictionary = controller.world.auction_at(hud.active_station, controller.get_current_round(), controller.run_seed)
 				auction_open = not au.is_empty() and str(au.get("commodity", "")) == hud.active_commodity.to_upper()
-			out.append([Loc.t("HUD_PAD_A"), (Loc.t("HUD_PROMPT_QUEUE_BID") if auction_open else Loc.t("HUD_PROMPT_SUBMIT")) if can_sub else Loc.t("HUD_ACT_LOCKED")])
+			out.append([btn_a, (Loc.t("HUD_PROMPT_QUEUE_BID") if auction_open else Loc.t("HUD_PROMPT_SUBMIT")) if can_sub else Loc.t("HUD_ACT_LOCKED")])
 	if not on_map:
 		var has_queued_auction: bool = false
 		if on_market and controller != null and controller.world != null and controller.docked_at != "":
 			has_queued_auction = not controller.world.auction_orders(controller.docked_at, controller.get_current_round(), controller.run_seed).is_empty()
-		out.append([Loc.t("HUD_PAD_B"), Loc.t("HUD_PROMPT_WITHDRAW") if has_queued_auction else Loc.t("HUD_PROMPT_BACK")])
+		out.append([btn_b, Loc.t("HUD_PROMPT_WITHDRAW") if has_queued_auction else Loc.t("HUD_PROMPT_BACK")])
 	var can_ch11: bool = not in_transit and controller != null and (controller.pending_bankruptcy or bool(controller.assess().get("insolvent", false)))
 	if can_ch11:
-		out.append([Loc.t("HUD_PAD_X"), Loc.t("HUD_PROMPT_CH11")])
-	out.append([Loc.t("HUD_PAD_Y"), Loc.t("HUD_PROMPT_SPEED")])
+		out.append([btn_x, Loc.t("HUD_PROMPT_CH11")])
+	out.append([btn_y, Loc.t("HUD_PROMPT_SPEED")])
 	return out
 
 
@@ -504,6 +509,7 @@ func ticket_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, o
 		onb_hold,
 		Loc.current(),
 		_kit.text_scale,
+		InputRemap.active_mode,
 	]
 
 
@@ -550,7 +556,7 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	var hold_text: String = tr("HUD_TICKET_HOLD_VALUE") % [held_qty, free_cap]
 	var pr: Array = prompts(controller, hud, loop, onb_hold, bool(metrics["can_submit"]))
 	var cargo: String = "%d/%d" % [controller.get_total_cargo(), controller.cargo_capacity]
-	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, station_text, pr, cargo, stock_text, hold_text, Loc.current(), _kit.text_scale]):
+	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, station_text, pr, cargo, stock_text, hold_text, Loc.current(), _kit.text_scale, InputRemap.active_mode]):
 		return
 	var t: Dictionary = ticket
 	var tight: bool = text_scale > 1.0
@@ -566,8 +572,8 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	# Station row: LT / RT glyphs flank the name (the LT/RT station select).
 	var lt: Control = t["lt"]
 	var rt: Control = t["rt"]
-	_kit.set_pad_glyph(lt, tr("HUD_PAD_LT"), "")
-	_kit.set_pad_glyph(rt, tr("HUD_PAD_RT"), "")
+	_kit.set_pad_glyph(lt, InputRemap.prompt_label(M0Loop.ACT_STATION_PREV), "")
+	_kit.set_pad_glyph(rt, InputRemap.prompt_label(M0Loop.ACT_STATION_NEXT), "")
 	var st: Label = t["station"]
 	var st_w: float = _kit.fit_text(st, station_text, inner_w - lt.size.x - rt.size.x - 16.0)
 	var sh: float = maxf(HudKit.line_height(st), lt.size.y)
@@ -895,6 +901,7 @@ func card_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb
 		Loc.current(),
 		text_scale,
 		Palette.current(),
+		InputRemap.active_mode,
 		controller.docked_at,
 		controller.is_in_transit(),
 		controller.cr,
@@ -925,7 +932,7 @@ func refresh_card(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onbo
 	var crisis_sig: Array = []
 	if not crisis.is_empty():
 		crisis_sig = [crisis.get("uid", 0), crisis["tier"], Loc.crisis_name(crisis), maxi(0, int(crisis["expires_round"]) - round_num), CrisisDeck.describe(crisis, true)]
-	if not _changed("card", [held, notes, crisis_sig, Loc.current()]):
+	if not _changed("card", [held, notes, crisis_sig, Loc.current(), InputRemap.active_mode]):
 		return
 	_card_rebuild_count += 1
 	var w: float = card_panel.size.x - 2.0 * (HudLayout.BORDER + HudLayout.PAD)
@@ -1041,6 +1048,7 @@ func board_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, te
 		Palette.current(),
 		Loc.current(),
 		text_scale,
+		InputRemap.active_mode,
 	]
 
 
@@ -1111,7 +1119,7 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 			e["tag_tone"] = "base"
 		entries.append(e)
 	var maker: String = Loc.maker_name(loop.market.maker_for(st), loop.market.world)
-	if not _changed("board", [entries, st, hud.active_commodity, maker, Palette.current(), Loc.current()]):
+	if not _changed("board", [entries, st, hud.active_commodity, maker, Palette.current(), Loc.current(), InputRemap.active_mode]):
 		park_below_map_status(market_modal, ticker_panel, map_label)
 		update_market_highlight()
 		return
@@ -1124,7 +1132,7 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 	var eb: Label = b["eyebrow"]
 	var ti: Label = b["title"]
 	var hi: Label = b["hint"]
-	hi.text = tr("BOARD_STICK")
+	hi.text = tr("BOARD_STICK") if InputRemap.active_mode == InputRemap.InputMode.GAMEPAD else ("‹ %s ›" % InputRemap.prompt_label("commodity"))
 	var hw: float = _kit.natural_width(hi, hi.text)
 	_kit.fit_text(eb, tr("BOARD_EYEBROW") % [Loc.station(st).to_upper(), maker], w - hw - 8.0)
 	ti.text = tr("BOARD_TITLE")
@@ -1266,7 +1274,8 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 	fr.position = Vector2(HudLayout.BORDER, y + 1.0)
 	fr.size = Vector2(p.size.x - 2.0 * HudLayout.BORDER, 2.0)
 	var ft: Label = b["foot"]
-	_kit.fit_text(ft, tr("BOARD_HINT"), w)
+	var foot_hint: String = tr("BOARD_HINT") if InputRemap.active_mode == InputRemap.InputMode.GAMEPAD else (tr("BOARD_HINT_KB") % [InputRemap.prompt_label("commodity"), InputRemap.prompt_label("dpad"), InputRemap.prompt_label(M0Loop.ACT_CANCEL)])
+	_kit.fit_text(ft, foot_hint, w)
 	var fh: float = HudKit.line_height(ft)
 	if ft.autowrap_mode != TextServer.AUTOWRAP_OFF:
 		fh = HudKit.wrapped_height(ft, ft.text, w)

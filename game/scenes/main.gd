@@ -336,16 +336,72 @@ func _process(delta: float) -> void:
 ## _input rather than _unhandled_input: the SubViewportContainer forwards
 ## non-mouse events into its SubViewport, and Main sees them first this way.
 func _input(event: InputEvent) -> void:
+	if InputRemap.note_event(event):
+		_on_input_mode_changed()
 	if handle_input(event):
 		get_viewport().set_input_as_handled()
+
+
+func _on_input_mode_changed() -> void:
+	_sig.clear()
+	if chrome_view != null:
+		chrome_view.clear_sig()
+	if map_view != null:
+		map_view.clear_sig()
+	if trading_deck_view != null:
+		trading_deck_view.clear_sig()
+	if modal_ctrl != null:
+		modal_ctrl.clear_sig()
+	_mark_ui_dirty()
+	if loop != null and controller != null and hud != null and wordmark_label != null:
+		_refresh_readouts(true)
+
+
+const DIRECT_STATION_KEYS: Dictionary = {
+	KEY_1: "earth",
+	KEY_2: "luna",
+	KEY_3: "mars",
+	KEY_4: "ceres",
+}
+
+
+func _is_key_bound_to_m0_action(event: InputEventKey) -> bool:
+	for act in M0Loop.ALL_ACTIONS:
+		if InputMap.has_action(act) and event.is_action(act):
+			return true
+	return false
+
+
+func _ticket_qty_wheel_rect() -> Rect2:
+	if _ticket.is_empty():
+		return Rect2()
+	var qty_l: Label = _ticket.get("qty_l") as Label
+	var qty_v: Label = _ticket.get("qty_v") as Label
+	var r := Rect2()
+	if qty_l != null and qty_l.visible and qty_l.size != Vector2.ZERO:
+		r = Rect2(qty_l.position, qty_l.size)
+	if qty_v != null and qty_v.visible and qty_v.size != Vector2.ZERO:
+		var rv := Rect2(qty_v.position, qty_v.size)
+		r = rv if r.size == Vector2.ZERO else r.merge(rv)
+	return r
 
 
 ## Routes an InputEvent to the game loop (m0_* InputMap actions). True if consumed.
 func handle_input(event: InputEvent) -> bool:
 	if settings_menu != null:
 		if settings_menu.is_open:
-			if event is InputEventMouseButton and event.is_pressed() and settings_view != null:
-				if settings_view.handle_mouse_event(event):
+			if event is InputEventMouseButton and event.is_pressed():
+				var mb_set := event as InputEventMouseButton
+				if mb_set.button_index == MOUSE_BUTTON_RIGHT:
+					if settings_menu.listening_action != "":
+						settings_menu.listening_action = ""
+						settings_menu.message = ["SET_MSG_CANCELLED"]
+						if tactile_audio != null:
+							tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					else:
+						settings_menu.close()
+					return true
+				if settings_view != null and settings_view.handle_mouse_event(event):
 					return true
 			return settings_menu.handle_event(event)
 		if InputMap.has_action(InputRemap.ACT_SETTINGS) and event.is_action_pressed(InputRemap.ACT_SETTINGS) and not event.is_echo():
@@ -355,6 +411,19 @@ func handle_input(event: InputEvent) -> bool:
 				hud.gamepad_focus.end_qty_hold()
 			settings_menu.open()
 			return true
+		if loop != null and loop.tab == M0Loop.Tab.MAP and loop.overlay_state == M0Loop.OVERLAY_NONE and not _modal_has_focus() and _onb_hold == "":
+			if event is InputEventKey and event.is_pressed() and not event.is_echo() and InputRemap.key_code_of(event as InputEventKey) == KEY_ESCAPE:
+				loop._held.clear()
+				if hud != null and hud.gamepad_focus != null:
+					hud.gamepad_focus.end_qty_hold()
+				settings_menu.open()
+				return true
+	if event is InputEventMouseButton and event.is_pressed() and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
+		if _onb_hold == "" and loop != null:
+			var rclick_ok: bool = loop.dispatch_action(M0Loop.ACT_CANCEL)
+			if rclick_ok:
+				_mark_ui_dirty()
+			return rclick_ok
 	if resolution_modal != null and resolution_modal.visible and event is InputEventMouseButton and event.is_pressed():
 		if handle_resolution_mouse_event(event):
 			return true
@@ -371,6 +440,35 @@ func handle_input(event: InputEvent) -> bool:
 				if Rect2(Vector2.ZERO, card_panel.size).has_point(_panel_local_pos(card_panel, mb_onb.position)):
 					_onb_hold = ""
 					return true
+	if not _modal_has_focus() and _onb_hold == "" and loop != null and hud != null and hud.gamepad_focus != null and event is InputEventMouseButton and event.is_pressed():
+		var mb_w := event as InputEventMouseButton
+		if mb_w.button_index == MOUSE_BUTTON_WHEEL_UP or mb_w.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var wheel_up: bool = mb_w.button_index == MOUSE_BUTTON_WHEEL_UP
+			if loop.tab == M0Loop.Tab.MARKET and sidebar_panel != null and sidebar_panel.visible:
+				if Rect2(Vector2.ZERO, sidebar_panel.size).has_point(_panel_local_pos(sidebar_panel, mb_w.position)):
+					loop.dispatch_action(M0Loop.ACT_UP if wheel_up else M0Loop.ACT_DOWN)
+					_mark_ui_dirty()
+					return true
+			if loop.tab != M0Loop.Tab.FLEET and (controller == null or not controller.is_in_transit()) and ticket_panel != null and ticket_panel.visible:
+				var qty_rect: Rect2 = _ticket_qty_wheel_rect()
+				if qty_rect.size != Vector2.ZERO and qty_rect.has_point(_panel_local_pos(ticket_panel, mb_w.position)):
+					hud.gamepad_focus.adjust_quantity(1 if wheel_up else -1)
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+	if not _modal_has_focus() and _onb_hold == "" and loop != null and (loop.tab == M0Loop.Tab.MAP or loop.tab == M0Loop.Tab.MARKET) and hud != null:
+		if event is InputEventKey and event.is_pressed() and not event.is_echo():
+			var dkey := event as InputEventKey
+			var dcode: int = InputRemap.key_code_of(dkey)
+			if DIRECT_STATION_KEYS.has(dcode) and not dkey.ctrl_pressed and not dkey.alt_pressed and not dkey.meta_pressed and not _is_key_bound_to_m0_action(dkey):
+				hud.set_station(str(DIRECT_STATION_KEYS[dcode]))
+				if hud.gamepad_focus != null:
+					hud.gamepad_focus.clamp_quantity()
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+				_mark_ui_dirty()
+				return true
 	if fleet_panel != null and fleet_panel.visible and not _modal_has_focus() and _onb_hold == "" and event is InputEventMouseButton and event.is_pressed():
 		if handle_fleet_mouse_event(event):
 			return true
@@ -471,7 +569,7 @@ func _cache_desktop_hit_rects() -> void:
 			var host: Control = pr_nodes[i] as Control
 			if host != null and host.visible:
 				var pad_btn: String = str(pr_data[i][0])
-				var act: String = M0Loop.ACT_SPEED if pad_btn == Loc.t("HUD_PAD_Y") else _action_for_pad_glyph(pad_btn)
+				var act: String = M0Loop.ACT_SPEED if (pad_btn == Loc.t("HUD_PAD_Y") or pad_btn == InputRemap.prompt_label(M0Loop.ACT_SPEED)) else _action_for_pad_glyph(pad_btn)
 				if act != "":
 					pr_hits.append({"rect": Rect2(host.position, host.size), "action": act})
 		_hit_rects["ticket_prompts"] = pr_hits

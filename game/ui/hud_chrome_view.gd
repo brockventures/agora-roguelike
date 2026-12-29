@@ -107,7 +107,7 @@ func refresh_header(hud: OrbitalHUD, loop: M0Loop, onb_held: bool, round_pulse_t
 	for i in M0Loop.TAB_NAMES.size():
 		tab_names.append(Loc.tab(i))
 	var pulsing: bool = round_pulse_timer > 0.0 and not reduced_motion
-	if not _changed("header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current()]):
+	if not _changed("header", [texts, tab_names, int(loop.tab), stage != "NORMAL", pulsing, Loc.current(), InputRemap.active_mode]):
 		return
 	wordmark_label.text = tr("HUD_TITLE")
 	var chips: Array = hdr["chips"]
@@ -144,8 +144,8 @@ func layout_header(tab_names: Array, active_tab: int) -> void:
 	var lh: float = HudKit.line_height(wordmark_label)
 	var lb: Label = hdr["lb"]
 	var rb: Label = hdr["rb"]
-	lb.text = tr("HUD_PAD_LB")
-	rb.text = tr("HUD_PAD_RB")
+	lb.text = InputRemap.prompt_label(M0Loop.ACT_TAB_PREV)
+	rb.text = InputRemap.prompt_label(M0Loop.ACT_TAB_NEXT)
 	var tab_h: float = 40.0
 	var padw: float = HudKit.text_width(lb, lb.text) + 12.0
 	var tabs_w: float = 2.0 * (padw + 2.0) + 14.0
@@ -153,7 +153,8 @@ func layout_header(tab_names: Array, active_tab: int) -> void:
 		var tl: Label = (hdr["tabs"] as Array)[i]["label"]
 		tabs_w += HudKit.text_width(tl, tab_names[i]) + 28.0 + 2.0
 	var view: Control = hdr["view"]
-	_kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
+	var view_glyph: String = InputRemap.prompt_label(InputRemap.ACT_SETTINGS)
+	_kit.set_pad_glyph(view, view_glyph, tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
 	var show_mark: bool = true
 	var show_view: bool = true
 	var view_compact: bool = false
@@ -169,11 +170,11 @@ func layout_header(tab_names: Array, active_tab: int) -> void:
 		start = 20.0
 	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
 		view_compact = true
-		_kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), "", HudTheme.BONE_DIM)
+		_kit.set_pad_glyph(view, view_glyph, "", HudTheme.BONE_DIM)
 	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
 		show_view = false
 	if not view_compact:
-		_kit.set_pad_glyph(view, tr("HUD_PAD_VIEW"), tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
+		_kit.set_pad_glyph(view, view_glyph, tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
 	wordmark_label.visible = show_mark
 	(hdr["rule"] as CanvasItem).visible = show_mark
 	view.visible = show_view

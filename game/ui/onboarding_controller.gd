@@ -135,12 +135,15 @@ func notes(onboarding: Onboarding, loop: M0Loop, controller: RunController, moda
 	else:
 		chip = tr("ONB_CHIP_NOTE_HELD" if held else "ONB_CHIP_NOTE")
 	out.append({"kind": "chip", "text": chip, "bg": HudTheme.TEAL_DARK, "fg": HudTheme.BONE})
+	var kb: bool = InputRemap.active_mode == InputRemap.InputMode.KEYBOARD_MOUSE
 	if held:
-		out.append({"kind": "line", "text": tr("ONB_CONTINUE"), "color": HudTheme.INK})
+		var cont_text: String = (tr("ONB_CONTINUE_KB") % InputRemap.prompt_label(M0Loop.ACT_SUBMIT)) if kb else tr("ONB_CONTINUE")
+		out.append({"kind": "line", "text": cont_text, "color": HudTheme.INK})
 	out.append({"kind": "line", "text": beat_text(str(b["title_key"]), loop, controller), "color": HudTheme.INK})
 	for k in b["line_keys"]:
 		out.append({"kind": "line", "text": beat_text(str(k), loop, controller), "color": HudTheme.INK})
-	out.append({"kind": "line", "text": tr("ONB_HINT"), "color": HudTheme.TEAL_DARK})
+	var hint_text: String = (tr("ONB_HINT_KB") % InputRemap.prompt_label(InputRemap.ACT_SETTINGS)) if kb else tr("ONB_HINT")
+	out.append({"kind": "line", "text": hint_text, "color": HudTheme.TEAL_DARK})
 	return out
 
 
@@ -156,17 +159,9 @@ func beat_text(key: String, loop: M0Loop, controller: RunController) -> String:
 	return tr(key)
 
 
-## Live binding label for m0_pause via InputRemap (e.g. "Start/P").
+## Live binding label for m0_pause via InputRemap for the active device mode.
 static func pause_binding_label() -> String:
-	var fallback: String = str(InputRemap.JOY_NAMES.get(JOY_BUTTON_START, ""))
-	if not InputMap.has_action(M0Loop.ACT_PAUSE):
-		return fallback
-	var parts: PackedStringArray = []
-	for ev in InputMap.action_get_events(M0Loop.ACT_PAUSE):
-		var d: String = InputRemap.describe(ev)
-		if d != "" and d != "?" and not parts.has(d):
-			parts.append(d)
-	return "/".join(parts) if not parts.is_empty() else fallback
+	return InputRemap.prompt_label(M0Loop.ACT_PAUSE)
 
 
 ## The lowest price on the perk screen (the rows the modal already lists), 0 with none.

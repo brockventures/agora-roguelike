@@ -149,6 +149,9 @@ func has_usable_run() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	var mode_flipped: bool = InputRemap.note_event(event)
+	if mode_flipped and settings_menu != null and settings_menu.is_open:
+		_refresh_settings()
 	if settings_menu.is_open:
 		if event is InputEventMouseMotion:
 			return
@@ -157,8 +160,21 @@ func _input(event: InputEvent) -> void:
 		var prev_listening: String = settings_menu.listening_action
 		var prev_msg: Array = settings_menu.message.duplicate()
 		var prev_open: bool = settings_menu.is_open
-		if event is InputEventMouseButton and event.is_pressed() and _settings_view != null:
-			if _settings_view.handle_mouse_event(event):
+		if event is InputEventMouseButton and event.is_pressed():
+			var mb := event as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_RIGHT:
+				if settings_menu.listening_action != "":
+					settings_menu.listening_action = ""
+					settings_menu.message = ["SET_MSG_CANCELLED"]
+					_play_sfx(TactileAudio.KEY_CLICK_DOWN)
+				else:
+					settings_menu.close()
+				if _settings_change_gen == prev_gen and (settings_menu.cursor != prev_cursor or settings_menu.listening_action != prev_listening or settings_menu.message != prev_msg or settings_menu.is_open != prev_open):
+					_refresh_settings()
+				if is_inside_tree():
+					get_viewport().set_input_as_handled()
+				return
+			if _settings_view != null and _settings_view.handle_mouse_event(event):
 				if _settings_change_gen == prev_gen and (settings_menu.cursor != prev_cursor or settings_menu.listening_action != prev_listening or settings_menu.message != prev_msg or settings_menu.is_open != prev_open):
 					_refresh_settings()
 				if is_inside_tree():

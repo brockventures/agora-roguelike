@@ -207,7 +207,7 @@ func resolution_model(loop: M0Loop, controller: RunController, onboarding: Onboa
 		var a: Dictionary = controller.assess()
 		return {"eyebrow": tr("CH11_EYEBROW"), "title": tr("CH11_TITLE"), "band": "alert", "wide": false,
 			"rows": [{"kind": "text", "text": tr("CH11_INSOLVENT") % [Loc.group_digits(int(a["total_debt"])), Loc.group_digits(int(a["liquidation_value"]))]}, {"kind": "muted", "text": tr("HUD_CLOCK_HALTED")}],
-			"actions": [[tr("HUD_PAD_X"), tr("HUD_ACT_FILE")]]}
+			"actions": [[InputRemap.prompt_label(M0Loop.ACT_CHAPTER_11), tr("HUD_ACT_FILE")]]}
 	if loop.collapse_phase == M0Loop.PHASE_HEARING:
 		return hearing_model(loop, controller)
 	if loop.collapse_phase == M0Loop.PHASE_PERKS:
@@ -227,7 +227,7 @@ func crisis_model(loop: M0Loop, controller: RunController) -> Dictionary:
 	if queued_more > 0:
 		rows.append({"kind": "muted", "text": tr("CRISIS_QUEUE_HINT") % queued_more})
 	var dil: Dictionary = controller.crisis_deck.dilemma_for(str(c.get("id", ""))) if (controller != null and controller.crisis_deck != null) else {}
-	var actions: Array = [[tr("HUD_PAD_A"), tr("HUD_ACT_ACK")]]
+	var actions: Array = [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_ACK")]]
 	if not dil.is_empty():
 		var com_id: String = str(c.get("commodity", ""))
 		var com_name: String = Loc.commodity(com_id)
@@ -266,7 +266,7 @@ func crisis_model(loop: M0Loop, controller: RunController) -> Dictionary:
 			"tag": profiteer_tag,
 		})
 		var a_label: String = tr("HUD_ACT_ACK") if loop.crisis_cursor == 1 else (tr("CRISIS_ACT_RELIEVE") if can_relieve else tr("HUD_ACT_LOCKED"))
-		actions = [[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")], [tr("HUD_PAD_A"), a_label]]
+		actions = [[InputRemap.prompt_label("dpad"), tr("HUD_ACT_SELECT")], [InputRemap.prompt_label(M0Loop.ACT_SUBMIT), a_label]]
 	rows.append({"kind": "muted", "text": tr("HUD_CLOCK_HALTED")})
 	return {"eyebrow": tr("HUD_CRISIS_MODAL_EYEBROW") % tier_label, "title": Loc.crisis_name(c), "band": "alert", "wide": true, "art": tr("HUD_CARD_ART"), "art_id": str(c.get("id", "")), "rows": rows,
 		"actions": actions}
@@ -335,8 +335,8 @@ func piracy_model(loop: M0Loop) -> Dictionary:
 		"art_id": "pirate_raid",
 		"rows": rows,
 		"actions": [
-			[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")],
-			[tr("HUD_PAD_A"), tr("HUD_ACT_EXECUTE")],
+			[InputRemap.prompt_label("dpad"), tr("HUD_ACT_SELECT")],
+			[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_EXECUTE")],
 		],
 	}
 
@@ -378,9 +378,9 @@ func salvage_model(loop: M0Loop, controller: RunController) -> Dictionary:
 		"art_id": "salvage_beacon",
 		"rows": rows,
 		"actions": [
-			[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")],
-			[tr("HUD_PAD_A"), tr("HUD_ACT_EXECUTE")],
-			[tr("HUD_PAD_B"), tr("HUD_ACT_DISMISS")],
+			[InputRemap.prompt_label("dpad"), tr("HUD_ACT_SELECT")],
+			[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_EXECUTE")],
+			[InputRemap.prompt_label(M0Loop.ACT_CANCEL), tr("HUD_ACT_DISMISS")],
 		],
 	}
 
@@ -404,7 +404,7 @@ func contract_model(loop: M0Loop, controller: RunController) -> Dictionary:
 			{"kind": "text", "text": tr("CONTRACT_PENALTY") % (value * int(p.get("contract_penalty_bps", 0)) / 10000)},
 			{"kind": "text", "text": tr("CONTRACT_SQUEEZE") % [int(p.get("squeeze_window_rounds", 0)), qty, com, int(p.get("squeeze_price_bps_max", 0)) / 100]},
 			{"kind": "muted", "text": tr("HUD_CLOCK_HALTED")}],
-		"actions": [[tr("HUD_PAD_A"), tr("HUD_ACT_ACCEPT")], [tr("HUD_PAD_B"), tr("HUD_ACT_DECLINE")]]}
+		"actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_ACCEPT")], [InputRemap.prompt_label(M0Loop.ACT_CANCEL), tr("HUD_ACT_DECLINE")]]}
 
 
 ## The Policy Committee modal (#160 section 9): a granted pick, mandatory (A adopts, there is no
@@ -438,7 +438,7 @@ func policy_model(loop: M0Loop, controller: RunController, onboarding: Onboardin
 		var onb_str: String = onboarding_ctrl.beat_text("ONB_POLICY_1", loop, controller) if onboarding_ctrl != null else tr("ONB_POLICY_1")
 		rows.push_front({"kind": "text", "text": onb_str})
 	return {"eyebrow": tr("POLICY_EYEBROW") % [ps.picks.size() + 1, policy_total(tree)], "title": tr("POLICY_TITLE"), "band": "teal", "wide": true, "rows": rows,
-		"actions": [[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")], [tr("HUD_PAD_A"), tr("HUD_ACT_ADOPT")]]}
+		"actions": [[InputRemap.prompt_label("dpad"), tr("HUD_ACT_SELECT")], [InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_ADOPT")]]}
 
 
 ## A fork is a capstone (it needs its root and shuts out its sibling); a root needs nothing.
@@ -521,7 +521,7 @@ func summary_model(loop: M0Loop, controller: RunController) -> Dictionary:
 	var band_kind: String = "teal" if (won or is_demo) else "alert"
 	var art_id: String = "card_earth" if (won or is_demo) else "cme_flare"
 	return {"eyebrow": tr(eyebrow_key), "title": tr(title_key), "band": band_kind, "wide": true, "art": tr("SUM_ART"), "art_id": art_id,
-		"rows": rows, "actions": [[tr("HUD_PAD_A"), tr("HUD_ACT_PARACHUTES")]]}
+		"rows": rows, "actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_PARACHUTES")]]}
 
 
 func takeover_model(loop: M0Loop, controller: RunController) -> Dictionary:
@@ -546,7 +546,7 @@ func demo_complete_model(loop: M0Loop) -> Dictionary:
 		{"kind": "muted", "text": tr("DEMO_WISHLIST_PROMPT")}
 	]
 	return {"eyebrow": tr("DEMO_SUM_EYEBROW"), "title": tr("DEMO_SUM_TITLE"), "band": "teal", "wide": true,
-		"rows": rows, "actions": [[tr("HUD_PAD_A"), tr("HUD_ACT_CONTINUE")]]}
+		"rows": rows, "actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_CONTINUE")]]}
 
 
 func rescued_model(loop: M0Loop, controller: RunController) -> Dictionary:
@@ -569,7 +569,7 @@ func perks_model(loop: M0Loop, controller: RunController, onboarding: Onboarding
 		var onb_str: String = onboarding_ctrl.beat_text("ONB_PERKS_1", loop, controller) if onboarding_ctrl != null else tr("ONB_PERKS_1")
 		rows.push_front({"kind": "text", "text": onb_str})
 	return {"eyebrow": tr("PERKS_EYEBROW") % controller.profile.severance_points, "title": tr("PERKS_TITLE"), "band": "teal", "wide": true, "rows": rows,
-		"actions": [[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")], [tr("HUD_PAD_A"), tr("HUD_ACT_BUY")], [tr("HUD_PAD_B"), tr("HUD_ACT_BACK")]]}
+		"actions": [[InputRemap.prompt_label("dpad"), tr("HUD_ACT_SELECT")], [InputRemap.prompt_label(M0Loop.ACT_SUBMIT), tr("HUD_ACT_BUY")], [InputRemap.prompt_label(M0Loop.ACT_CANCEL), tr("HUD_ACT_BACK")]]}
 
 
 # --- Layout & interaction ---
@@ -697,11 +697,11 @@ func handle_resolution_mouse_click(local_pos: Vector2, loop: M0Loop) -> bool:
 
 
 static func action_for_pad_glyph(pad_btn: String) -> String:
-	if pad_btn == Loc.t("HUD_PAD_B"):
+	if pad_btn == Loc.t("HUD_PAD_B") or pad_btn == InputRemap.prompt_label(M0Loop.ACT_CANCEL, InputRemap.InputMode.KEYBOARD_MOUSE) or pad_btn == InputRemap.prompt_label(M0Loop.ACT_CANCEL, InputRemap.InputMode.GAMEPAD):
 		return M0Loop.ACT_CANCEL
-	if pad_btn == Loc.t("HUD_PAD_X"):
+	if pad_btn == Loc.t("HUD_PAD_X") or pad_btn == InputRemap.prompt_label(M0Loop.ACT_CHAPTER_11, InputRemap.InputMode.KEYBOARD_MOUSE) or pad_btn == InputRemap.prompt_label(M0Loop.ACT_CHAPTER_11, InputRemap.InputMode.GAMEPAD):
 		return M0Loop.ACT_CHAPTER_11
-	if pad_btn == Loc.t("HUD_PAD_A"):
+	if pad_btn == Loc.t("HUD_PAD_A") or pad_btn == InputRemap.prompt_label(M0Loop.ACT_SUBMIT, InputRemap.InputMode.KEYBOARD_MOUSE) or pad_btn == InputRemap.prompt_label(M0Loop.ACT_SUBMIT, InputRemap.InputMode.GAMEPAD):
 		return M0Loop.ACT_SUBMIT
 	return ""
 
@@ -730,7 +730,7 @@ func refresh_resolution(loop: M0Loop, controller: RunController, onboarding: Onb
 		_res_was_visible = true
 		_res_drop_born = ui_time if motion_on else -1.0
 	var model: Dictionary = resolution_model(loop, controller, onboarding, onboarding_ctrl)
-	if not _changed("resolution", [model, res_scroll, Loc.current(), Palette.current()]):
+	if not _changed("resolution", [model, res_scroll, Loc.current(), Palette.current(), InputRemap.active_mode]):
 		if apply_modal_drop(resolution_modal, res_base_pos, _res_drop_born, ui_time, motion_on, reduced_motion):
 			_res_drop_born = -1.0
 		return
@@ -948,7 +948,7 @@ func refresh_resolution(loop: M0Loop, controller: RunController, onboarding: Onb
 	else:
 		res_max_scroll = 0.0
 		res_scroll = 0.0
-	_sig["resolution"] = var_to_str([model, res_scroll, Loc.current(), Palette.current()])
+	_sig["resolution"] = var_to_str([model, res_scroll, Loc.current(), Palette.current(), InputRemap.active_mode])
 	res_action_rects.clear()
 	var act_hosts: Array = res["actions"]
 	var actions_list: Array = model["actions"]
@@ -976,8 +976,9 @@ func refresh_sleep(loop: M0Loop, controller: RunController) -> void:
 		sleep_label.text = ""
 		_sig.erase("sleep")
 		return
-	var text: String = "%s\n%s" % [tr("SLEEP_NOTICE"), tr("SLEEP_PRESS_START")]
-	if not _changed("sleep", [text, Loc.current()]):
+	var resume_line: String = (tr("SLEEP_PRESS_START_KB") % InputRemap.prompt_label(M0Loop.ACT_PAUSE)) if InputRemap.active_mode == InputRemap.InputMode.KEYBOARD_MOUSE else tr("SLEEP_PRESS_START")
+	var text: String = "%s\n%s" % [tr("SLEEP_NOTICE"), resume_line]
+	if not _changed("sleep", [text, Loc.current(), InputRemap.active_mode]):
 		return
 	sleep_label.text = text
 	var w: float = HudLayout.BANNER_RECT.size.x - 40.0
@@ -997,7 +998,7 @@ func refresh_settings(settings_menu: SettingsMenu, settings: AccessibilitySettin
 	if not _settings_was_visible:
 		_settings_was_visible = true
 		_settings_drop_born = ui_time if motion_on else -1.0
-	if not _changed("settings_modal", [settings_menu.cursor, settings_menu.listening_action, settings_menu.message, settings.to_dict(), Loc.current()]):
+	if not _changed("settings_modal", [settings_menu.cursor, settings_menu.listening_action, settings_menu.message, settings.to_dict(), Loc.current(), InputRemap.active_mode]):
 		if apply_modal_drop(settings_modal, _settings_base_pos, _settings_drop_born, ui_time, motion_on, reduced_motion):
 			_settings_drop_born = -1.0
 		return

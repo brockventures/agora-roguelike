@@ -1133,3 +1133,107 @@ func test_desktop_mouse_clickability_and_ticket_dimming() -> String:
 
 	main.free()
 	return "ok"
+
+
+func _key_ev(code: int) -> InputEventKey:
+	var ev := InputEventKey.new()
+	ev.physical_keycode = code
+	ev.keycode = code
+	ev.pressed = true
+	return ev
+
+
+func _mouse_btn(button_index: int, pos: Vector2) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button_index
+	ev.pressed = true
+	ev.position = pos
+	return ev
+
+
+func test_esc_settings_direct_stations_right_click_and_wheel() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.cr = 50000
+	rc.cargo = {"ORE": 5}
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main._refresh_readouts()
+
+	var bad: Array[String] = []
+	# 1. Esc on Tab.MAP opens settings_menu; Right-Click closes it.
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	if not main.handle_input(_key_ev(KEY_ESCAPE)) or not main.settings_menu.is_open:
+		bad.append("Esc on Tab.MAP should open settings_menu")
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_RIGHT, Vector2(100.0, 100.0))) or main.settings_menu.is_open:
+		bad.append("Right-click should close settings_menu")
+
+	# Right-click while listening cancels listening first without closing.
+	main.settings_menu.open()
+	main.settings_menu.listening_action = M0Loop.ACT_PAUSE
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_RIGHT, Vector2(100.0, 100.0))) or main.settings_menu.listening_action != "" or not main.settings_menu.is_open:
+		bad.append("Right-click while listening should cancel rebind without closing settings")
+	main.settings_menu.close()
+
+	# 2. Direct 1-4 station selection on Tab.MAP and Tab.MARKET.
+	var want_stations := [[KEY_1, "earth"], [KEY_2, "luna"], [KEY_3, "mars"], [KEY_4, "ceres"]]
+	for pair in want_stations:
+		if not main.handle_input(_key_ev(int(pair[0]))) or main.hud.active_station != str(pair[1]):
+			bad.append("KEY %d did not select %s on MAP (got %s)" % [int(pair[0]), str(pair[1]), main.hud.active_station])
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main._refresh_readouts()
+	if not main.handle_input(_key_ev(KEY_2)) or main.hud.active_station != "luna":
+		bad.append("KEY_2 did not select luna on MARKET")
+
+	# 3. Esc on Tab.MARKET acts as Back (returns to Tab.MAP, does NOT open settings).
+	if not main.handle_input(_key_ev(KEY_ESCAPE)) or main.loop.tab != M0Loop.Tab.MAP or main.settings_menu.is_open:
+		bad.append("Esc on Tab.MARKET should return to MAP without opening settings")
+
+	# 4. Right-click in gameplay dispatches ACT_CANCEL (MARKET -> MAP).
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main._refresh_readouts()
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_RIGHT, Vector2(200.0, 200.0))) or main.loop.tab != M0Loop.Tab.MAP:
+		bad.append("Right-click on MARKET should return to MAP")
+
+	# 5. Mouse wheel over LadderPanel on Tab.MARKET steps cursor (ACT_UP/ACT_DOWN).
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main.hud.set_station("mars")
+	main._refresh_readouts()
+	var lad_pos: Vector2 = main.sidebar_panel.position + main.sidebar_panel.size * 0.5
+	var side0: int = int(main.hud.gamepad_focus.active_side)
+	var idx0: int = main.hud.gamepad_focus.ladder_index
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_WHEEL_DOWN, lad_pos)):
+		bad.append("wheel down over LadderPanel was not consumed")
+	if int(main.hud.gamepad_focus.active_side) == side0 and main.hud.gamepad_focus.ladder_index == idx0:
+		bad.append("wheel down over LadderPanel did not move ladder cursor")
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_WHEEL_UP, lad_pos)):
+		bad.append("wheel up over LadderPanel was not consumed")
+	if int(main.hud.gamepad_focus.active_side) != side0 or main.hud.gamepad_focus.ladder_index != idx0:
+		bad.append("wheel up over LadderPanel did not step cursor back")
+
+	# 6. Mouse wheel over TicketPanel quantity area adjusts qty (+1/-1).
+	main.hud.gamepad_focus.set_quantity(2)
+	main._refresh_readouts()
+	var qty_rect: Rect2 = main._ticket_qty_wheel_rect()
+	var qty_pos: Vector2 = main.ticket_panel.position + qty_rect.get_center()
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_WHEEL_UP, qty_pos)) or main.hud.gamepad_focus.order_qty != 3:
+		bad.append("wheel up over TicketPanel qty did not increment (got %d)" % main.hud.gamepad_focus.order_qty)
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_WHEEL_DOWN, qty_pos)) or main.hud.gamepad_focus.order_qty != 2:
+		bad.append("wheel down over TicketPanel qty did not decrement (got %d)" % main.hud.gamepad_focus.order_qty)
+
+	# 7. Right-click on OVERLAY_CONTRACT declines offer.
+	rc.world = Barons.for_new_run()
+	main.loop._attach_world()
+	rc.world.state("ares_heavy").scratch["contract"] = {"state": "offered", "id": 1, "commodity": "ORE", "qty": 10, "unit_px": 100, "offered_round": 1, "due_round": 10}
+	main.loop.overlay_state = M0Loop.OVERLAY_CONTRACT
+	main._refresh_readouts()
+	if not main.handle_input(_mouse_btn(MOUSE_BUTTON_RIGHT, Vector2(300.0, 300.0))) or main.loop.overlay_state != M0Loop.OVERLAY_NONE:
+		bad.append("Right-click on OVERLAY_CONTRACT did not decline contract")
+
+	main.free()
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

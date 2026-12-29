@@ -854,3 +854,120 @@ func test_salvage_overlay_shows_resolution_focus_bar() -> String:
 	if not vis1:
 		return "resolution_focus_bar must stay visible on OVERLAY_SALVAGE cursor=1"
 	return "ok"
+
+
+func test_input_mode_switching_and_dynamic_prompt_labels() -> String:
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	var bad: Array[String] = []
+
+	# Noise events must not flip mode.
+	var tiny_move := InputEventMouseMotion.new()
+	tiny_move.relative = Vector2(3.0, 4.0)  # len=5 <= 6
+	if InputRemap.note_event(tiny_move) or InputRemap.active_mode != InputRemap.InputMode.GAMEPAD:
+		bad.append("mouse motion <=6px should not flip to KB+M")
+	var tiny_axis := InputEventJoypadMotion.new()
+	tiny_axis.axis = JOY_AXIS_LEFT_X
+	tiny_axis.axis_value = 0.25
+	if InputRemap.note_event(tiny_axis) or InputRemap.active_mode != InputRemap.InputMode.GAMEPAD:
+		bad.append("joy axis <=0.35 should not flip")
+
+	# Real mouse motion >6px flips to KB+M; repeating returns false.
+	var big_move := InputEventMouseMotion.new()
+	big_move.relative = Vector2(7.0, 0.0)
+	if not InputRemap.note_event(big_move) or InputRemap.active_mode != InputRemap.InputMode.KEYBOARD_MOUSE:
+		bad.append("mouse motion >6px should flip to KB+M")
+	if InputRemap.note_event(big_move):
+		bad.append("duplicate KB+M event should return false")
+
+	# Big joy axis >0.35 flips back to GAMEPAD.
+	var big_axis := InputEventJoypadMotion.new()
+	big_axis.axis = JOY_AXIS_RIGHT_X
+	big_axis.axis_value = -0.5
+	if not InputRemap.note_event(big_axis) or InputRemap.active_mode != InputRemap.InputMode.GAMEPAD:
+		bad.append("joy axis >0.35 should flip back to GAMEPAD")
+
+	# Key press flips to KB+M; joy button flips back to GAMEPAD.
+	if not InputRemap.note_event(_key(KEY_Q)) or InputRemap.active_mode != InputRemap.InputMode.KEYBOARD_MOUSE:
+		bad.append("key press should flip to KB+M")
+	if not InputRemap.note_event(_btn(JOY_BUTTON_A)) or InputRemap.active_mode != InputRemap.InputMode.GAMEPAD:
+		bad.append("joy button should flip back to GAMEPAD")
+
+	# Prompt labels per mode.
+	var want_gp := {
+		M0Loop.ACT_TAB_PREV: "LB",
+		M0Loop.ACT_TAB_NEXT: "RB",
+		InputRemap.ACT_SETTINGS: "VIEW",
+		M0Loop.ACT_PAUSE: "Start",
+		M0Loop.ACT_SUBMIT: "A",
+		M0Loop.ACT_CANCEL: "B",
+		M0Loop.ACT_STATION_PREV: "LT",
+		M0Loop.ACT_STATION_NEXT: "RT",
+		"commodity": "R-STICK",
+		"dpad": "D-PAD",
+	}
+	var want_kb := {
+		M0Loop.ACT_TAB_PREV: "Q",
+		M0Loop.ACT_TAB_NEXT: "E",
+		InputRemap.ACT_SETTINGS: "Esc",
+		M0Loop.ACT_PAUSE: "Space",
+		M0Loop.ACT_SUBMIT: "Enter",
+		M0Loop.ACT_CANCEL: "Esc",
+		M0Loop.ACT_STATION_PREV: "[",
+		M0Loop.ACT_STATION_NEXT: "]",
+		M0Loop.ACT_COMMODITY_PREV: ",",
+		M0Loop.ACT_COMMODITY_NEXT: ".",
+		"commodity": ",/.",
+		"dpad": "Arrows",
+		M0Loop.ACT_LOCALE: "Alt+L",
+	}
+	for a in want_gp:
+		var got: String = InputRemap.prompt_label(a, InputRemap.InputMode.GAMEPAD)
+		if got != str(want_gp[a]):
+			bad.append("GP %s='%s' want '%s'" % [a, got, want_gp[a]])
+	for a in want_kb:
+		var got: String = InputRemap.prompt_label(a, InputRemap.InputMode.KEYBOARD_MOUSE)
+		if got != str(want_kb[a]):
+			bad.append("KB %s='%s' want '%s'" % [a, got, want_kb[a]])
+
+	# Verify dynamic HUD/Modal/Settings/Onboarding refresh on mode flip.
+	var scene := _scene(1.0)
+	scene.enable_onboarding()
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	scene.onboarding._active = "tabs"
+	scene._onb_hold = "tabs"
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	scene._on_input_mode_changed()
+	if (scene._hdr["lb"] as Label).text != "Q" or (scene._hdr["rb"] as Label).text != "E":
+		bad.append("header tabs did not switch to Q/E")
+	var view_btn_lbl: Label = (scene._hdr["view"] as Control).get_meta("btn")
+	if view_btn_lbl.text != "Esc":
+		bad.append("header view glyph did not switch to Esc: '%s'" % view_btn_lbl.text)
+	var lt_lbl: Label = (scene._ticket["lt"] as Control).get_meta("btn")
+	var rt_lbl: Label = (scene._ticket["rt"] as Control).get_meta("btn")
+	if lt_lbl.text != "[" or rt_lbl.text != "]":
+		bad.append("ticket LT/RT did not switch to [/]: '%s'/'%s'" % [lt_lbl.text, rt_lbl.text])
+	if (scene._ladder["hint"] as Label).text != "‹ ,/. ›":
+		bad.append("ladder hint did not switch to '‹ ,/. ›': '%s'" % (scene._ladder["hint"] as Label).text)
+	if (scene._board["hint"] as Label).text != "‹ ,/. ›":
+		bad.append("board hint did not switch to '‹ ,/. ›': '%s'" % (scene._board["hint"] as Label).text)
+	if not (scene._board["foot"] as Label).text.contains("Arrows") or not (scene._board["foot"] as Label).text.contains("Esc"):
+		bad.append("board footer did not switch to KB+M: '%s'" % (scene._board["foot"] as Label).text)
+	if not scene.settings_menu.footer_text().contains("Arrows") or not scene.settings_menu.footer_text().contains("Enter"):
+		bad.append("settings footer did not switch to KB+M: '%s'" % scene.settings_menu.footer_text())
+	var kb_notes: Array = scene._onb_notes()
+	if kb_notes.size() < 2 or not str(kb_notes[1]["text"]).begins_with("Enter:") or not str(kb_notes[kb_notes.size() - 1]["text"]).begins_with("Esc:"):
+		bad.append("onboarding notes did not switch to Enter/Esc: %s" % str(kb_notes))
+	var kb_prompts: Array = scene.prompts()
+	if kb_prompts.is_empty() or str(kb_prompts[0][0]) != "Enter":
+		bad.append("ticket prompts did not switch to Enter: %s" % str(kb_prompts))
+	if ModalController.action_for_pad_glyph("Enter") != M0Loop.ACT_SUBMIT or ModalController.action_for_pad_glyph("Esc") != M0Loop.ACT_CANCEL:
+		bad.append("action_for_pad_glyph failed for KB+M labels")
+	scene.loop.sleep_pause_active = true
+	scene.controller.sim_clock.pause()
+	scene._refresh_sleep()
+	if not scene.sleep_label.text.contains("Space"):
+		bad.append("sleep banner did not switch to Space: '%s'" % scene.sleep_label.text)
+	scene.free()
+
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

@@ -9,7 +9,7 @@ extends RefCounted
 static func takeover_model(loop: M0Loop, _controller: RunController = null) -> Dictionary:
 	var r: Dictionary = loop.monopoly_summary() if loop != null else {}
 	if r.is_empty():
-		return {"eyebrow": Loc.t("MONO_EYEBROW"), "title": Loc.t("MONO_TITLE"), "band": "teal", "wide": true, "rows": [], "actions": [[Loc.t("HUD_PAD_A"), Loc.t("HUD_ACT_CONTINUE")]]}
+		return {"eyebrow": Loc.t("MONO_EYEBROW"), "title": Loc.t("MONO_TITLE"), "band": "teal", "wide": true, "rows": [], "actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), Loc.t("HUD_ACT_CONTINUE")]]}
 	return {"eyebrow": Loc.t("MONO_EYEBROW"), "title": Loc.t("MONO_TITLE"), "band": "teal", "wide": true,
 		"rows": [
 			{"kind": "text", "text": Loc.t("MONO_BODY") % Loc.station(str(r["first_site"]))},
@@ -20,7 +20,7 @@ static func takeover_model(loop: M0Loop, _controller: RunController = null) -> D
 			{"kind": "kv", "key": Loc.t("MONO_SEVERANCE"), "value": Loc.t("MONO_SEVERANCE_VALUE") % int(r["severance_pending"])},
 			{"kind": "muted", "text": Loc.t("MONO_NEXT")},
 			{"kind": "muted", "text": Loc.t("HUD_CLOCK_HALTED")}],
-		"actions": [[Loc.t("HUD_PAD_A"), Loc.t("HUD_ACT_CONTINUE")]]}
+		"actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), Loc.t("HUD_ACT_CONTINUE")]]}
 
 
 ## Distress auction / Baron takeover status model for the baron anchoring `station` (or the
@@ -47,7 +47,7 @@ static func distress_model(loop: M0Loop, controller: RunController = null, stati
 		"baron": id,
 		"station": st,
 		"rows": rows,
-		"actions": [[Loc.t("HUD_PAD_A"), Loc.t("HUD_ACT_CONTINUE")]],
+		"actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), Loc.t("HUD_ACT_CONTINUE")]],
 	}
 
 
@@ -66,7 +66,7 @@ static func rescued_model(loop: M0Loop, _controller: RunController = null) -> Di
 	rows.append({"kind": "kv", "key": Loc.t("SUM_SEV_RESCUE"), "value": Loc.t("SUM_SEV_VALUE") % int(r.get("severance_rescue_pts", 0))})
 	rows.append({"kind": "muted", "text": Loc.t("HUD_CLOCK_HALTED")})
 	return {"eyebrow": Loc.t("RESC_EYEBROW"), "title": Loc.t("RESC_TITLE"), "band": "teal", "wide": true, "rows": rows,
-		"actions": [[Loc.t("HUD_PAD_A"), Loc.t("HUD_ACT_CONTINUE")]]}
+		"actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), Loc.t("HUD_ACT_CONTINUE")]]}
 
 
 ## The rescue rows of the run summary: a win's round, clock left and counter, or on a lost run

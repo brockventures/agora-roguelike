@@ -17,6 +17,31 @@ const SLOT_KEY: String = "key"
 const RESERVED_JOY: Array[int] = [JOY_BUTTON_BACK]
 const RESERVED_KEYS: Array[int] = [KEY_ESCAPE, KEY_F1]
 
+enum InputMode { GAMEPAD, KEYBOARD_MOUSE }
+
+## Active input device mode for dynamic HUD/modal glyph switching (#275).
+## Defaults to GAMEPAD so headless tests and screenshot baselines stay stable.
+static var active_mode: int = InputMode.GAMEPAD
+
+const MOUSE_MOVE_SWITCH_PX: float = 6.0
+const JOY_AXIS_SWITCH_DEADZONE: float = 0.35
+
+const KEY_SHORT_NAMES: Dictionary = {
+	KEY_ESCAPE: "Esc",
+	KEY_SPACE: "Space",
+	KEY_ENTER: "Enter",
+	KEY_KP_ENTER: "Enter",
+	KEY_BACKSPACE: "Bksp",
+	KEY_BRACKETLEFT: "[",
+	KEY_BRACKETRIGHT: "]",
+	KEY_COMMA: ",",
+	KEY_PERIOD: ".",
+	KEY_UP: "↑",
+	KEY_DOWN: "↓",
+	KEY_LEFT: "←",
+	KEY_RIGHT: "→",
+}
+
 ## Action fired by View / F1 to open the settings screen. Not remappable.
 const ACT_SETTINGS: String = "m0_settings"
 
@@ -39,6 +64,78 @@ const AXIS_NAMES: Dictionary = {
 }
 
 static var _defaults: Dictionary = {}
+
+
+## Observes a live input event and updates `active_mode`. Returns true when the mode changed.
+static func note_event(event: InputEvent) -> bool:
+	if event == null:
+		return false
+	var next_mode: int = active_mode
+	if event is InputEventKey:
+		var kev := event as InputEventKey
+		if kev.pressed and not kev.echo:
+			next_mode = InputMode.KEYBOARD_MOUSE
+	elif event is InputEventMouseButton:
+		if (event as InputEventMouseButton).pressed:
+			next_mode = InputMode.KEYBOARD_MOUSE
+	elif event is InputEventMouseMotion:
+		if (event as InputEventMouseMotion).relative.length() > MOUSE_MOVE_SWITCH_PX:
+			next_mode = InputMode.KEYBOARD_MOUSE
+	elif event is InputEventJoypadButton:
+		if (event as InputEventJoypadButton).pressed:
+			next_mode = InputMode.GAMEPAD
+	elif event is InputEventJoypadMotion:
+		if absf((event as InputEventJoypadMotion).axis_value) > JOY_AXIS_SWITCH_DEADZONE:
+			next_mode = InputMode.GAMEPAD
+	if next_mode == active_mode:
+		return false
+	active_mode = next_mode
+	return true
+
+
+static func short_key_label(code: int) -> String:
+	if KEY_SHORT_NAMES.has(code):
+		return str(KEY_SHORT_NAMES[code])
+	var name: String = OS.get_keycode_string(code)
+	return name if name != "" else "Key%d" % code
+
+
+## Live bound prompt glyph/label for `action` on the active (or specified) device mode.
+static func prompt_label(action: String, mode: int = -1) -> String:
+	var m: int = active_mode if mode < 0 else mode
+	if m == InputMode.KEYBOARD_MOUSE:
+		if action == "dpad":
+			return Loc.t("HUD_KEY_ARROWS")
+		if action == M0Loop.ACT_LOCALE:
+			return Loc.t("HUD_KEY_ALT_L")
+		if action == ACT_SETTINGS:
+			return short_key_label(KEY_ESCAPE)
+		if action == "commodity":
+			return "%s/%s" % [prompt_label(M0Loop.ACT_COMMODITY_PREV, m), prompt_label(M0Loop.ACT_COMMODITY_NEXT, m)]
+		if InputMap.has_action(action):
+			for ev in InputMap.action_get_events(action):
+				if ev is InputEventKey:
+					return short_key_label(_key_code(ev as InputEventKey))
+		return "-"
+	if action == "dpad":
+		return Loc.t("HUD_PAD_DPAD")
+	if action == ACT_SETTINGS:
+		return Loc.t("HUD_PAD_VIEW")
+	if action == "commodity":
+		return Loc.t("HUD_PAD_RSTICK")
+	if InputMap.has_action(action):
+		for ev in InputMap.action_get_events(action):
+			if ev is InputEventJoypadButton:
+				var btn_idx: int = int((ev as InputEventJoypadButton).button_index)
+				if btn_idx == JOY_BUTTON_LEFT_SHOULDER:
+					return Loc.t("HUD_PAD_LB")
+				if btn_idx == JOY_BUTTON_RIGHT_SHOULDER:
+					return Loc.t("HUD_PAD_RB")
+				return code_label(SLOT_JOY, btn_idx)
+		var axes: PackedStringArray = axis_labels(action)
+		if not axes.is_empty():
+			return axes[0]
+	return "-"
 
 
 static func actions() -> Array[String]:

@@ -26,7 +26,7 @@ static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dic
 			"band": "teal",
 			"wide": true,
 			"rows": rows,
-			"actions": [[Loc.t("HUD_PAD_A"), proceed_label], [Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_BACK")]],
+			"actions": [[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), proceed_label], [InputRemap.prompt_label(M0Loop.ACT_CANCEL), Loc.t("HUD_ACT_BACK")]],
 		}
 	rows.append({"kind": "text", "text": Loc.t("COMM_HEARING_BODY")})
 	var c_rows: Array = loop.commission_rows() if loop != null else []
@@ -60,7 +60,7 @@ static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dic
 		"band": "teal",
 		"wide": true,
 		"rows": rows,
-		"actions": [[Loc.t("HUD_PAD_DPAD"), Loc.t("HUD_ACT_SELECT")], [Loc.t("HUD_PAD_A"), a_action], [Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_BACK")]],
+		"actions": [[InputRemap.prompt_label("dpad"), Loc.t("HUD_ACT_SELECT")], [InputRemap.prompt_label(M0Loop.ACT_SUBMIT), a_action], [InputRemap.prompt_label(M0Loop.ACT_CANCEL), Loc.t("HUD_ACT_BACK")]],
 	}
 
 
@@ -208,19 +208,12 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 		"wide": true,
 		"rows": rows,
 		"actions": [
-			[Loc.t("HUD_PAD_DPAD"), Loc.t("HUD_ACT_SELECT")],
-			[Loc.t("HUD_PAD_A"), Loc.t("HUD_ACT_EXECUTE") if bool(cur_opt["enabled"]) else Loc.t("HUD_ACT_LOCKED")],
-			[Loc.t("HUD_PAD_B"), Loc.t("HUD_ACT_DISMISS")]
+			[InputRemap.prompt_label("dpad"), Loc.t("HUD_ACT_SELECT")],
+			[InputRemap.prompt_label(M0Loop.ACT_SUBMIT), Loc.t("HUD_ACT_EXECUTE") if bool(cur_opt["enabled"]) else Loc.t("HUD_ACT_LOCKED")],
+			[InputRemap.prompt_label(M0Loop.ACT_CANCEL), Loc.t("HUD_ACT_DISMISS")]
 		]
 	}
 
 
 static func _action_binding_hint(action: String) -> String:
-	if not InputMap.has_action(action):
-		return action
-	var parts: PackedStringArray = []
-	for ev in InputMap.action_get_events(action):
-		var d: String = InputRemap.describe(ev)
-		if d != "" and d != "?" and not parts.has(d):
-			parts.append(d)
-	return " / ".join(parts) if not parts.is_empty() else action
+	return InputRemap.prompt_label(action)
