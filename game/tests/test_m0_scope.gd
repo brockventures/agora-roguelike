@@ -96,7 +96,8 @@ func _t_book_replenishes_across_rounds(m: MainScene) -> String:
 	var lp: M0Loop = m.loop
 	lp.set_tab(M0Loop.Tab.MARKET)
 	var depth0: int = int(m.hud.get_order_book_ladder()["asks"][0]["quantity"])
-	m.hud.gamepad_focus.set_quantity(depth0)
+	# Stay below Ares Heavy's 60-unit corner threshold so the round refills the plain book.
+	m.hud.gamepad_focus.set_quantity(mini(depth0, 50))
 	if not lp.dispatch_action(M0Loop.ACT_SUBMIT):
 		return "drain buy rejected"
 	if int(m.hud.get_order_book_ladder()["asks"][0]["quantity"]) == depth0:

@@ -237,10 +237,10 @@ func _rent_total(w: Barons) -> int:
 func test_the_rent_bonus_doubles_rent_while_the_project_is_open() -> String:
 	var rc := _monopoly()
 	var plain: int = _rent_total(rc.world)
-	if plain != 675:
-		return "baseline rent %d, the design says 675" % plain
+	if plain != 702:
+		return "baseline rent %d, the rebalanced total is 702" % plain
 	rc.open_rescue()
-	if rc.world.rent_bonus_bps != 20000 or _rent_total(rc.world) != 1350:
+	if rc.world.rent_bonus_bps != 20000 or _rent_total(rc.world) != 1404:
 		return "bonus not applied: %d / %d" % [rc.world.rent_bonus_bps, _rent_total(rc.world)]
 	# The round-boundary payout uses it.
 	var id: String = rc.world.ids()[0]
@@ -273,7 +273,7 @@ func test_the_rent_bonus_is_derived_and_rebuilt_on_restore() -> String:
 	if not bool(r["ok"]):
 		return str(r)
 	var back: RunController = r["controller"]
-	if back.world.rent_bonus_bps != 20000 or _rent_total(back.world) != 1350:
+	if back.world.rent_bonus_bps != 20000 or _rent_total(back.world) != 1404:
 		return "restore lost the bonus: %d" % back.world.rent_bonus_bps
 	# Same hash with or without the bonus set: it is not state.
 	var h1: String = RunSave.state_hash(rc, market, bags)
@@ -299,7 +299,7 @@ func test_a_filing_drops_the_bonus_but_keeps_progress() -> String:
 	rc.doomsday.add_principal(900000)
 	if rc.file_bankruptcy().is_empty():
 		return "no filing"
-	if rc.world.rent_bonus_bps != 10000 or _rent_total(rc.world) != 675 or not rc.world.held_by(Takeover.PLAYER).is_empty():
+	if rc.world.rent_bonus_bps != 10000 or _rent_total(rc.world) != 702 or not rc.world.held_by(Takeover.PLAYER).is_empty():
 		return "bonus %d / rent %d after the holdings reverted" % [rc.world.rent_bonus_bps, _rent_total(rc.world)]
 	if rc.rescue == null or rc.rescue.phase != 1:
 		return "progress was lost"
@@ -464,7 +464,7 @@ func _sev_rows_sum(scene: Node) -> int:
 	var summed: int = 0
 	for row in scene._summary_model()["rows"]:
 		var k: String = str(row["key"])
-		if k.begins_with("FILINGS") or k.begins_with("PEAK NET WORTH @") or k.begins_with("ROUNDS x") or k.begins_with("BROKEN") or k.begins_with("BARONS BROKEN") or k.begins_with("SOL RESCUED BONUS") or k.begins_with("STABILISER PHASES"):
+		if k.begins_with("FILINGS") or k.begins_with("PEAK NET WORTH @") or k.begins_with("FINAL CORP ROUNDS x") or k.begins_with("ROUNDS x") or k.begins_with("BROKEN") or k.begins_with("BARONS BROKEN") or k.begins_with("SOL RESCUED BONUS") or k.begins_with("STABILIZER PHASES"):
 			summed += int(str(row["value"]).trim_prefix("+"))
 	return summed
 
@@ -478,9 +478,11 @@ func test_the_summary_rows_add_up_on_a_win() -> String:
 	var scene := _scene(rc)
 	var r: Dictionary = scene.loop.run_summary()
 	if int(r["severance_rescue_pts"]) != rc.rescue_severance_award or int(r["severance_rescue_pts"]) <= 0:
+		scene.free()
 		return "no rescue points in the summary: %s" % str(r)
 	var parts: int = int(r["severance_filings_pts"]) + int(r["severance_peak_pts"]) + int(r["barons_severance"]) + int(r["severance_rounds_pts"]) + int(r["severance_rescue_pts"]) + int(r["severance_consolation_pts"])
 	if parts != int(r["severance_awarded"]) or int(r["severance_filings_pts"]) != 0:
+		scene.free()
 		return "breakdown %d != award %d (%s)" % [parts, int(r["severance_awarded"]), str(r)]
 	var shown: int = _sev_rows_sum(scene)
 	var cause: String = ""
@@ -506,6 +508,7 @@ func test_the_summary_rows_add_up_on_a_lost_rescue() -> String:
 	var r: Dictionary = scene.loop.run_summary()
 	var parts: int = int(r["severance_filings_pts"]) + int(r["severance_peak_pts"]) + int(r["barons_severance"]) + int(r["severance_rounds_pts"]) + int(r["severance_rescue_pts"]) + int(r["severance_consolation_pts"])
 	if parts != int(r["severance_awarded"]) or int(r["severance_consolation_pts"]) != 200 or int(r["severance_filings_pts"]) != 0:
+		scene.free()
 		return "breakdown %d != award %d (%s)" % [parts, int(r["severance_awarded"]), str(r)]
 	var shown: int = _sev_rows_sum(scene)
 	scene.free()

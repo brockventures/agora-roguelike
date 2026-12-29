@@ -335,8 +335,8 @@ func test_a_held_baron_acts_against_no_one_and_pays_rent() -> String:
 	var rent: int = 0
 	for id in [ARES, TITAN, SOL]:
 		rent += w.rent_of(id)
-	if w.rent_of(ARES) != 181:
-		return "Ares rent %d, want 100 units of ORE and MACHINERY at 6%% = 181" % w.rent_of(ARES)
+	if w.rent_of(ARES) != 168:
+		return "Ares rent %d, want 100 units of ORE and MACHINERY at 6%% = 168" % w.rent_of(ARES)
 	var all: Array = []
 	for r in range(1, 21):
 		all.append_array(_boundary(c, r))
@@ -797,7 +797,7 @@ func test_the_sidebar_rows_follow_the_baron() -> String:
 	rc.docked_at = "mars"
 	w.state(ARES).holder = "player"
 	rows = lp.takeover_lines("mars")
-	if lp.takeover_state("mars") != "held" or rows != ["HELD", "RENT +181 CR A ROUND"]:
+	if lp.takeover_state("mars") != "held" or rows != ["HELD", "RENT +168 CR A ROUND"]:
 		return "held rows: %s" % str(rows)
 	w.state(ARES).holder = "rival_a"
 	if lp.takeover_lines("mars") != ["HELD BY RIVAL_A"]:

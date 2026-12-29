@@ -305,15 +305,18 @@ func test_the_chip_is_hidden_until_the_first_grant_then_lists_the_adopted_names(
 	var rc: RunController = scene.controller
 	rc.attach_policies()
 	if not scene._policy_notes().is_empty():
+		scene.free()
 		return "a chip before any grant"
 	rc.policies.earned = 1
 	rc.policies.milestones_done = 1
 	var empty: Array = scene._policy_notes()
 	if empty.size() != 1 or str(empty[0]["text"]) != "POLICIES 0/4":
+		scene.free()
 		return "granted, none adopted: %s" % str(empty)
 	rc.policies.picks = ["supply_chain"] as Array[String]
 	var held: Array = scene._policy_notes()
-	if str(held[0]["kind"]) != "chip" or str(held[0]["text"]) != "POLICIES 1/4" or held.size() != 2 or str(held[1]["text"]) != "· Synergized Supply Chain":
+	if str(held[0]["kind"]) != "chip" or str(held[0]["text"]) != "POLICIES 1/4" or held.size() != 2 or str(held[1]["text"]) != "· Shared Supply Lines":
+		scene.free()
 		return "one adopted: %s" % str(held)
 	# It reaches the card, and a filing sends it back to 0/4 with the names gone.
 	scene._refresh_readouts()

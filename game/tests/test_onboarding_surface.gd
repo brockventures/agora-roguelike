@@ -103,6 +103,7 @@ func test_numbers_come_from_the_hud_values() -> String:
 
 func test_footer_reads_a_as_continue_while_held() -> String:
 	var m := _main()
+	m.hud.set_station("ceres")
 	var depart: Array = m.prompts()[0]
 	m._onb_hold = "tabs"
 	var held: Array = m.prompts()

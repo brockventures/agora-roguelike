@@ -33,8 +33,13 @@ const TMP_ROOT := "user://test_tmp_wiring"
 ## seed 84 65d35e1895cf171203bccae83e812153d8509ad0d2fd5229814e440762738e48,
 ## seed 7 30308d02bb390ff4028cd037eb181f93f7386d3e93d51a5772584e8af7894563.
 ## #138 (fuel market) re-checked these two pins: that run never departs, so neither moved.
-const WORLD_HASH_SEED_84 := "53e594560d64666eaef6c11c3e64ce49fa18355467edca367c614414d1aa2ec2"
-const WORLD_HASH_SEED_7 := "08ae8f4f9cfdd8d93f70829765246d0dd2a4c8eb573a9a925a06e619e13745d7"
+## Re-pinned after economy rebalance (#228/#250/#252/#259, 98eb9c2/b46c2d7/1b89a69):
+## base prices, 5-level book depth, base burn, and baron upkeep changed world-run trajectories.
+## Old values:
+## seed 84 53e594560d64666eaef6c11c3e64ce49fa18355467edca367c614414d1aa2ec2,
+## seed 7  08ae8f4f9cfdd8d93f70829765246d0dd2a4c8eb573a9a925a06e619e13745d7.
+const WORLD_HASH_SEED_84 := "81e6dfab32531a3565a57a2228628ca98e572ca0dba28e65d82aa1eb0dddc7cf"
+const WORLD_HASH_SEED_7 := "95e4c69c5339e9abacf914d578c1cff45e653471b8b674dda45be9958c11a9b7"
 
 
 func _json(d: Dictionary) -> Dictionary:

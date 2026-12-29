@@ -186,8 +186,8 @@ func test_the_voyage_survives_a_save_and_the_burn_is_deterministic() -> String:
 			return "the voyage lost its fuel record over a save: %s" % str(back.transit)
 	if str(runs[0]) != str(runs[1]):
 		return "two identical departures differed"
-	if int(runs[0]["transit"]["fuel_burned"]) != 27:
-		return "30 fuel less the 10%% hedge is 27, got %d" % int(runs[0]["transit"]["fuel_burned"])
+	if int(runs[0]["transit"]["fuel_burned"]) != 16:
+		return "18 fuel less the 10%% hedge is 16, got %d" % int(runs[0]["transit"]["fuel_burned"])
 	return "ok"
 
 
@@ -232,8 +232,8 @@ func test_the_scene_refuses_with_a_message_and_posts_the_burn() -> String:
 		rc.cr = 5000
 		if not m.loop.depart_to_selected():
 			r = "5000 CR should sail: %s" % m.loop.last_depart_reason
-		elif int(rc.transit["fuel_burned"]) != 20:
-			r = "Mars -> Ceres should burn 20 FUEL, got %s" % str(rc.transit)
+		elif int(rc.transit["fuel_burned"]) != 12:
+			r = "Mars -> Ceres should burn 12 FUEL, got %s" % str(rc.transit)
 	m.free()
 	return r
 

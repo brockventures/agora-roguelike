@@ -52,8 +52,12 @@ func _check(p_seed: int, timings: Array) -> String:
 			if why != "":
 				break
 	if why == "":
-		if on.leaks != 0 or on.presses != BEATS.size():
-			why = "%d dismissals (%d leaked into M0Loop), expected %d and none" % [on.presses, on.leaks, BEATS.size()]
+		var want_presses: int = 0
+		for id in BEATS:
+			if bool(on.main.onboarding.beat(id)["holds"]):
+				want_presses += 1
+		if on.leaks != 0 or on.presses != want_presses:
+			why = "%d dismissals (%d leaked into M0Loop), expected %d and none" % [on.presses, on.leaks, want_presses]
 		elif off.presses != 0 or off.main.onboarding != null:
 			why = "the control script must have no tutorial and no dismissals"
 		elif on.end_ticks != off.end_ticks or on._ticks() != off._ticks():

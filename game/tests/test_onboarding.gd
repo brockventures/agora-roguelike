@@ -43,9 +43,10 @@ func test_shipped_table_loads_and_validates() -> String:
 	if ids != ["tabs", "order", "debt", "leave", "sell", "raid", "chapter11", "perks", "policy"]:
 		return "unexpected beat ids: %s" % str(ids)
 	for b in r["beats"]:
-		var core: bool = b["kind"] == "core"
-		if bool(b["holds"]) != core:
-			return "holds should be true exactly for core beats: %s" % b["id"]
+		# `debt` is intentionally non-blocking (holds=false) so Round 1 does not freeze player input.
+		var want_hold: bool = b["kind"] == "core" and b["id"] != "debt"
+		if bool(b["holds"]) != want_hold:
+			return "holds mismatch for beat %s: got %s, want %s" % [b["id"], str(b["holds"]), str(want_hold)]
 	return "ok"
 
 
@@ -512,12 +513,12 @@ func test_first_run_flight_checklist_and_round_pulse() -> String:
 	if int(st0.get("total_steps", 0)) != 3 or int(st0.get("completed_count", -1)) != 0:
 		return "Expected 0/3 checklist state at start, got %s" % str(st0)
 
-	# Step 1: Purchase propellant at Earth (non-FUEL or non-Earth buys must not tick it)
-	ob.handle(_ev("order_executed", {"side": "BUY", "station": "earth", "commodity": "WATER", "price": 20.0, "qty": 2}))
-	ob.handle(_ev("order_executed", {"side": "BUY", "station": "mars", "commodity": "FUEL", "price": 15.0, "qty": 2}))
+	# Step 1: Buy MACHINERY at Mars (other commodities or stations must not tick it)
+	ob.handle(_ev("order_executed", {"side": "BUY", "station": "mars", "commodity": "ORE", "price": 20.0, "qty": 2}))
+	ob.handle(_ev("order_executed", {"side": "BUY", "station": "earth", "commodity": "MACHINERY", "price": 15.0, "qty": 2}))
 	if not steps_done.is_empty():
-		return "Non-FUEL or non-Earth BUY should not complete Step 1: %s" % str(steps_done)
-	ob.handle(_ev("order_executed", {"side": "BUY", "station": "earth", "commodity": "FUEL", "price": 15.0, "qty": 2}))
+		return "Non-MACHINERY or non-Mars BUY should not complete Step 1: %s" % str(steps_done)
+	ob.handle(_ev("order_executed", {"side": "BUY", "station": "mars", "commodity": "MACHINERY", "price": 15.0, "qty": 2}))
 	if steps_done != ["purchase_propellant"] or not ob.is_checklist_active():
 		return "Step 1 (purchase_propellant) did not complete cleanly: %s" % str(steps_done)
 
@@ -526,19 +527,19 @@ func test_first_run_flight_checklist_and_round_pulse() -> String:
 	if ob.round_pulse_count() != 1 or pulse_rounds != [1]:
 		return "Round advance should trigger tactile round pulse feedback, got %s" % str(pulse_rounds)
 
-	# Step 2: Plot orbital burn to Luna (other destinations must not tick it)
-	ob.handle(_ev("transit_departed", {"destination": "mars"}))
-	if steps_done != ["purchase_propellant"]:
-		return "Non-Luna departure should not complete Step 2: %s" % str(steps_done)
+	# Step 2: Plot orbital burn to Ceres/Earth (other destinations must not tick it)
 	ob.handle(_ev("transit_departed", {"destination": "luna"}))
+	if steps_done != ["purchase_propellant"]:
+		return "Non-Ceres/Earth departure should not complete Step 2: %s" % str(steps_done)
+	ob.handle(_ev("transit_departed", {"destination": "ceres"}))
 	if steps_done != ["purchase_propellant", "plot_orbital_burn"] or not ob.is_checklist_active():
 		return "Step 2 (plot_orbital_burn) did not complete cleanly: %s" % str(steps_done)
 
 	# Step 3: Execute profitable trade fill -> unprofitable sell must not tick, profitable sell completes & dismisses
-	ob.handle(_ev("order_executed", {"side": "SELL", "station": "luna", "commodity": "WATER", "price": 18.0, "qty": 1}))
+	ob.handle(_ev("order_executed", {"side": "SELL", "station": "ceres", "commodity": "MACHINERY", "price": 12.0, "qty": 1}))
 	if steps_done != ["purchase_propellant", "plot_orbital_burn"]:
-		return "Unprofitable SELL (18.0 <= 20.0 buy cost) should not complete Step 3: %s" % str(steps_done)
-	ob.handle(_ev("order_executed", {"side": "SELL", "station": "luna", "commodity": "WATER", "price": 28.0, "qty": 1}))
+		return "Unprofitable SELL (12.0 <= 15.0 buy cost) should not complete Step 3: %s" % str(steps_done)
+	ob.handle(_ev("order_executed", {"side": "SELL", "station": "ceres", "commodity": "MACHINERY", "price": 28.0, "qty": 1}))
 	if steps_done != ["purchase_propellant", "plot_orbital_burn", "profitable_trade_fill"]:
 		return "Step 3 (profitable_trade_fill) did not complete cleanly: %s" % str(steps_done)
 	if not ob.is_checklist_complete() or ob.is_checklist_active() or completed_signals.size() != 1:

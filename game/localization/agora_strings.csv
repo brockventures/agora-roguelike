@@ -770,3 +770,7 @@ HUD_PROMPT_QUEUE_BID,Queue Bid
 HUD_PROMPT_WITHDRAW,Withdraw
 CRISIS_PROFITEER_PRICE,+%d%% PRICE
 CRISIS_PROFITEER_NO_RELIEF,NO RELIEF
+HL_CONTRACT_DELIVERED,"Contract delivered: %d %s -> %s (+%s CR)"
+HL_SALVAGE_RECOVERED,"Salvage recovered at %s: +%s CR, +%d %s"
+HL_SALVAGE_HAZARD,"Salvage hazard at %s: %s CR"
+HL_CONTRACT_ACCEPTED,"Contract accepted: %d %s -> %s"

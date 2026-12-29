@@ -479,7 +479,8 @@ func test_a_liquidated_fleets_shares_become_a_forced_lot_with_no_reserve() -> St
 	if Takeover.shares_of(w, ARES, Takeover.PLAYER) != 200 or int(w.state(ARES).scratch.get("forced", 0)) != 0:
 		return "forced lot not sold: %s" % str(w.state(ARES).shares)
 	var px: int = int(w.auction_info(ARES, rc)["last_clear"]["px"])
-	if px < 1 or cr0 - rc.cr != 200 * px or w.state(ARES).treasury_cr != tcr or w.state(ARES).treasury_shares != 600:
+	var upkeep: int = int(w.def(ARES)["upkeep_cr_per_round"])
+	if px < 1 or cr0 - rc.cr != 200 * px or w.state(ARES).treasury_cr != tcr - 2 * upkeep or w.state(ARES).treasury_shares != 600:
 		return "the sale paid %d (want 200 x %d) or moved the baron's treasury %s" % [cr0 - rc.cr, px, str(_kinds(ev6))]
 	return "ok"
 
@@ -559,7 +560,7 @@ func test_the_hud_reads_stakes_last_clear_and_fleet_health() -> String:
 	# Opening a distress lot at mars reveals the rival cash/debt summary there, not elsewhere.
 	w.state(ARES).scratch["distress"] = {"px": 7, "qty": 100, "round": 1}
 	var rows0: Array = lp.fleet_health_lines("mars")
-	if rows0 != ["FLEET CASH/DEBT: BLACKWATER 20000/8000, EMBER 16000/6000, KESSLER 24000/10000"] or not lp.fleet_health_lines("").is_empty():
+	if rows0 != ["FLEET CASH/DEBT: BLACKWATER 20,000/8,000, EMBER 16,000/6,000, KESSLER 24,000/10,000"] or not lp.fleet_health_lines("").is_empty():
 		return "fleet rows %s" % str(rows0)
 	w.state(ARES).scratch.erase("distress")
 	w.rival(BLACKWATER).cr = 100
@@ -568,7 +569,7 @@ func test_the_hud_reads_stakes_last_clear_and_fleet_health() -> String:
 	if not bool(h["insolvent"]) or int(h["strain"]) != 1 or int(h["rounds_left"]) != 3:
 		return "strained health %s" % str(h)
 	var rows1: Array = lp.fleet_health_lines("")
-	if rows1.size() != 1 or not str(rows1[0]).contains("BLACKWATER LINES INSOLVENT: 100 CR VS 8000 DEBT, 3 RDS LEFT"):
+	if rows1.size() != 1 or not str(rows1[0]).contains("BLACKWATER LINES INSOLVENT: 100 CR VS 8,000 DEBT, 3 RDS LEFT"):
 		return "strained rows %s" % str(rows1)
 	var rows2: Array = lp.fleet_health_lines("mars")
 	if rows2.size() != 2 or not str(rows2[0]).contains("INSOLVENT") or not str(rows2[1]).begins_with("FLEET CASH/DEBT:"):

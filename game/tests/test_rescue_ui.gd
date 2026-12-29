@@ -54,7 +54,7 @@ func test_the_card_names_the_phase_its_bill_and_its_fee() -> String:
 	var rows: Array = lp.rescue_lines("mars")
 	if str(rows[0]["kind"]) != "chip" or str(rows[0]["text"]) != "PHASE 1 OF 4  ANCHOR YARD  LUNA FUEL DEPOT":
 		return "chip: %s" % str(rows[0])
-	for want in ["MACHINERY 0 / 100", "ORE 0 / 100", "FEE 4000 CR LEFT"]:
+	for want in ["MACHINERY 0 / 100", "ORE 0 / 100", "FEE 4,000 CR LEFT"]:
 		if not _has(rows, want):
 			return "missing '%s' in %s" % [want, str(_texts(rows))]
 	if _has(rows, "CLOCK") or _has(rows, "DELIVERS"):
@@ -70,7 +70,7 @@ func test_the_card_prompts_a_delivery_only_docked_at_the_site_with_cargo() -> St
 		return "no bring hint with an empty hold: %s" % str(_texts(lp.rescue_lines("luna")))
 	rc.cargo = {"MACHINERY": 100, "FRAG": 40}
 	var rows: Array = lp.rescue_lines("luna")
-	if not _has(rows, "H / PADDLE 1 DELIVERS 100 MACHINERY  -2000 CR"):
+	if not _has(rows, "PADDLE 1 / H: 100 MACHINERY  -2,000 CR"):
 		return "prompt: %s" % str(_texts(rows))
 	if _has(lp.rescue_lines("earth"), "DELIVERS"):
 		return "the prompt shows at a station that is not the site"
@@ -226,8 +226,11 @@ func test_the_last_delivery_raises_the_rescued_modal_then_the_summary_then_perks
 		return "A did not continue"
 	if lp.overlay_state != M0Loop.OVERLAY_COLLAPSED or lp.collapse_phase != M0Loop.PHASE_SUMMARY:
 		return "A should land on the run summary, got '%s'/'%s'" % [lp.overlay_state, lp.collapse_phase]
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_HEARING:
+		return "A on the summary should open the hearing"
+	lp.hearing_cursor = lp.commission_rows().size()
 	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_PERKS:
-		return "A on the summary should open the perks"
+		return "continuing from the hearing should open the perks"
 	return "ok"
 
 
@@ -296,9 +299,9 @@ func test_a_lost_run_shows_the_stabiliser_phase_and_its_consolation() -> String:
 		if str(r["kind"]) == "kv":
 			vals[str(r["key"])] = str(r["value"])
 	scene.free()
-	if vals.get("STABILISER", "") != "PHASE 2 OF 4":
+	if vals.get("STABILIZER", "") != "PHASE 2 OF 4":
 		return "no phase row: %s" % str(vals)
-	if not vals.has("STABILISER PHASES x1 OF 4") or vals["STABILISER PHASES x1 OF 4"] != "+100":
+	if not vals.has("STABILIZER PHASES x1 OF 4") or vals["STABILIZER PHASES x1 OF 4"] != "+100":
 		return "no consolation row: %s" % str(vals)
 	return "ok"
 

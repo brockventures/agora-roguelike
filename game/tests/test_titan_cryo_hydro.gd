@@ -63,8 +63,10 @@ func _round(c: Dictionary, r: int) -> Array:
 
 
 ## A hoard in progress on `commodity`, started by eating the ask at round 1.
+## Rebalanced 5-level Ceres ask depth (15000 bps pipeline) seeds 540 units, so eating
+## 100 units (~81.5% left) crosses the 85% hoard_trigger_depth_bps threshold.
 func _start(c: Dictionary, commodity: String = "FUEL", r: int = 1) -> Array:
-	_eat(c, commodity, 60)
+	_eat(c, commodity, 100)
 	return _round(c, r)
 
 
@@ -86,13 +88,13 @@ func test_an_untouched_book_never_triggers_a_hoard() -> String:
 
 func test_the_book_has_to_be_eaten_into_the_trigger_depth() -> String:
 	var c := _ctx()
-	_eat(c, "FUEL", 20)  # ~92% left of the pipeline-deep ask, above the 85% trigger
+	_eat(c, "FUEL", 20)  # ~96% left of the 540-unit pipeline-deep ask, above the 85% trigger
 	if not _round(c, 1).is_empty():
 		return "a small bite tripped the trigger"
 	var ratio: int = (c["market"] as StationMarket).ask_depth_ratio_bps("ceres", "FUEL")
 	if ratio != 10000:
 		return "the replenished book reads %d bps of nominal, want 10000" % ratio
-	_eat(c, "FUEL", 60)
+	_eat(c, "FUEL", 100)
 	var ev := _round(c, 2)
 	if _kinds(ev) != ["hoard"] or str(ev[0]["commodity"]) != "FUEL" or str(ev[0]["station"]) != "ceres":
 		return "a deep bite did not start a FUEL hoard: %s" % str(ev)
@@ -247,10 +249,10 @@ func test_release_ends_idle_then_a_cooldown_holds_off_a_new_hoard() -> String:
 		return "never went back to idle"
 	if not w.hoard_on("ceres", "FUEL").is_empty():
 		return "hoard_on still reports a hoard"
-	_eat(c, "FUEL", 80)
+	_eat(c, "FUEL", 100)
 	if not _round(c, r + 1).is_empty():
 		return "a new hoard started inside the cooldown"
-	_eat(c, "FUEL", 80)
+	_eat(c, "FUEL", 100)
 	r += 4
 	if _kinds(_round(c, r)) != ["hoard"]:
 		return "no new hoard once the cooldown ended"
@@ -274,8 +276,8 @@ func test_hoarded_food_decays_and_fuel_does_not() -> String:
 	var c := _ctx()
 	var w: Barons = c["world"]
 	var st: BaronState = w.state(TITAN)
-	_eat(c, "FOOD", 70)
-	_eat(c, "FUEL", 70)
+	_eat(c, "FOOD", 100)
+	_eat(c, "FUEL", 100)
 	_round(c, 1)
 	var food: int = int(st.inventory["FOOD"])
 	var h: Dictionary = TitanCryoHydro.hoard(w, TITAN, "FOOD")
@@ -300,7 +302,7 @@ func test_idle_food_does_not_decay() -> String:
 
 func test_the_spoilage_is_reported_on_release() -> String:
 	var c := _ctx()
-	_eat(c, "FOOD", 70)
+	_eat(c, "FOOD", 100)
 	var events: Array = _round(c, 1)
 	for r in range(2, 14):
 		events.append_array(_round(c, r))
@@ -315,7 +317,7 @@ func test_the_spoilage_is_reported_on_release() -> String:
 func test_decay_below_the_corner_line_lapses_the_premium() -> String:
 	var c := _ctx()
 	var w: Barons = c["world"]
-	_eat(c, "FOOD", 70)
+	_eat(c, "FOOD", 100)
 	_round(c, 1)
 	var r: int = _until_phase(c, "cornered", 1, "FOOD")
 	if _phase(c, "FOOD") != "cornered":
@@ -437,7 +439,7 @@ func test_the_loop_posts_headlines_and_tags() -> String:
 	var c := _ctx()
 	var lp: M0Loop = c["loop"]
 	var rc: RunController = c["rc"]
-	_eat(c, "FUEL", 80)
+	_eat(c, "FUEL", 100)
 	lp._on_round_advanced(1)
 	var t := _texts(c["hud"])
 	if not _any(t, "TITAN CRYO-HYDRO") or not _any(t, "buying up"):
@@ -547,7 +549,7 @@ func test_continue_equals_uninterrupted_in_the_middle_of_a_hoard() -> String:
 func test_food_corner_does_not_flicker_under_normal_spoilage() -> String:
 	var c := _ctx()
 	var w: Barons = c["world"]
-	_eat(c, "FOOD", 70)
+	_eat(c, "FOOD", 100)
 	_round(c, 1)
 	var r: int = _until_phase(c, "cornered", 1, "FOOD")
 	if _phase(c, "FOOD") != "cornered":
@@ -593,7 +595,7 @@ func test_corner_premium_is_asymmetric_and_blocks_self_dumping() -> String:
 		var plain := StationMarket.new(["ceres"])
 		var plain_bid: float = float(plain.ladder("ceres", com, 1)["best_bid"])
 		var plain_ask: float = float(plain.ladder("ceres", com, 1)["best_ask"])
-		_eat(c, com, 70)
+		_eat(c, com, 100)
 		_round(c, 1)
 		_until_phase(c, "cornered", 1, com)
 		if _phase(c, com) != "cornered":

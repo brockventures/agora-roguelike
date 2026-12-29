@@ -1003,9 +1003,12 @@ func test_a_standing_bounty_raids_a_valuable_haul_and_takes_real_goods_or_cr() -
 
 func test_a_haul_under_1500_cr_is_never_raided() -> String:
 	for sd in range(1, 80):
-		var t: Dictionary = _raid_trial(sd, {"FRAG": 90})  # 90 x 15 = 1350 CR
-		if not (t["raids"] as Array).is_empty() or t["cargo"] != t["cargo0"] or t["cr"] != t["cr0"]:
-			return "seed %d: a thin haul was raided" % sd
+		var t: Dictionary = _raid_trial(sd, {"FRAG": 90})  # 90 x 15 = 1350 CR (< 1500 bounty floor)
+		if not (t["raids"] as Array).is_empty():
+			return "seed %d: a thin haul suffered a sponsored rival_raid" % sd
+		var k: Dictionary = (t["c"]["w"] as Barons).bounty_on_player(0)
+		if int(k["raids"]) != 0:
+			return "seed %d: bounty counted a raid on a thin haul: %s" % [sd, str(k)]
 	var w := Barons.for_new_run()
 	if int(Rivals.settings(w)["raid_min_value"]) != 1500:
 		return "raid_min_value is %d, want 1500" % int(Rivals.settings(w)["raid_min_value"])

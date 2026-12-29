@@ -1076,10 +1076,10 @@ func _on_transit_arrived(info: Dictionary) -> void:
 			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
 		for f_ctr in c_res.get("fulfilled", []):
 			if hud != null:
-				hud.post_headline("Contract delivered: %d %s -> %s (+%s CR)" % [
+				hud.post_headline_tr("HL_CONTRACT_DELIVERED", [
 					int(f_ctr.get("qty", 0)),
-					Loc.commodity(str(f_ctr.get("commodity", ""))),
-					Loc.station(str(f_ctr.get("destination", dest))),
+					Loc.commodity_arg(str(f_ctr.get("commodity", "")), false),
+					Loc.station_arg(str(f_ctr.get("destination", dest)), false),
 					Loc.group_digits(int(f_ctr.get("reward_paid", f_ctr.get("reward_cr", 0)))),
 				], "MARKET", "INFO")
 		# Record unclaimed derelict salvage beacon availability at the arrival station/round (#218, #259).
@@ -1490,17 +1490,17 @@ func resolve_salvage_choice(choice: String) -> Dictionary:
 		if hud != null:
 			var outcome: String = str(res.get("outcome", ""))
 			if outcome == "recovered":
-				hud.post_headline("Salvage recovered at %s: +%s CR, +%d %s" % [
-					Loc.station(st),
+				hud.post_headline_tr("HL_SALVAGE_RECOVERED", [
+					Loc.station_arg(st, false),
 					Loc.group_digits(int(res.get("delta_cr", 0))),
 					int(res.get("cargo_added", 0)),
-					Loc.commodity(str(res.get("cargo_commodity", "ORE"))),
+					Loc.commodity_arg(str(res.get("cargo_commodity", "ORE")), false),
 				], "TRANSIT", "INFO")
 				if hud.tactile_audio != null:
 					hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
 			elif outcome == "hazard":
-				hud.post_headline("Salvage hazard at %s: %s CR" % [
-					Loc.station(st),
+				hud.post_headline_tr("HL_SALVAGE_HAZARD", [
+					Loc.station_arg(st, false),
 					Loc.group_digits(int(res.get("delta_cr", 0))),
 				], "HAZARD", "WARNING")
 				if hud.tactile_audio != null:
@@ -1536,10 +1536,10 @@ func accept_station_contract(contract_id: String = "") -> bool:
 		return false
 	if hud != null:
 		var ctr: Dictionary = res.get("contract", {}) as Dictionary
-		hud.post_headline("Contract accepted: %d %s -> %s" % [
+		hud.post_headline_tr("HL_CONTRACT_ACCEPTED", [
 			int(ctr.get("qty", 0)),
-			Loc.commodity(str(ctr.get("commodity", ""))),
-			Loc.station(str(ctr.get("destination", ""))),
+			Loc.commodity_arg(str(ctr.get("commodity", "")), false),
+			Loc.station_arg(str(ctr.get("destination", "")), false),
 		], "MARKET", "INFO")
 		if hud.tactile_audio != null:
 			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
