@@ -271,3 +271,25 @@ func test_bounty_on_fleet_exposes_active_sponsored_contract() -> String:
 	if not w.bounty_on_fleet("ember_haulage", 1 + Piracy.PRIV_ROUNDS).is_empty():
 		return "expired bounty still active"
 	return "ok"
+
+
+func test_barons_schema_matches_barons_delegator() -> String:
+	if Barons.VERSION != BaronsSchema.VERSION:
+		return "VERSION mismatch"
+	if Barons.ARCHETYPES != BaronsSchema.ARCHETYPES:
+		return "ARCHETYPES mismatch"
+	if Barons.LEAK_MODES != BaronsSchema.LEAK_MODES:
+		return "LEAK_MODES mismatch"
+	if Barons.PARAM_KINDS != BaronsSchema.PARAM_KINDS:
+		return "PARAM_KINDS mismatch"
+	var valid_data: Dictionary = _data()
+	if BaronsSchema.validate(valid_data) != Barons.validate(valid_data):
+		return "valid schema result mismatch"
+	var bad: Dictionary = valid_data.duplicate(true)
+	bad["version"] = 99
+	bad["barons"][0]["id"] = "Bad Id"
+	if BaronsSchema.validate(bad) != Barons.validate(bad) or BaronsSchema.validate(bad).is_empty():
+		return "invalid schema result mismatch"
+	if not Barons._is_id("ares_heavy") or Barons._is_id("Bad Id"):
+		return "Barons._is_id delegator mismatch"
+	return "ok"
