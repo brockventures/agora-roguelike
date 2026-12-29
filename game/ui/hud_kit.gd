@@ -259,8 +259,8 @@ func set_pad_glyph(host: Control, button: String, caption: String, color: Color 
 	b.text = button
 	c.text = caption
 	c.add_theme_color_override("font_color", color)
-	var d: float = maxf(22.0, text_width(b, button) + 8.0)
-	var dh: float = maxf(22.0, line_height(b) + 4.0)
+	var d: float = maxf(22.0, text_width(b, button) + 12.0)
+	var dh: float = maxf(22.0, line_height(b) + 6.0)
 	disc.size = Vector2(d, dh)
 	disc.queue_redraw()
 	b.position = Vector2.ZERO

@@ -781,3 +781,104 @@ func test_buy_solvency_guard_clamps_max_and_rejects_would_bankrupt() -> String:
 	if not bool(ins_buy.get("ok", false)):
 		return "already-insolvent BUY should not be rejected with WOULD_BANKRUPT: %s" % str(ins_buy)
 	return "ok"
+
+
+func test_zero_qty_buy_reports_real_rejection_cause() -> String:
+	# 1. Broke non-book BUY with order_qty=0 (post-clamp) -> INSUFFICIENT_CR.
+	var rc1 := RunController.new(null, 71, DoomsdayClock.new(36000, 0, 0, 0))
+	rc1.docked_at = "ceres"
+	rc1.cargo_capacity = 50
+	rc1.cr = 0
+	var hud1 := OrbitalHUD.new(rc1, "ceres", "ORE")
+	var f1 := hud1.gamepad_focus
+	f1.set_order_side(GamepadFocus.OrderSide.BUY)
+	f1.snap_depth_level(0)
+	f1.clamp_quantity()
+	if f1.order_qty != 0:
+		return "expected broke clamp_quantity() == 0, got %d" % f1.order_qty
+	var r1: Dictionary = f1.execute_focused_order()
+	if bool(r1.get("ok", true)) or str(r1.get("reason", "")) != "INSUFFICIENT_CR":
+		return "expected INSUFFICIENT_CR for broke non-book 0-qty BUY, got %s" % str(r1)
+
+	# 2. Broke live-book BUY with order_qty=0 -> INSUFFICIENT_CR.
+	var rc2 := RunController.new(null, 72, DoomsdayClock.new(36000, 0, 0, 0))
+	rc2.docked_at = "earth"
+	rc2.cargo_capacity = 50
+	rc2.cr = 0
+	var mkt2 := StationMarket.new()
+	var hud2 := OrbitalHUD.new(rc2, "earth", "ORE")
+	hud2.set_market(mkt2)
+	var f2 := hud2.gamepad_focus
+	f2.set_order_side(GamepadFocus.OrderSide.BUY)
+	f2.snap_depth_level(0)
+	f2.clamp_quantity()
+	var r2: Dictionary = f2.execute_focused_order()
+	if bool(r2.get("ok", true)) or str(r2.get("reason", "")) != "INSUFFICIENT_CR":
+		return "expected INSUFFICIENT_CR for broke live-book 0-qty BUY, got %s" % str(r2)
+
+	# 3. Full-hold non-book BUY with order_qty=0 -> INSUFFICIENT_CARGO_CAPACITY.
+	var rc3 := RunController.new(null, 73, DoomsdayClock.new(36000, 0, 0, 0))
+	rc3.docked_at = "ceres"
+	rc3.cargo_capacity = 10
+	rc3.cargo = {"ORE": 10}
+	rc3.cr = 50000
+	var hud3 := OrbitalHUD.new(rc3, "ceres", "ORE")
+	var f3 := hud3.gamepad_focus
+	f3.set_order_side(GamepadFocus.OrderSide.BUY)
+	f3.snap_depth_level(0)
+	f3.clamp_quantity()
+	var r3: Dictionary = f3.execute_focused_order()
+	if bool(r3.get("ok", true)) or str(r3.get("reason", "")) != "INSUFFICIENT_CARGO_CAPACITY":
+		return "expected INSUFFICIENT_CARGO_CAPACITY for full-hold non-book 0-qty BUY, got %s" % str(r3)
+
+	# 4. Full-hold live-book BUY with order_qty=0 -> INSUFFICIENT_CARGO_CAPACITY.
+	var rc4 := RunController.new(null, 74, DoomsdayClock.new(36000, 0, 0, 0))
+	rc4.docked_at = "earth"
+	rc4.cargo_capacity = 10
+	rc4.cargo = {"ORE": 10}
+	rc4.cr = 50000
+	var mkt4 := StationMarket.new()
+	var hud4 := OrbitalHUD.new(rc4, "earth", "ORE")
+	hud4.set_market(mkt4)
+	var f4 := hud4.gamepad_focus
+	f4.set_order_side(GamepadFocus.OrderSide.BUY)
+	f4.snap_depth_level(0)
+	f4.clamp_quantity()
+	var r4: Dictionary = f4.execute_focused_order()
+	if bool(r4.get("ok", true)) or str(r4.get("reason", "")) != "INSUFFICIENT_CARGO_CAPACITY":
+		return "expected INSUFFICIENT_CARGO_CAPACITY for full-hold live-book 0-qty BUY, got %s" % str(r4)
+
+	# 5. Empty live ask book BUY with order_qty=0 -> INSUFFICIENT_LIQUIDITY.
+	var rc5 := RunController.new(null, 75, DoomsdayClock.new(36000, 0, 0, 0))
+	rc5.docked_at = "earth"
+	rc5.cargo_capacity = 50
+	rc5.cr = 50000
+	var mkt5 := StationMarket.new()
+	var book5: OrderBook = mkt5.get_book("earth", "ORE")
+	var saved_ask_px: float = float(book5.asks[0].limit_price) if not book5.asks.is_empty() else 10.0
+	book5.asks.clear()
+	var hud5 := OrbitalHUD.new(rc5, "earth", "ORE")
+	hud5.set_market(mkt5)
+	var f5 := hud5.gamepad_focus
+	f5.set_order_side(GamepadFocus.OrderSide.BUY)
+	f5.snap_depth_level(0)
+	f5.set_quantity(0)
+	var quote5: Dictionary = {"station": "earth", "commodity": "ORE", "side": "BUY", "index": 0, "price": saved_ask_px, "available_qty": 0, "order_qty": 0}
+	var out5: Dictionary = OrderExecution.execute_focused_order(hud5, true, 0, 0, quote5, GamepadFocus.MAX_ORDER_QTY)
+	if bool(out5.get("ok", true)) or str(out5.get("reason", "")) != "INSUFFICIENT_LIQUIDITY":
+		return "expected INSUFFICIENT_LIQUIDITY for empty live ask book 0-qty BUY, got %s" % str(out5)
+
+	# 6. Solvent/open-hold/liquid BUY with explicit order_qty=0 still reports INVALID_QUANTITY.
+	var rc6 := RunController.new(null, 76, DoomsdayClock.new(36000, 0, 0, 0))
+	rc6.docked_at = "ceres"
+	rc6.cargo_capacity = 50
+	rc6.cr = 50000
+	var hud6 := OrbitalHUD.new(rc6, "ceres", "ORE")
+	var f6 := hud6.gamepad_focus
+	f6.set_order_side(GamepadFocus.OrderSide.BUY)
+	f6.snap_depth_level(0)
+	f6.set_quantity(0)
+	var r6: Dictionary = f6.execute_focused_order()
+	if bool(r6.get("ok", true)) or str(r6.get("reason", "")) != "INVALID_QUANTITY":
+		return "expected INVALID_QUANTITY when player can buy but qty=0, got %s" % str(r6)
+	return "ok"

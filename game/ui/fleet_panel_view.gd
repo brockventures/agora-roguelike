@@ -858,7 +858,7 @@ func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, m
 	ry += ds.size.y + (0.0 if tight else 8.0)
 	var vals: Array = [
 		[tr("FLEET_STAT_HULL"), FleetView.hull_pct(ship_sel), tr("FLEET_PCT") % FleetView.hull_pct(ship_sel), Palette.bid_color()],
-		[tr("FLEET_STAT_SHIELD"), FleetView.shield_pct(ship_sel), tr("FLEET_PCT") % FleetView.shield_pct(ship_sel), Palette.ask_color()],
+		[tr("FLEET_STAT_SHIELD"), FleetView.shield_pct(ship_sel), tr("FLEET_PCT") % FleetView.shield_pct(ship_sel), HudTheme.TEAL],
 		[tr("FLEET_STAT_HOLD"), 0 if rc.cargo_capacity <= 0 else int(round(100.0 * rc.get_total_cargo() / rc.cargo_capacity)), tr("FLEET_HOLD_VALUE") % [rc.get_total_cargo(), rc.cargo_capacity], HudTheme.SLATE],
 	]
 	var stats: Array = nodes["stats"]

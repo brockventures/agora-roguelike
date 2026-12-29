@@ -315,8 +315,10 @@ func test_fleet_panel_shows_upgrade_desc_locked_prices_and_palette_bars() -> Str
 		err = "footer u_desc missing focused upgrade summary: '%s'" % desc.text
 	elif not u_stat.text.contains("RD 10") or not u_stat.text.contains("CR"):
 		err = "locked upgrade status missing CR price: '%s'" % u_stat.text
-	elif hull_bar.bar_color != want_bid or shield_bar.bar_color != want_ask:
-		err = "hull/shield bar colors %s/%s do not match Palette %s/%s" % [hull_bar.bar_color, shield_bar.bar_color, want_bid, want_ask]
+	elif hull_bar.bar_color != want_bid or shield_bar.bar_color != HudTheme.TEAL:
+		err = "hull/shield bar colors %s/%s expected %s/%s" % [hull_bar.bar_color, shield_bar.bar_color, want_bid, HudTheme.TEAL]
+	elif shield_bar.bar_color == want_ask:
+		err = "healthy shield bar must not reuse ask danger color %s" % want_ask
 	Palette.set_current(Palette.DEFAULT)
 	scene.free()
 	return "ok" if err == "" else err
@@ -884,3 +886,36 @@ func test_fleet_panel_clip_contents_status_bounds_and_toast_clearance() -> Strin
 	scene.free()
 	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_shield_meter_healthy_color_distinct_from_danger() -> String:
+	var base: Color = HudTheme.TEAL
+	if HudTheme.contrast(base, HudTheme.PAPER_DEEP) < HudTheme.MIN_GRAPHIC_CONTRAST:
+		return "healthy SHIELD color %s below 3.0:1 on PAPER_DEEP" % base
+	for id in Palette.CHOICES:
+		Palette.set_current(id)
+		var healthy: Color = FleetPanelView.meter_color(100, base)
+		var danger: Color = FleetPanelView.meter_color(18, base)
+		if healthy == danger:
+			Palette.set_current(Palette.DEFAULT)
+			return "%s: healthy SHIELD color matches <35%% danger color (%s)" % [id, healthy]
+		if danger != Palette.ask_color(id):
+			Palette.set_current(Palette.DEFAULT)
+			return "%s: danger SHIELD color %s != ask_color %s" % [id, danger, Palette.ask_color(id)]
+	Palette.set_current(Palette.DEFAULT)
+	var ships := [
+		{"id": "ok_shield", "hull_value_cr": 0, "archetype": "HAULER", "hull_pct": 100, "shield_pct": 100},
+		{"id": "low_shield", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 100, "shield_pct": 18},
+	]
+	var scene := _scene(ships)
+	scene.loop.set_tab(M0Loop.Tab.FLEET)
+	scene.loop.fleet_cursor = 0
+	scene._refresh_readouts()
+	var healthy_bar: Color = (scene._fleet["stats"][1]["bar"] as HudKit.Plate).bar_color
+	scene.loop.fleet_cursor = 1
+	scene._refresh_readouts()
+	var danger_bar: Color = (scene._fleet["stats"][1]["bar"] as HudKit.Plate).bar_color
+	scene.free()
+	if healthy_bar == danger_bar or danger_bar != Palette.ask_color(Palette.DEFAULT):
+		return "live FleetPanel SHIELD bar healthy=%s danger=%s (ask=%s)" % [healthy_bar, danger_bar, Palette.ask_color(Palette.DEFAULT)]
+	return "ok"

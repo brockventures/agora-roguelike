@@ -723,3 +723,67 @@ func test_wave2_tones_fleet_transit_and_focus_frames() -> String:
 	if not flt_frame_vis or map_frame_vis:
 		return "fleet_focus_frame should show instead of map frame on Tab.FLEET (flt=%s map=%s)" % [str(flt_frame_vis), str(map_frame_vis)]
 	return "ok"
+
+
+func test_crt_shader_clarity_bounds() -> String:
+	var src: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
+	if src == "":
+		return "could not read res://shaders/crt_retro.gdshader"
+	var limits: Dictionary = {
+		"aberration_amount": 0.0008,
+		"scanline_intensity": 0.14,
+		"vignette_opacity": 0.28,
+	}
+	var scene: Node = (load(MAIN_SCENE_PATH) as PackedScene).instantiate()
+	var mat := (scene.get_node("ViewportContainer") as SubViewportContainer).material as ShaderMaterial
+	var err: String = ""
+	for param in limits:
+		var re := RegEx.create_from_string("uniform\\s+float\\s+" + param + "\\b[^=]*=\\s*([0-9.]+)")
+		var m := re.search(src)
+		if m == null:
+			err = "crt_retro.gdshader missing default for %s" % param
+			break
+		var val: float = float(m.get_string(1))
+		var max_val: float = float(limits[param])
+		if val < 0.0 or val > max_val:
+			err = "crt_retro.gdshader default %s=%s exceeds clarity bound %s" % [param, str(val), str(max_val)]
+			break
+		var mat_val: Variant = mat.get_shader_parameter(param)
+		if mat_val != null and float(mat_val) > max_val:
+			err = "main.tscn CRT material override %s=%s exceeds clarity bound %s" % [param, str(mat_val), str(max_val)]
+			break
+	scene.free()
+	return "ok" if err == "" else err
+
+
+func test_pad_glyph_clears_border_at_130_pseudo() -> String:
+	var buttons: Array[String] = ["A", "B", "X", "Y", "LB", "RB", "VIEW", "D-PAD", "L3", "ESC"]
+	var err: String = ""
+	for locale in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(locale)
+		for scale in [1.0, 1.3]:
+			var host := Control.new()
+			var kit := HudKit.new()
+			kit.apply_scale(scale)
+			for btn in buttons:
+				var glyph: Control = kit.pad_glyph(host, "G_" + btn, btn, Loc.t("HUD_PROMPT_MENU"), HudTheme.BONE)
+				var disc: HudKit.Plate = glyph.get_meta("disc")
+				var b_lbl: Label = glyph.get_meta("btn")
+				var need_w: float = HudKit.text_width(b_lbl, btn) + 12.0
+				var need_h: float = HudKit.line_height(b_lbl) + 6.0
+				if disc.size.x + 0.01 < need_w:
+					err = "PadGlyph '%s' (%s %.1fx) width %.1f < %.1f (border=%.1f)" % [btn, locale, scale, disc.size.x, need_w, disc.border]
+					break
+				if disc.size.y + 0.01 < need_h:
+					err = "PadGlyph '%s' (%s %.1fx) height %.1f < %.1f (border=%.1f)" % [btn, locale, scale, disc.size.y, need_h, disc.border]
+					break
+				if disc.size.x - 2.0 * disc.border < HudKit.text_width(b_lbl, btn) + 4.0:
+					err = "PadGlyph '%s' (%s %.1fx) horizontal inner clearance too tight" % [btn, locale, scale]
+					break
+			host.free()
+			if err != "":
+				break
+		if err != "":
+			break
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if err == "" else err

@@ -247,6 +247,54 @@ static func execute_focused_order(
 				"quote": quote,
 			})
 
+	if is_buy and order_qty <= 0:
+		var au_open: bool = false
+		if rc != null and rc.world != null:
+			var au_chk: Dictionary = rc.world.auction_at(station, rc.get_current_round(), rc.run_seed)
+			au_open = not au_chk.is_empty() and str(au_chk["commodity"]) == commodity
+		if not au_open:
+			var mkt_z: StationMarket = hud.market
+			var use_book_z: bool = mkt_z != null and mkt_z.has_book(station, commodity)
+			var sweep_z: Dictionary = mkt_z.sweep_quote(station, commodity, "BUY", check_qty, px) if use_book_z else {}
+			var total_cost_z: int = int(sweep_z["cost"]) if use_book_z else int(round(px * float(check_qty)))
+			var fee_z: int = rc.trade_fee(total_cost_z) if rc != null else 0
+			if rc != null and rc.cr < total_cost_z + fee_z:
+				return _reject("INSUFFICIENT_CR", {
+					"ok": false,
+					"reason": "INSUFFICIENT_CR",
+					"cr": rc.cr,
+					"required": total_cost_z + fee_z,
+					"quote": quote,
+				})
+			if rc != null:
+				var rem_cap_z: int = rc.get_remaining_cargo_capacity()
+				if check_qty > rem_cap_z:
+					return _reject("INSUFFICIENT_CARGO_CAPACITY", {
+						"ok": false,
+						"reason": "INSUFFICIENT_CARGO_CAPACITY",
+						"remaining_capacity": rem_cap_z,
+						"order_qty": check_qty,
+						"cargo_capacity": rc.cargo_capacity,
+						"total_cargo": rc.get_total_cargo(),
+					})
+			if use_book_z and int(sweep_z["filled"]) < check_qty:
+				return _reject("INSUFFICIENT_LIQUIDITY", {
+					"ok": false,
+					"reason": "INSUFFICIENT_LIQUIDITY",
+					"order_qty": check_qty,
+					"available_qty": int(sweep_z["filled"]),
+					"quote": quote,
+				})
+			var avail_qty_z: int = int(quote.get("available_qty", 0))
+			if not use_book_z and avail_qty_z > 0 and check_qty > avail_qty_z:
+				return _reject("EXCEEDS_AVAILABLE_QTY", {
+					"ok": false,
+					"reason": "EXCEEDS_AVAILABLE_QTY",
+					"order_qty": check_qty,
+					"available_qty": avail_qty_z,
+					"quote": quote,
+				})
+
 	if order_qty <= 0:
 		return _reject("INVALID_QUANTITY", {"ok": false, "reason": "INVALID_QUANTITY", "order_qty": order_qty})
 
