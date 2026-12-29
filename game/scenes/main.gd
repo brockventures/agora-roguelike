@@ -136,9 +136,13 @@ var onboarding: Onboarding = null
 var _onb_hold: String = ""
 var _onb_shown: Dictionary = {}
 const ROUND_PULSE_DURATION: float = 0.35
+const CRT_FLICKER_UPDATE_INTERVAL: float = 1.0 / 30.0
 var round_pulse_timer: float = 0.0
 var round_pulse_count: int = 0
 var _onb_ctrl: RunController = null
+var _crt_flicker_time: float = 0.0
+var _crt_flicker_accum: float = 0.0
+var _last_ambient_dock: String = "__init__"
 
 ## Set by TitleScreen just before the scene change: "new" starts a fresh run even when a
 ## save exists, "continue" (or "") keeps the resume-if-possible start. Reset once Main has
@@ -186,6 +190,7 @@ func _process(delta: float) -> void:
 	# The map ring and the ticker wipe run on UI frame time alone: a pause, a modal, the
 	# settings screen and the sim speed never move them.
 	advance_motion(delta)
+	_update_crt_flicker(delta)
 	if round_pulse_timer > 0.0 and not SimClock.is_wake_delta(delta):
 		round_pulse_timer = maxf(0.0, round_pulse_timer - maxf(0.0, delta))
 	# Toasts age on UI time alone (a modal, the settings screen or a pause does not hold them).
@@ -412,6 +417,7 @@ func initialize_systems(p_controller: RunController = null, p_dock_start: bool =
 		loop.run_restarted.connect(_on_run_restarted)
 	_connect_dirty_signals()
 	_mark_ui_dirty()
+	_sync_station_ambient()
 	is_initialized = true
 
 
@@ -427,14 +433,18 @@ func _on_run_restarted(rc: RunController) -> void:
 	trading_overlay = hud.trading_overlay
 	vector_orrery = hud.vector_orrery
 	_mark_ui_dirty()
+	_sync_station_ambient()
 	if save_store != null:
 		save_all()
 
 
-func _mark_ui_dirty(_a: Variant = null, _b: Variant = null) -> void:
+func _mark_ui_dirty(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void:
 	_card_dirty = true
 	_focus_frames_dirty = true
 	_map_dirty = true
+	_ladder_dirty = true
+	_ticket_dirty = true
+	_board_dirty = true
 
 
 func _connect_dirty_signals() -> void:
@@ -445,11 +455,13 @@ func _connect_dirty_signals() -> void:
 	if hud != null:
 		if not hud.headline_emitted.is_connected(_mark_ui_dirty):
 			hud.headline_emitted.connect(_mark_ui_dirty)
+		for sig_name in ["station_changed", "commodity_changed", "lane_changed"]:
+			if hud.has_signal(sig_name) and not hud.is_connected(sig_name, _mark_ui_dirty):
+				hud.connect(sig_name, _mark_ui_dirty)
 		if hud.gamepad_focus != null:
-			if not hud.gamepad_focus.order_executed.is_connected(_mark_ui_dirty):
-				hud.gamepad_focus.order_executed.connect(_mark_ui_dirty)
-			if not hud.gamepad_focus.order_rejected.is_connected(_mark_ui_dirty):
-				hud.gamepad_focus.order_rejected.connect(_mark_ui_dirty)
+			for sig_name in ["order_executed", "order_rejected", "depth_level_snapped", "order_side_changed", "quantity_changed", "zone_changed"]:
+				if hud.gamepad_focus.has_signal(sig_name) and not hud.gamepad_focus.is_connected(sig_name, _mark_ui_dirty):
+					hud.gamepad_focus.connect(sig_name, _mark_ui_dirty)
 
 
 func _bind_steam_hooks() -> void:
@@ -529,31 +541,56 @@ func _apply_crt_bypass(p_enabled: bool) -> void:
 		sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 
+func _reset_crt_flicker() -> void:
+	_crt_flicker_time = 0.0
+	_crt_flicker_accum = 0.0
+	if _crt_material != null:
+		_crt_material.set_shader_parameter("flicker_time", 0.0)
+
+
+func _update_crt_flicker(delta: float) -> void:
+	if _crt_material == null or settings == null or not settings.crt_filter or settings.reduced_motion:
+		return
+	if vector_orrery != null and not vector_orrery.crt_enabled:
+		return
+	if delta <= 0.0 or SimClock.is_wake_delta(delta):
+		return
+	_crt_flicker_accum += delta
+	if _crt_flicker_accum >= CRT_FLICKER_UPDATE_INTERVAL:
+		_crt_flicker_time += _crt_flicker_accum
+		_crt_flicker_accum = 0.0
+		_crt_material.set_shader_parameter("flicker_time", _crt_flicker_time)
+
+
 func _setup_crt_pipeline() -> void:
 	_resolve_child_nodes()
 	get_viewport_container()
+	var rm: bool = settings != null and settings.reduced_motion
+	var crt_on: bool = vector_orrery.crt_enabled if vector_orrery != null else (settings != null and settings.crt_filter)
 	if _crt_material != null and vector_orrery != null:
-		var rm: bool = settings != null and settings.reduced_motion
 		var uniforms: Dictionary = vector_orrery.get_crt_shader_uniforms("", rm)
 		for key: String in uniforms:
 			var val: Variant = uniforms[key]
 			if key == "phosphor_tint" and val is Array and (val as Array).size() >= 4:
 				val = Color(float(val[0]), float(val[1]), float(val[2]), float(val[3]))
 			_crt_material.set_shader_parameter(key, val)
-	var crt_on: bool = vector_orrery.crt_enabled if vector_orrery != null else (settings != null and settings.crt_filter)
+	if rm or not crt_on:
+		_reset_crt_flicker()
 	_apply_crt_bypass(crt_on)
 
 
 func set_crt_enabled(p_enabled: bool) -> void:
 	_resolve_child_nodes()
 	get_viewport_container()
+	var rm: bool = settings != null and settings.reduced_motion
 	if vector_orrery != null:
 		vector_orrery.crt_enabled = p_enabled
 	if _crt_material != null:
 		_crt_material.set_shader_parameter("enabled", p_enabled)
 		if vector_orrery != null:
-			var rm: bool = settings != null and settings.reduced_motion
 			_crt_material.set_shader_parameter("flicker_intensity", vector_orrery.get_crt_shader_uniforms("", rm)["flicker_intensity"])
+	if not p_enabled or rm:
+		_reset_crt_flicker()
 	_apply_crt_bypass(p_enabled)
 
 
@@ -614,8 +651,8 @@ func _setup_audio() -> void:
 	sync_audio_buses()
 	tactile_audio.tension_level_changed.connect(_on_tension_changed)
 	tactile_audio.station_ambient_changed.connect(_on_station_ambient_changed)
-	_apply_drone(_current_ambient_volume_db())
-	if is_inside_tree():
+	_sync_station_ambient(true)
+	if is_inside_tree() and not drone_player.playing:
 		drone_player.play()
 
 
@@ -759,8 +796,31 @@ func _current_ambient_volume_db() -> float:
 	if tactile_audio == null:
 		return 0.0
 	var base_db: float = tactile_audio.current_drone_volume_db
+	if controller == null or controller.is_in_transit() or controller.docked_at == "":
+		return base_db
 	var prof: Dictionary = TactileAudio.STATION_AMBIENT_PROFILES.get(tactile_audio.current_station_ambient, {})
 	return base_db + float(prof.get("volume_offset_db", 0.0))
+
+
+func _sync_station_ambient(force: bool = false) -> void:
+	if tactile_audio == null:
+		return
+	var dock: String = ""
+	if controller != null and not controller.is_in_transit():
+		dock = controller.docked_at.strip_edges().to_lower()
+	if not force and dock == _last_ambient_dock:
+		return
+	_last_ambient_dock = dock
+	if dock != "" and TactileAudio.STATION_AMBIENT_PROFILES.has(dock):
+		tactile_audio.set_station_ambient(dock)
+	elif drone_player != null:
+		# Undocked / in transit: clear station-specific pad back to the neutral tension drone.
+		var fallback: AudioStreamWAV = tactile_audio.get_or_generate_waveform(TactileAudio.DRONE_TENSION)
+		var stream_changed: bool = drone_player.stream != fallback
+		drone_player.stream = fallback
+		_apply_drone(tactile_audio.current_drone_volume_db)
+		if is_inside_tree() and (stream_changed or not drone_player.playing):
+			drone_player.play()
 
 
 ## Drone pitch follows the Doomsday stage frequency, volume its loudness curve.
@@ -2030,6 +2090,9 @@ func _wipe_row(i: int, seq: int, y: float, row_h: float) -> void:
 # --- Order ladder: depth-bar rows with a glyph and a word (colour never alone) ---
 
 var _ladder: Dictionary = {}
+var _ladder_dirty: bool = true
+var _ladder_fast_key_cache: Array = []
+var _ladder_eval_count: int = 0
 ## Clear space between the ladder title and its R-STICK hint (the title wraps or narrows into
 ## what is left, so the two never touch, even at the 130% pseudo-locale).
 const LADDER_TITLE_GAP: float = 24.0
@@ -2094,9 +2157,36 @@ func _maker_chip(row: Dictionary) -> String:
 	return Loc.maker_tag(id, _maker_name(id))
 
 
+func _ladder_fast_key() -> Array:
+	var f: GamepadFocus = hud.gamepad_focus
+	var on_ladder: bool = f.current_zone == GamepadFocus.Zone.ORDER_BOOK and not _modal_has_focus()
+	var mkt: StationMarket = loop.market if loop != null else null
+	var world_id: int = mkt.world.get_instance_id() if (mkt != null and mkt.world != null) else 0
+	return [
+		controller.get_instance_id() if controller != null else 0,
+		hud.get_market_version(),
+		mkt.get_instance_id() if mkt != null else 0,
+		world_id,
+		hud.active_station,
+		hud.active_commodity,
+		int(f.active_side),
+		f.ladder_index,
+		on_ladder,
+		Palette.current(),
+		Loc.current(),
+		settings.text_scale,
+		controller.get_current_round() if controller != null else 0,
+	]
+
+
 func _refresh_ladder() -> void:
-	var side: Dictionary = hud.get_sidebar_telemetry()
-	var ladder: Dictionary = side["order_book_ladder"]
+	var fast_key: Array = _ladder_fast_key()
+	if not _ladder_dirty and fast_key == _ladder_fast_key_cache:
+		return
+	_ladder_dirty = false
+	_ladder_fast_key_cache = fast_key
+	_ladder_eval_count += 1
+	var ladder: Dictionary = hud.get_order_book_ladder()
 	var asks: Array = ladder["asks"]
 	var bids: Array = ladder["bids"]
 	var f: GamepadFocus = hud.gamepad_focus
@@ -2281,6 +2371,9 @@ func _update_ladder_focus() -> void:
 # --- Order ticket: BUY / SELL, quantity, total and cargo, pad prompts ---
 
 var _ticket: Dictionary = {}
+var _ticket_dirty: bool = true
+var _ticket_fast_key_cache: Array = []
+var _ticket_eval_count: int = 0
 
 func _build_ticket() -> void:
 	var p: Panel = ticket_panel
@@ -2309,7 +2402,7 @@ func _build_ticket() -> void:
 
 ## The pad prompts the ticket shows for the state: [[button, caption], ...]. The shipped
 ## controls are unchanged; this is only how they are drawn.
-func prompts() -> Array:
+func prompts(can_submit_override: Variant = null) -> Array:
 	var out: Array = []
 	var in_transit: bool = controller != null and controller.is_in_transit()
 	var on_map: bool = loop == null or loop.tab == M0Loop.Tab.MAP
@@ -2326,7 +2419,7 @@ func prompts() -> Array:
 			var can_fit: bool = bool(FleetView.can_buy_upgrade(controller, loop.selected_upgrade_id()).get("ok", false))
 			out.append([tr("HUD_PAD_A"), "Fit" if can_fit else tr("HUD_ACT_LOCKED")])
 		else:
-			var can_sub: bool = hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order()
+			var can_sub: bool = bool(can_submit_override) if can_submit_override != null else (hud != null and hud.gamepad_focus != null and hud.gamepad_focus.can_submit_order())
 			var auction_open: bool = false
 			if controller != null and controller.world != null and hud != null:
 				var au: Dictionary = controller.world.auction_at(hud.active_station, controller.get_current_round(), controller.run_seed)
@@ -2344,10 +2437,63 @@ func prompts() -> Array:
 	return out
 
 
-func _refresh_ticket() -> void:
+func _ticket_fast_key() -> Array:
 	var f: GamepadFocus = hud.gamepad_focus
-	f.clamp_quantity()
-	var ladder: Dictionary = hud.get_sidebar_telemetry()["order_book_ladder"]
+	var in_transit: bool = controller != null and controller.is_in_transit()
+	var transit_dst: String = str(controller.transit.get("destination", "")) if in_transit else ""
+	var transit_arr: int = int(controller.transit.get("arrive_round", 0)) if in_transit else 0
+	var held_qty: int = int(controller.cargo.get(hud.active_commodity, 0)) if controller != null else 0
+	var cargo_hash: int = controller.cargo.hash() if controller != null else 0
+	var audit_cap: int = controller.trade_cap_qty() if controller != null else 0
+	var audit_rem: int = controller.audit_units_remaining() if (controller != null and audit_cap > 0) else -1
+	return [
+		controller.get_instance_id() if controller != null else 0,
+		hud.get_market_version(),
+		hud.market.get_instance_id() if hud.market != null else 0,
+		hud.active_station,
+		hud.active_commodity,
+		int(f.active_side),
+		f.ladder_index,
+		f.order_qty,
+		controller.docked_at if controller != null else "",
+		in_transit,
+		transit_dst,
+		transit_arr,
+		controller.get_current_round() if controller != null else 0,
+		controller.cr if controller != null else 0,
+		held_qty,
+		cargo_hash,
+		controller.cargo_capacity if controller != null else 0,
+		controller.pending_bankruptcy if controller != null else false,
+		audit_cap,
+		audit_rem,
+		int(loop.tab) if loop != null else -1,
+		loop.selected_upgrade_id() if (loop != null and loop.tab == M0Loop.Tab.FLEET) else "",
+		_onb_hold,
+		Loc.current(),
+		kit.text_scale,
+	]
+
+
+func _refresh_ticket() -> void:
+	var fast_key: Array = _ticket_fast_key()
+	if not _ticket_dirty and fast_key == _ticket_fast_key_cache:
+		return
+	_ticket_dirty = false
+	_ticket_eval_count += 1
+	var f: GamepadFocus = hud.gamepad_focus
+	var ladder: Dictionary = hud.get_order_book_ladder()
+	var metrics: Dictionary = f.get_order_metrics(ladder)
+	var max_allowed: int = int(metrics["max_allowed"])
+	var target_qty: int = clampi(f.order_qty, 1, max_allowed) if max_allowed > 0 else 0
+	var in_transit: bool = controller.is_in_transit()
+	if target_qty != f.order_qty:
+		f.order_qty = target_qty
+		f.quantity_changed.emit(f.order_qty)
+		fast_key = _ticket_fast_key()
+		var quote_px: float = float((metrics["quote"] as Dictionary).get("price", 0.0))
+		metrics["can_submit"] = (not in_transit and controller.docked_at == hud.active_station and quote_px > 0.0 and f.order_qty > 0 and f.order_qty <= max_allowed)
+	_ticket_fast_key_cache = fast_key
 	var asks: Array = ladder["asks"]
 	var bids: Array = ladder["bids"]
 	var buying: bool = f.active_side == GamepadFocus.OrderSide.BUY
@@ -2360,17 +2506,16 @@ func _refresh_ticket() -> void:
 	var total: int = int(round(float(f.order_qty) * (buy_px if buying else sell_px)))
 	var station: String = Loc.station(hud.active_station).to_upper()
 	var station_text: String = tr("HUD_TICKET_STATION") % station
-	if controller.is_in_transit():
+	if in_transit:
 		# Under way there is no station to pick: the row shows the voyage instead.
 		var voyage: Dictionary = controller.transit_info()
 		station_text = tr("HUD_TRANSIT") % [Loc.station(str(voyage["destination"])), _rounds_text(int(voyage["eta_rounds"]))]
-	var in_transit: bool = controller.is_in_transit()
-	var stock_qty: int = f.get_station_stock() if not in_transit else 0
+	var stock_qty: int = int(metrics["station_stock"]) if not in_transit else 0
 	var stock_text: String = "—" if in_transit else (tr("HUD_TICKET_STOCK_VALUE") % stock_qty)
 	var held_qty: int = int(controller.cargo.get(hud.active_commodity, 0))
 	var free_cap: int = controller.get_remaining_cargo_capacity()
 	var hold_text: String = tr("HUD_TICKET_HOLD_VALUE") % [held_qty, free_cap]
-	var pr: Array = prompts()
+	var pr: Array = prompts(bool(metrics["can_submit"]))
 	var cargo: String = "%d/%d" % [controller.get_total_cargo(), controller.cargo_capacity]
 	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, station_text, pr, cargo, stock_text, hold_text, Loc.current(), kit.text_scale]):
 		return
@@ -2803,6 +2948,9 @@ func _refresh_card() -> void:
 # --- Market tab: the quote board (a paper panel over the map) ---
 
 var _board: Dictionary = {}
+var _board_dirty: bool = true
+var _board_fast_key_cache: Array = []
+var _board_eval_count: int = 0
 
 func _build_board() -> void:
 	market_modal = _make_panel("BoardPanel", HudLayout.BOARD_RECT, "SidebarPanel")
@@ -2833,7 +2981,36 @@ func _build_board() -> void:
 	_board["rows"] = rows
 
 
+func _board_fast_key() -> Array:
+	var mkt: StationMarket = loop.market if loop != null else null
+	var world_id: int = mkt.world.get_instance_id() if (mkt != null and mkt.world != null) else 0
+	var crisis_cnt: int = loop.crisis_deck.active.size() if (loop != null and loop.crisis_deck != null) else 0
+	var rescue_phase: int = controller.rescue.phase if (controller != null and controller.rescue != null) else -1
+	return [
+		controller.get_instance_id() if controller != null else 0,
+		hud.get_market_version(),
+		mkt.get_instance_id() if mkt != null else 0,
+		world_id,
+		hud.active_station,
+		hud.active_commodity,
+		controller.get_current_round() if controller != null else 0,
+		crisis_cnt,
+		rescue_phase,
+		Palette.current(),
+		Loc.current(),
+		settings.text_scale,
+	]
+
+
 func _refresh_board() -> void:
+	var fast_key: Array = _board_fast_key()
+	if not _board_dirty and fast_key == _board_fast_key_cache:
+		_park_below_map_status(market_modal)
+		_update_market_highlight()
+		return
+	_board_dirty = false
+	_board_fast_key_cache = fast_key
+	_board_eval_count += 1
 	var st: String = hud.active_station
 	var entries: Array = []
 	for c in Transit.COMMODITIES:
@@ -2969,8 +3146,14 @@ func _refresh_board() -> void:
 		var rh: float = maxf(26.0 if tight else 32.0, nh + 2.0 * row_pad_v)
 		var chip_h: float = 0.0
 		var chip_inline: bool = false
+		var bidl: Label = r["bid"]
+		var askl: Label = r["ask"]
+		var live_row: bool = bool(e["live"])
+		var vh: float = HudKit.line_height(bidl)
+		var bar_h: float = 5.0 if tight else 6.0
+		var live_floor: float = (row_pad_v + vh + 1.0 + bar_h + 2.0) if live_row else 0.0
 		if tag != "":
-			var tone: String = str(e.get("tag_tone", "bad" if bool(e["live"]) else "base"))
+			var tone: String = str(e.get("tag_tone", "bad" if live_row else "base"))
 			var chip_bg: Color = HudTheme.SLATE
 			var chip_fg: Color = HudTheme.BONE
 			match tone:
@@ -2992,14 +3175,16 @@ func _refresh_board() -> void:
 				kit.set_tag(chip, tag, chip_bg, chip_fg, name_w)
 			chip_h = chip.size.y
 			if chip_inline:
-				rh = maxf(rh, chip_h + 2.0 * row_pad_v)
+				rh = maxf(maxf(rh, live_floor), chip_h + 2.0 * row_pad_v)
 			else:
-				rh += chip_h + 1.0
+				rh = maxf(rh + chip_h + 1.0, live_floor)
+		elif live_row:
+			rh = maxf(rh, live_floor)
 		var mk: Label = r["marker"]
 		var sel: bool = str(e["c"]) == hud.active_commodity
 		mk.text = tr("HUD_LADDER_MARKER") if sel else ""
 		mk.position = Vector2(x0 + 8.0, y)
-		mk.size = Vector2(mark_w, maxf(26.0 if tight else 32.0, nh + 2.0 * row_pad_v))
+		mk.size = Vector2(mark_w, rh)
 		nm.position = Vector2(name_x, y + row_pad_v)
 		nm.size = Vector2(name_nat + 2.0 if chip_inline else name_w, nh)
 		if tag != "":
@@ -3007,23 +3192,17 @@ func _refresh_board() -> void:
 				chip.position = Vector2(nm.position.x + name_nat + 8.0, y + (rh - chip_h) * 0.5)
 			else:
 				chip.position = Vector2(nm.position.x, y + row_pad_v + nh + 1.0)
-		var bidl: Label = r["bid"]
-		var askl: Label = r["ask"]
-		bidl.text = "%.1f" % float(e["bid"]) if bool(e["live"]) else "—"
-		askl.text = "%.1f" % float(e["ask"]) if bool(e["live"]) else "—"
-		var vh: float = HudKit.line_height(bidl)
+		bidl.text = "%.1f" % float(e["bid"]) if live_row else "—"
+		askl.text = "%.1f" % float(e["ask"]) if live_row else "—"
 		bidl.position = Vector2(x_bid, y + row_pad_v)
 		bidl.size = Vector2(w_px, vh)
 		askl.position = Vector2(x_ask, y + row_pad_v)
 		askl.size = Vector2(w_px, vh)
-		var bar_h: float = 5.0 if tight else 6.0
-		var live_row: bool = bool(e["live"])
 		var bid_bar: HudKit.Plate = r["bid_bar"]
 		var ask_bar: HudKit.Plate = r["ask_bar"]
 		bid_bar.visible = live_row
 		ask_bar.visible = live_row
 		if live_row:
-			rh = maxf(rh, row_pad_v + vh + 1.0 + bar_h + 2.0)
 			var bid_col: Color = Palette.bid_color()
 			var ask_col: Color = Palette.ask_color()
 			bid_bar.position = Vector2(x_bid, y + row_pad_v + vh + 1.0)
@@ -4112,17 +4291,43 @@ func _draw_wake(c: Vector2, radii: Vector2, color: Color, body: Vector2, active:
 
 ## The orbital plane as a faint disc behind the rings: three flat elliptical bands from the
 ## paper tone near the Sun to a slightly deeper one at the rim, so the plane reads as a tilted
-## disc without any glossy gradient. Palette tokens only.
-func _draw_orbit_plane() -> void:
+## disc without any glossy gradient. Palette tokens only. Cached until geometry or palette changes.
+const ORBIT_PLANE_BANDS: Array = [[1.0, 0.45], [0.62, 0.3], [0.3, 0.15]]
+const ORBIT_PLANE_SEGMENTS: int = 64
+var _orbit_plane_cache_key: Array = []
+var _orbit_plane_polys: Array[PackedVector2Array] = []
+var _orbit_plane_colors: Array[Color] = []
+var _orbit_plane_build_count: int = 0
+
+
+func _ensure_orbit_plane_cache() -> void:
 	var c: Vector2 = _map_center()
 	var rim: float = tactical_map.get_orbit_radius_px("ceres") + 16.0
-	for band in [[1.0, 0.45], [0.62, 0.3], [0.3, 0.15]]:
+	var panel_size: Vector2 = tactical_map_panel.size if tactical_map_panel != null else Vector2.ZERO
+	var key: Array = [c, rim, HudLayout.MAP_STRETCH, panel_size, HudTheme.PAPER, HudTheme.PAPER_DEEP]
+	if key == _orbit_plane_cache_key and _orbit_plane_polys.size() == ORBIT_PLANE_BANDS.size():
+		return
+	_orbit_plane_cache_key = key
+	_orbit_plane_polys.clear()
+	_orbit_plane_colors.clear()
+	_orbit_plane_build_count += 1
+	for band in ORBIT_PLANE_BANDS:
 		var r: float = rim * float(band[0])
+		var rx: float = r * HudLayout.MAP_STRETCH.x
+		var ry: float = r * HudLayout.MAP_STRETCH.y
 		var pts := PackedVector2Array()
-		for i in 64:
-			var a: float = TAU * float(i) / 64.0
-			pts.append(c + Vector2(cos(a) * r * HudLayout.MAP_STRETCH.x, sin(a) * r * HudLayout.MAP_STRETCH.y))
-		tactical_map_panel.draw_colored_polygon(pts, HudTheme.PAPER.lerp(HudTheme.PAPER_DEEP, float(band[1])))
+		pts.resize(ORBIT_PLANE_SEGMENTS)
+		for i in ORBIT_PLANE_SEGMENTS:
+			var a: float = TAU * float(i) / float(ORBIT_PLANE_SEGMENTS)
+			pts[i] = c + Vector2(cos(a) * rx, sin(a) * ry)
+		_orbit_plane_polys.append(pts)
+		_orbit_plane_colors.append(HudTheme.PAPER.lerp(HudTheme.PAPER_DEEP, float(band[1])))
+
+
+func _draw_orbit_plane() -> void:
+	_ensure_orbit_plane_cache()
+	for i in _orbit_plane_polys.size():
+		tactical_map_panel.draw_colored_polygon(_orbit_plane_polys[i], _orbit_plane_colors[i])
 
 
 ## -1 at the far (top) edge of the orbital plane, +1 at the near (bottom) edge, for a panel point.
@@ -4622,6 +4827,10 @@ func _refresh_readouts(from_process: bool = false) -> void:
 		return
 	if not from_process:
 		_card_dirty = true
+		_ladder_dirty = true
+		_ticket_dirty = true
+		_board_dirty = true
+	_sync_station_ambient()
 	_refresh_header()
 	var overlay_none: bool = loop.overlay_state == M0Loop.OVERLAY_NONE
 	market_modal.visible = hud.is_trading_overlay_open() and overlay_none

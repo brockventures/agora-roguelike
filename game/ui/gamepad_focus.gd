@@ -136,7 +136,7 @@ func step_ladder_cursor(direction: int) -> int:
 	return ladder_index
 
 ## Computes the maximum order quantity allowed for current side, commodity, and station based on inventory, capacity, and liquid capital.
-func get_max_allowed_quantity() -> int:
+func get_max_allowed_quantity(quote_override: Dictionary = {}, station_avail_override: int = -1) -> int:
 	if hud == null:
 		return MAX_ORDER_QTY
 	var rc: RunController = hud.controller
@@ -144,7 +144,7 @@ func get_max_allowed_quantity() -> int:
 		return MAX_ORDER_QTY
 	var station: String = hud.active_station
 	var commodity: String = hud.active_commodity
-	var quote: Dictionary = get_focused_quote()
+	var quote: Dictionary = quote_override if not quote_override.is_empty() else get_focused_quote()
 	var px: float = float(quote.get("price", 0.0))
 	var avail_qty: int = int(quote.get("available_qty", 0))
 	var is_buy: bool = (active_side == OrderSide.BUY)
@@ -152,12 +152,18 @@ func get_max_allowed_quantity() -> int:
 	var mkt: StationMarket = hud.market
 	var use_book: bool = mkt != null and mkt.has_book(station, commodity)
 	var station_avail: int = 0
-	if use_book:
+	if station_avail_override >= 0:
+		station_avail = station_avail_override
+	elif use_book:
 		var sweep: Dictionary = mkt.sweep_quote(station, commodity, "BUY" if is_buy else "SELL", MAX_ORDER_QTY, px if px > 0.0 else 999999.0)
 		station_avail = int(sweep.get("filled", 0))
 	else:
 		station_avail = avail_qty if avail_qty > 0 else MAX_ORDER_QTY
 
+	return _calc_max_allowed_qty(rc, mkt, use_book, station, commodity, is_buy, px, station_avail)
+
+
+func _calc_max_allowed_qty(rc: RunController, mkt: StationMarket, use_book: bool, station: String, commodity: String, is_buy: bool, px: float, station_avail: int) -> int:
 	if is_buy:
 		var max_buy: int = station_avail
 		var remaining_capacity: int = rc.get_remaining_cargo_capacity()
@@ -188,6 +194,46 @@ func get_max_allowed_quantity() -> int:
 		if rc.trade_cap_qty() > 0:
 			max_sell = mini(max_sell, rc.audit_units_remaining())
 		return maxi(0, max_sell)
+
+
+## Computes focused quote, station stock, max allowed qty, and submittability in one pass
+## so UI ticket refreshes avoid redundant ladder() and sweep_quote() calls.
+func get_order_metrics(ladder_override: Dictionary = {}) -> Dictionary:
+	if hud == null:
+		return {
+			"quote": {"price": 0.0, "qty": 0, "side": "BUY", "index": 0},
+			"station_stock": 0,
+			"max_allowed": 0,
+			"can_submit": false,
+		}
+	var quote: Dictionary = get_focused_quote(ladder_override)
+	var px: float = float(quote.get("price", 0.0))
+	var avail_qty: int = int(quote.get("available_qty", 0))
+	var is_buy: bool = (active_side == OrderSide.BUY)
+	var station: String = hud.active_station
+	var commodity: String = hud.active_commodity
+	var mkt: StationMarket = hud.market
+	var use_book: bool = mkt != null and mkt.has_book(station, commodity)
+	var station_stock: int = 0
+	if use_book:
+		var sweep: Dictionary = mkt.sweep_quote(station, commodity, "BUY" if is_buy else "SELL", MAX_ORDER_QTY, px if px > 0.0 else 999999.0)
+		station_stock = int(sweep.get("filled", 0))
+	else:
+		station_stock = avail_qty
+	var rc: RunController = hud.controller
+	var max_allowed: int = MAX_ORDER_QTY
+	if rc != null:
+		var station_avail: int = station_stock if use_book else (avail_qty if avail_qty > 0 else MAX_ORDER_QTY)
+		max_allowed = _calc_max_allowed_qty(rc, mkt, use_book, station, commodity, is_buy, px, station_avail)
+	var can_sub: bool = order_qty > 0
+	if rc != null and can_sub:
+		can_sub = not rc.is_in_transit() and rc.docked_at == station and px > 0.0 and order_qty <= max_allowed
+	return {
+		"quote": quote,
+		"station_stock": station_stock,
+		"max_allowed": max_allowed,
+		"can_submit": can_sub,
+	}
 
 ## Returns the total available stock/depth at the active station for the active commodity.
 func get_station_stock() -> int:
@@ -301,11 +347,10 @@ func set_quantity(qty: int) -> int:
 	return order_qty
 
 ## Gets the active price quote from the HUD's order book ladder based on active side and ladder index.
-func get_focused_quote() -> Dictionary:
+func get_focused_quote(ladder_override: Dictionary = {}) -> Dictionary:
 	if hud == null:
 		return {"price": 0.0, "qty": 0, "side": "BUY", "index": 0}
-	var side_dict: Dictionary = hud.get_sidebar_telemetry()
-	var ladder: Dictionary = side_dict.get("order_book_ladder", {})
+	var ladder: Dictionary = ladder_override if not ladder_override.is_empty() else hud.get_order_book_ladder()
 	var is_buy: bool = (active_side == OrderSide.BUY)
 	## When buying, player buys against the ASKS ladder (offers to sell to player).
 	## When selling, player sells against the BIDS ladder (offers to buy from player).

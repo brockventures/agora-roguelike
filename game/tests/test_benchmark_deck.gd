@@ -203,6 +203,19 @@ func test_crt_shader_caches_center_and_skips_zero_aberration() -> String:
 	return "ok"
 
 
+func test_crt_shader_uses_flicker_time_not_bare_time() -> String:
+	var code: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
+	if not code.contains("uniform float flicker_time = 0.0;"):
+		return "crt_retro.gdshader missing uniform float flicker_time = 0.0;"
+	if not code.contains("sin(flicker_time * flicker_speed)"):
+		return "crt_retro.gdshader must use flicker_time in flicker sin()"
+	var re := RegEx.new()
+	re.compile("\\bTIME\\b")
+	if re.search(code) != null:
+		return "crt_retro.gdshader must not reference built-in TIME"
+	return "ok"
+
+
 func test_hud_kit_early_outs_on_matching_glyph_and_tag() -> String:
 	var root := Control.new()
 	var kit := HudKit.new()

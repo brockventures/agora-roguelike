@@ -273,3 +273,21 @@ func test_sol_clears_earth_map_excludes_open_board_and_no_manual_pick_hint() -> 
 	if sol_on_board:
 		return "SOL label intersected open BoardPanel rect %s" % str(board_local)
 	return "ok"
+
+
+func test_orbit_plane_polygon_cache_geometry_matches_layout() -> String:
+	var scene := _scene(84)
+	scene._ensure_orbit_plane_cache()
+	var build_1: int = scene._orbit_plane_build_count
+	var polys_ok: bool = scene._orbit_plane_polys.size() == MainScene.ORBIT_PLANE_BANDS.size()
+	for poly in scene._orbit_plane_polys:
+		if (poly as PackedVector2Array).size() != MainScene.ORBIT_PLANE_SEGMENTS:
+			polys_ok = false
+	scene._ensure_orbit_plane_cache()
+	var build_2: int = scene._orbit_plane_build_count
+	scene.free()
+	if not polys_ok:
+		return "orbit plane cache polygons have unexpected count or segment size"
+	if build_1 != 1 or build_2 != 1:
+		return "orbit plane cache rebuilt unexpectedly: %d -> %d" % [build_1, build_2]
+	return "ok"

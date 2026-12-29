@@ -41,6 +41,7 @@ const FOOTER_ALPHA: float = 0.6
 const SHADE_COLOR: Color = Color(0.07, 0.06, 0.05)
 const SETTINGS_MODAL_W: float = 1000.0
 const CRT_FLICKER_INTENSITY: float = 0.015
+const CRT_FLICKER_UPDATE_INTERVAL: float = 1.0 / 30.0
 ## Settings rows shown at once; SettingsMenu.text() scrolls the rest with the cursor.
 
 ## How the menu leaves the title. The default is the real scene change; tests replace it.
@@ -74,6 +75,8 @@ var _held: Dictionary = {}
 var cursor: int = 0
 var _settings_change_gen: int = 0
 var _settings_refresh_count: int = 0
+var _flicker_time: float = 0.0
+var _flicker_accum: float = 0.0
 
 
 func _init() -> void:
@@ -84,6 +87,18 @@ func _init() -> void:
 func _ready() -> void:
 	build_screen()
 	_focus_first()
+
+
+func _process(delta: float) -> void:
+	if _crt == null or not settings.crt_filter or settings.reduced_motion:
+		return
+	if delta <= 0.0 or SimClock.is_wake_delta(delta):
+		return
+	_flicker_accum += delta
+	if _flicker_accum >= CRT_FLICKER_UPDATE_INTERVAL:
+		_flicker_time += _flicker_accum
+		_flicker_accum = 0.0
+		_crt.set_shader_parameter("flicker_time", _flicker_time)
 
 
 ## Builds the whole screen. _ready calls it; tests call it on a node that is not in the
@@ -463,6 +478,11 @@ func _apply_crt() -> void:
 	if _crt != null:
 		_crt.set_shader_parameter("enabled", crt_on)
 		_crt.set_shader_parameter("flicker_intensity", 0.0 if settings.reduced_motion else CRT_FLICKER_INTENSITY)
+		if settings.reduced_motion or not crt_on:
+			_flicker_time = 0.0
+			_flicker_accum = 0.0
+			_crt.set_shader_parameter("flicker_time", 0.0)
+	set_process(crt_on and not settings.reduced_motion)
 	if _view == null or _stage == null or _page == null:
 		return
 	var target_parent: Node = _stage if crt_on else self

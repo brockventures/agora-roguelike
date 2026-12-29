@@ -73,6 +73,9 @@ var order_book_depth_levels: int = 5
 var _ticker_clock: Dictionary = {}
 var _headline_seq: int = 0
 var _last_mid: Dictionary = {}
+var _market_version: int = 0
+var _ladder_cache_key: Array = []
+var _ladder_cache: Dictionary = {}
 var _focus_executed_callable: Callable
 var _hazards: Hazards = null
 var _piracy: Piracy = null
@@ -228,7 +231,21 @@ func get_header_telemetry() -> Dictionary:
 
 # --- Sidebar & Order Book Ladder Telemetry ---
 
-func get_sidebar_telemetry() -> Dictionary:
+func get_market_version() -> int:
+	return _market_version
+
+
+func get_ladder_fast_key() -> Array:
+	return [
+		market.get_instance_id() if market != null else 0,
+		_market_version,
+		active_station,
+		active_commodity,
+		order_book_depth_levels,
+	]
+
+
+func get_sidebar_telemetry(include_contracts: bool = true) -> Dictionary:
 	var base_quote: Dictionary = get_market_quote()
 	var ladder: Dictionary = get_order_book_ladder()
 	var cargo_qty: int = get_cargo_qty(active_commodity)
@@ -236,18 +253,20 @@ func get_sidebar_telemetry() -> Dictionary:
 	if controller != null:
 		all_cargo = controller.cargo.duplicate()
 
-	return {
+	var out: Dictionary = {
 		"station": active_station,
 		"commodity": active_commodity,
 		"market_quote": base_quote,
 		"order_book_ladder": ladder,
 		"cargo_held": cargo_qty,
 		"all_cargo": all_cargo,
-		"active_contracts_count": FleetView.active_contracts_count_of(controller),
-		"nearest_contract_deadline": FleetView.nearest_contract_deadline_of(controller),
-		"active_contracts": FleetView.active_contracts_of(controller),
-		"station_offers": FleetView.station_offers_of(controller, active_station),
 	}
+	if include_contracts:
+		out["active_contracts_count"] = FleetView.active_contracts_count_of(controller)
+		out["nearest_contract_deadline"] = FleetView.nearest_contract_deadline_of(controller)
+		out["active_contracts"] = FleetView.active_contracts_of(controller)
+		out["station_offers"] = FleetView.station_offers_of(controller, active_station)
+	return out
 
 func get_market_quote() -> Dictionary:
 	var price: float = 50.0
@@ -264,34 +283,42 @@ func get_market_quote() -> Dictionary:
 	}
 
 func get_order_book_ladder() -> Dictionary:
+	var key: Array = get_ladder_fast_key()
+	if key == _ladder_cache_key and not _ladder_cache.is_empty():
+		return _ladder_cache
+	var out: Dictionary
 	if market != null and market.has_book(active_station, active_commodity):
-		return market.ladder(active_station, active_commodity, order_book_depth_levels)
-	var quote: Dictionary = get_market_quote()
-	var base_px: float = quote["base_price_cr"]
-	var spread: float = maxf(1.0, snappedf(base_px * 0.04, 0.5))
-	var best_bid: float = maxf(1.0, snappedf(base_px - (spread * 0.5), 0.5))
-	var best_ask: float = snappedf(base_px + (spread * 0.5), 0.5)
-	var step: float = maxf(0.5, snappedf(spread * 0.5, 0.5))
+		out = market.ladder(active_station, active_commodity, order_book_depth_levels)
+	else:
+		var quote: Dictionary = get_market_quote()
+		var base_px: float = quote["base_price_cr"]
+		var spread: float = maxf(1.0, snappedf(base_px * 0.04, 0.5))
+		var best_bid: float = maxf(1.0, snappedf(base_px - (spread * 0.5), 0.5))
+		var best_ask: float = snappedf(base_px + (spread * 0.5), 0.5)
+		var step: float = maxf(0.5, snappedf(spread * 0.5, 0.5))
 
-	var bids: Array = []
-	var asks: Array = []
-	for i in order_book_depth_levels:
-		var b_px: float = maxf(1.0, best_bid - (float(i) * step))
-		var a_px: float = best_ask + (float(i) * step)
-		var b_vol: int = 15 + ((i + 1) * 8)
-		var a_vol: int = 12 + ((i + 1) * 7)
-		bids.append({"price": snappedf(b_px, 0.5), "quantity": b_vol})
-		asks.append({"price": snappedf(a_px, 0.5), "quantity": a_vol})
+		var bids: Array = []
+		var asks: Array = []
+		for i in order_book_depth_levels:
+			var b_px: float = maxf(1.0, best_bid - (float(i) * step))
+			var a_px: float = best_ask + (float(i) * step)
+			var b_vol: int = 15 + ((i + 1) * 8)
+			var a_vol: int = 12 + ((i + 1) * 7)
+			bids.append({"price": snappedf(b_px, 0.5), "quantity": b_vol})
+			asks.append({"price": snappedf(a_px, 0.5), "quantity": a_vol})
 
-	return {
-		"synthetic": true,
-		"spread": snappedf(best_ask - best_bid, 0.5),
-		"best_bid": best_bid,
-		"best_ask": best_ask,
-		"mid_price": snappedf((best_bid + best_ask) * 0.5, 0.5),
-		"bids": bids,
-		"asks": asks
-	}
+		out = {
+			"synthetic": true,
+			"spread": snappedf(best_ask - best_bid, 0.5),
+			"best_bid": best_bid,
+			"best_ask": best_ask,
+			"mid_price": snappedf((best_bid + best_ask) * 0.5, 0.5),
+			"bids": bids,
+			"asks": asks
+		}
+	_ladder_cache_key = key
+	_ladder_cache = out
+	return out
 
 func get_cargo_qty(commodity: String) -> int:
 	var norm: String = _normalize_commodity(commodity)
@@ -527,6 +554,9 @@ func set_market(m: StationMarket) -> void:
 	if market != null and market.book_changed.is_connected(_on_book_changed):
 		market.book_changed.disconnect(_on_book_changed)
 	market = m
+	_market_version += 1
+	_ladder_cache_key = []
+	_ladder_cache = {}
 	_last_mid.clear()
 	if market != null:
 		for key in market.books.keys():
@@ -638,6 +668,9 @@ func _book_mid(station: String, commodity: String) -> float:
 	return float(market.ladder(station, commodity, 1).get("mid_price", 0.0))
 
 func _on_book_changed(station: String, commodity: String) -> void:
+	_market_version += 1
+	_ladder_cache_key = []
+	_ladder_cache = {}
 	var key: String = StationMarket.book_key(station, commodity)
 	var mid: float = _book_mid(station, commodity)
 	var prev: float = float(_last_mid.get(key, 0.0))

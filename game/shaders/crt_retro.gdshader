@@ -12,6 +12,7 @@ uniform float aberration_amount : hint_range(0.0, 0.02, 0.001) = 0.003;
 uniform float phosphor_glow : hint_range(0.0, 1.0, 0.05) = 0.15;
 uniform float flicker_speed : hint_range(0.0, 50.0, 1.0) = 15.0;
 uniform float flicker_intensity : hint_range(0.0, 0.1, 0.005) = 0.015;
+uniform float flicker_time = 0.0;
 uniform vec4 phosphor_tint : source_color = vec4(0.92, 1.0, 0.94, 1.0);
 uniform bool enabled = true;
 
@@ -50,7 +51,7 @@ void fragment() {
 
 			// Subtle high-frequency flicker
 			if (flicker_intensity > 0.0) {
-				float flicker = sin(TIME * flicker_speed) * flicker_intensity;
+				float flicker = sin(flicker_time * flicker_speed) * flicker_intensity;
 				col.rgb += col.rgb * flicker;
 			}
 

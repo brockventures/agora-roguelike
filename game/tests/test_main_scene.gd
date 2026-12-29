@@ -439,3 +439,233 @@ func test_main_60hz_thrash_gates_ticker_card_focus_and_map_draw() -> String:
 	if not ring_batched:
 		return "_draw_dashed_ring() must batch into draw_multiline() without draw_arc()"
 	return "ok"
+
+
+func test_crt_flicker_time_uniform_and_reduced_motion_gating() -> String:
+	var code: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
+	if not code.contains("uniform float flicker_time = 0.0;"):
+		return "crt_retro.gdshader missing uniform float flicker_time = 0.0;"
+	if not code.contains("sin(flicker_time * flicker_speed)"):
+		return "crt_retro.gdshader must drive flicker with flicker_time"
+	var re := RegEx.new()
+	re.compile("\\bTIME\\b")
+	if re.search(code) != null:
+		return "crt_retro.gdshader still references built-in TIME"
+
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	main.initialize_systems(RunController.new(null, 84))
+	main._resolve_child_nodes()
+	var mat: ShaderMaterial = main._crt_material
+
+	# CRT off -> flicker_time stays 0.0
+	main.settings.crt_filter = false
+	main.settings.reduced_motion = false
+	main.set_crt_enabled(false)
+	main._process(0.05)
+	var off_t: float = float(mat.get_shader_parameter("flicker_time"))
+
+	# CRT on + motion on -> throttled update advances flicker_time
+	main.settings.crt_filter = true
+	main.set_crt_enabled(true)
+	main._process(0.01)
+	var sub_interval_t: float = float(mat.get_shader_parameter("flicker_time"))
+	main._process(0.04)
+	var live_t: float = float(mat.get_shader_parameter("flicker_time"))
+
+	# reduced_motion=true -> zeroes flicker_time and stops advancing
+	main.settings.reduced_motion = true
+	main.set_crt_enabled(true)
+	var rm_zero_t: float = float(mat.get_shader_parameter("flicker_time"))
+	main._process(0.05)
+	var rm_after_t: float = float(mat.get_shader_parameter("flicker_time"))
+	main.free()
+
+	if off_t != 0.0:
+		return "MainScene updated flicker_time while CRT off: %.4f" % off_t
+	if sub_interval_t != 0.0:
+		return "MainScene did not throttle flicker_time sub-interval delta: %.4f" % sub_interval_t
+	if live_t <= 0.0:
+		return "MainScene did not advance flicker_time when CRT on and motion live: %.4f" % live_t
+	if rm_zero_t != 0.0 or rm_after_t != 0.0:
+		return "MainScene did not zero/hold flicker_time under reduced_motion (%.4f -> %.4f)" % [rm_zero_t, rm_after_t]
+
+	# TitleScreen flicker_time gating + zeroing
+	var title := (load("res://scenes/title.tscn") as PackedScene).instantiate() as TitleScreen
+	title.build_screen()
+	title.settings.crt_filter = false
+	title.settings.reduced_motion = false
+	title._apply_crt()
+	title._process(0.05)
+	var t_off: float = float(title._crt.get_shader_parameter("flicker_time"))
+	title.settings.crt_filter = true
+	title._apply_crt()
+	title._process(0.01)
+	var t_sub: float = float(title._crt.get_shader_parameter("flicker_time"))
+	title._process(0.04)
+	var t_live: float = float(title._crt.get_shader_parameter("flicker_time"))
+	title.settings.reduced_motion = true
+	title._apply_crt()
+	var t_rm_zero: float = float(title._crt.get_shader_parameter("flicker_time"))
+	title._process(0.05)
+	var t_rm_after: float = float(title._crt.get_shader_parameter("flicker_time"))
+	title.free()
+
+	if t_off != 0.0 or t_sub != 0.0 or t_live <= 0.0 or t_rm_zero != 0.0 or t_rm_after != 0.0:
+		return "TitleScreen flicker_time gating failed (off=%.4f sub=%.4f live=%.4f rm0=%.4f rm1=%.4f)" % [t_off, t_sub, t_live, t_rm_zero, t_rm_after]
+	return "ok"
+
+
+func test_60hz_ladder_ticket_board_epoch_gating_and_single_pass_metrics() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.world = Barons.for_new_run()
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main.hud.set_station("mars")
+	main.hud.set_commodity("ORE")
+	main._refresh_readouts(true)
+
+	# include_contracts=false skips FleetView contract/offer keys; default true keeps them.
+	var slim: Dictionary = main.hud.get_sidebar_telemetry(false)
+	var full: Dictionary = main.hud.get_sidebar_telemetry()
+	if slim.has("active_contracts") or slim.has("station_offers"):
+		main.free()
+		return "get_sidebar_telemetry(false) must omit active_contracts and station_offers"
+	if not full.has("active_contracts") or not full.has("station_offers"):
+		main.free()
+		return "get_sidebar_telemetry() default must include active_contracts and station_offers"
+
+	# Idle/paused frames must not re-evaluate ladder, ticket, or board.
+	var l0: int = main._ladder_eval_count
+	var t0: int = main._ticket_eval_count
+	var b0: int = main._board_eval_count
+	var v0: int = main.hud.get_market_version()
+	for _i in 5:
+		main._refresh_readouts(true)
+	var l_idle: int = main._ladder_eval_count
+	var t_idle: int = main._ticket_eval_count
+	var b_idle: int = main._board_eval_count
+
+	# A market book execution bumps market_version and triggers dirty refresh once.
+	main.loop.market.execute("mars", "ORE", "BUY", 1, 9999.0)
+	var v1: int = main.hud.get_market_version()
+	main._refresh_readouts(true)
+	var l_after: int = main._ladder_eval_count
+	var t_after: int = main._ticket_eval_count
+	var b_after: int = main._board_eval_count
+
+	# Single-pass get_order_metrics matches standalone GamepadFocus queries.
+	var ladder: Dictionary = main.hud.get_order_book_ladder()
+	var m: Dictionary = main.hud.gamepad_focus.get_order_metrics(ladder)
+	var q_ref: Dictionary = main.hud.gamepad_focus.get_focused_quote()
+	var stock_ref: int = main.hud.gamepad_focus.get_station_stock()
+	var max_ref: int = main.hud.gamepad_focus.get_max_allowed_quantity()
+	var sub_ref: bool = main.hud.gamepad_focus.can_submit_order()
+	main.free()
+
+	if l_idle != l0 or t_idle != t0 or b_idle != b0:
+		return "idle _refresh_readouts(true) re-evaluated ladder/ticket/board: (%d,%d,%d) -> (%d,%d,%d)" % [l0, t0, b0, l_idle, t_idle, b_idle]
+	if v1 <= v0:
+		return "market execution did not increment market_version (%d -> %d)" % [v0, v1]
+	if l_after != l0 + 1 or t_after != t0 + 1 or b_after != b0 + 1:
+		return "market execution did not re-evaluate ladder/ticket/board once: (%d,%d,%d) -> (%d,%d,%d)" % [l0, t0, b0, l_after, t_after, b_after]
+	if var_to_str(m["quote"]) != var_to_str(q_ref) or int(m["station_stock"]) != stock_ref or int(m["max_allowed"]) != max_ref or bool(m["can_submit"]) != sub_ref:
+		return "get_order_metrics mismatch: %s vs (%s, stock=%d, max=%d, sub=%s)" % [str(m), str(q_ref), stock_ref, max_ref, str(sub_ref)]
+	return "ok"
+
+
+func test_orbit_plane_cache_and_station_ambient_dock_wiring() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._setup_audio()
+
+	# Orbit plane polygon cache builds once across repeated calls and invalidates on panel resize.
+	main._ensure_orbit_plane_cache()
+	var builds_1: int = main._orbit_plane_build_count
+	main._ensure_orbit_plane_cache()
+	main._ensure_orbit_plane_cache()
+	var builds_2: int = main._orbit_plane_build_count
+	var old_sz: Vector2 = main.tactical_map_panel.size
+	main.tactical_map_panel.size = old_sz + Vector2(10.0, 0.0)
+	main._ensure_orbit_plane_cache()
+	var builds_3: int = main._orbit_plane_build_count
+	main.tactical_map_panel.size = old_sz
+
+	# Station ambient tracks docked_at and clears back to DRONE_TENSION on undock/transit.
+	var mars_wav: AudioStreamWAV = main.tactile_audio.get_or_generate_waveform(TactileAudio.AMBIENT_MARS)
+	var earth_wav: AudioStreamWAV = main.tactile_audio.get_or_generate_waveform(TactileAudio.AMBIENT_EARTH)
+	var drone_wav: AudioStreamWAV = main.tactile_audio.get_or_generate_waveform(TactileAudio.DRONE_TENSION)
+	var initial_is_mars: bool = main.drone_player.stream == mars_wav
+
+	main.tactile_audio.advance_time(1.0)
+	main.loop.dock_at("earth")
+	main._sync_station_ambient()
+	var switched_to_earth: bool = main.drone_player.stream == earth_wav and main.tactile_audio.current_station_ambient == "earth"
+
+	main.controller.depart("ceres")
+	main._sync_station_ambient()
+	var base_db: float = main.tactile_audio.current_drone_volume_db
+	var cleared_in_transit: bool = main.drone_player.stream == drone_wav and is_equal_approx(main.drone_player.volume_db, base_db)
+	var tension_db_in_transit: float = main._current_ambient_volume_db()
+	main.free()
+
+	if builds_1 != 1 or builds_2 != 1 or builds_3 != 2:
+		return "orbit plane cache build counts unexpected: %d -> %d -> %d" % [builds_1, builds_2, builds_3]
+	if not initial_is_mars:
+		return "initial docked station ambient did not load AMBIENT_MARS"
+	if not switched_to_earth:
+		return "dock change to earth did not switch drone_player to AMBIENT_EARTH"
+	if not cleared_in_transit or not is_equal_approx(tension_db_in_transit, base_db):
+		return "transit did not clear station ambient back to DRONE_TENSION at base volume"
+	return "ok"
+
+
+func test_board_live_row_inline_tag_alignment() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.world = Barons.for_new_run()
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main.hud.set_station("mars")
+	main.hud.set_commodity("ORE")
+	main._refresh_readouts()
+
+	var rows: Array = main._board["rows"]
+	var checked_inline: int = 0
+	var errs: Array = []
+	for i in rows.size():
+		var r: Dictionary = rows[i]
+		var bid_bar: HudKit.Plate = r["bid_bar"]
+		if not bid_bar.visible:
+			continue
+		var nm: Label = r["name"]
+		var mk: Label = r["marker"]
+		var chip: HudKit.Plate = r["chip"]
+		var bidl: Label = r["bid"]
+		var row_pad_v: float = 3.0 if main.settings.text_scale > 1.0 else 5.0
+		var live_floor: float = row_pad_v + HudKit.line_height(bidl) + 1.0 + bid_bar.size.y + 2.0
+		var rh: float = maxf(mk.size.y, bid_bar.position.y + bid_bar.size.y + 2.0 - mk.position.y)
+		if mk.size.y + 0.01 < live_floor:
+			errs.append("row %d marker height %.2f < live floor %.2f" % [i, mk.size.y, live_floor])
+		if chip.visible and chip.position.x > nm.position.x:
+			checked_inline += 1
+			var row_center_y: float = mk.position.y + rh * 0.5
+			var chip_center_y: float = chip.position.y + chip.size.y * 0.5
+			if absf(chip_center_y - row_center_y) > 1.0:
+				errs.append("row %d inline chip center %.2f != row center %.2f" % [i, chip_center_y, row_center_y])
+			if chip.position.y + chip.size.y > mk.position.y + mk.size.y + 0.01:
+				errs.append("row %d inline chip overflows highlight bottom" % i)
+	main.free()
+	if not errs.is_empty():
+		return "; ".join(PackedStringArray(errs))
+	return "ok"
