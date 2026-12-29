@@ -832,3 +832,40 @@ func test_contracts_schema_delegation_parity() -> String:
 	if bounds != Vector2i(9, 18):
 		return "pair_bounds failed to order endpoints: %s" % str(bounds)
 	return "ok"
+
+
+func test_run_contracts_module_delegation_parity() -> String:
+	var rc := RunController.new(null, 280, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.cr = 1000
+	rc.docked_at = "ceres"
+	var accepted: Array = []
+	var fulfilled: Array = []
+	var expired: Array = []
+	rc.contract_accepted.connect(func(c: Dictionary): accepted.append(str(c["id"])))
+	rc.contract_fulfilled.connect(func(c: Dictionary, pay: int): fulfilled.append([str(c["id"]), pay]))
+	rc.contract_expired.connect(func(c: Dictionary, pen: int): expired.append([str(c["id"]), pen]))
+
+	var c_ok: Dictionary = Contracts.make_contract("ORE", 20, "ceres", "earth", 1200, 300, 8, "rc_mod_ok")
+	var c_late: Dictionary = Contracts.make_contract("FUEL", 15, "luna", "mars", 800, 600, 3, "rc_mod_late")
+	if not bool(RunContracts.accept_contract(rc, c_ok)["ok"]):
+		return "RunContracts.accept_contract failed for c_ok"
+	if not bool(rc.accept_contract(c_late)["ok"]):
+		return "RunController.accept_contract delegation failed for c_late"
+	if accepted != ["rc_mod_ok", "rc_mod_late"]:
+		return "accepted signal mismatch: %s" % str(accepted)
+
+	rc.docked_at = "earth"
+	rc.cargo["ORE"] = 20
+	var ful: Dictionary = RunContracts.fulfill_at_station(rc, "earth", false)
+	if int(ful["count"]) != 1 or int(ful["reward_cr"]) != 1200 or rc.cr != 2200 or rc.cargo.has("ORE"):
+		return "RunContracts.fulfill_at_station mismatch: %s cr=%d cargo=%s" % [str(ful), rc.cr, str(rc.cargo)]
+	if fulfilled.size() != 1 or str(fulfilled[0][0]) != "rc_mod_ok" or int(fulfilled[0][1]) != 1200:
+		return "contract_fulfilled signal mismatch: %s" % str(fulfilled)
+
+	rc.cr = 200
+	var exp: Dictionary = RunContracts.expire_overdue_contracts(rc, 4)
+	if int(exp["count"]) != 1 or int(exp["paid_cr"]) != 200 or int(exp["shortfall_cr"]) != 400:
+		return "RunContracts.expire_overdue_contracts mismatch: %s" % str(exp)
+	if rc.cr != 0 or rc.doomsday.principal_debt != 400 or expired.size() != 1:
+		return "expiry cash/debt/signal mismatch: cr=%d debt=%d exp=%s" % [rc.cr, rc.doomsday.principal_debt, str(expired)]
+	return "ok"

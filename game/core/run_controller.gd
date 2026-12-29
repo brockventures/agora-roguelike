@@ -327,92 +327,37 @@ static func start_new_run(p_profile: MetaProfile = null, p_seed: int = 0, p_hull
 			rc.apply_hull(norm)
 	return rc
 
-# --- Playable Ship Hulls (#235) ---
+# --- Playable Ship Hulls (#235): delegated to RunFleet ---
 
 static func reset_hulls_cache() -> void:
-	_hulls_cache = {}
+	RunFleet.reset_hulls_cache()
 
 static func load_hulls_data(path: String = HULLS_DATA_PATH) -> Dictionary:
-	if path == HULLS_DATA_PATH and not _hulls_cache.is_empty():
-		return _hulls_cache
-	var loaded: Dictionary = {}
-	if FileAccess.file_exists(path):
-		var raw: String = FileAccess.get_file_as_string(path)
-		var parsed = JSON.parse_string(raw)
-		if parsed is Dictionary and (parsed as Dictionary).get("hulls") is Array:
-			loaded = parsed
-	if loaded.is_empty():
-		loaded = {
-			"version": 1,
-			"default_hull": DEFAULT_HULL_ID,
-			"hulls": [
-				{"id": "HAULER", "name": "Hauler", "name_key": "FLEET_ARCH_HAULER", "hold": 100, "transit_ticks_bps": 10000, "fuel_bps": 10000, "piracy_bps": 10000, "salvage_bps": 10000, "unlock_cost": 0, "default_unlocked": true},
-				{"id": "INTERCEPTOR", "name": "Interceptor", "name_key": "FLEET_ARCH_INTERCEPTOR", "hold": 70, "transit_ticks_bps": 7000, "fuel_bps": 12000, "piracy_bps": 7000, "salvage_bps": 9000, "unlock_cost": 40, "default_unlocked": false},
-				{"id": "FREIGHTER", "name": "Freighter", "name_key": "FLEET_ARCH_FREIGHTER", "hold": 160, "transit_ticks_bps": 12500, "fuel_bps": 12500, "piracy_bps": 13000, "salvage_bps": 10000, "unlock_cost": 50, "default_unlocked": false},
-				{"id": "SCOUT", "name": "Scout", "name_key": "FLEET_ARCH_SCOUT", "hold": 80, "transit_ticks_bps": 8500, "fuel_bps": 6500, "piracy_bps": 8000, "salvage_bps": 12500, "unlock_cost": 45, "default_unlocked": false},
-				{"id": "SCRAP_BARGE", "name": "Scrap Barge", "name_key": "FLEET_ARCH_SCRAP_BARGE", "hold": 130, "transit_ticks_bps": 12000, "fuel_bps": 9500, "piracy_bps": 7500, "salvage_bps": 15000, "unlock_cost": 60, "default_unlocked": false},
-			],
-		}
-	if path == HULLS_DATA_PATH:
-		_hulls_cache = loaded
-	return loaded
+	return RunFleet.load_hulls_data(path)
 
 static func hull_ids() -> Array[String]:
-	var out: Array[String] = []
-	var rows = load_hulls_data().get("hulls", [])
-	if rows is Array:
-		for row in rows:
-			if row is Dictionary and str(row.get("id", "")) != "":
-				out.append(str(row["id"]).to_upper())
-	return out
+	return RunFleet.hull_ids()
 
 static func hull_entry(p_hull_id: String) -> Dictionary:
-	var norm: String = p_hull_id.strip_edges().to_upper().replace(" ", "_")
-	var rows = load_hulls_data().get("hulls", [])
-	if rows is Array:
-		for row in rows:
-			if row is Dictionary and str(row.get("id", "")).to_upper() == norm:
-				return (row as Dictionary).duplicate(true)
-	return {}
+	return RunFleet.hull_entry(p_hull_id)
 
 func apply_hull(p_hull_id: String) -> bool:
-	var norm: String = p_hull_id.strip_edges().to_upper().replace(" ", "_")
-	var spec: Dictionary = RunController.hull_entry(norm)
-	if spec.is_empty():
-		return false
-	hull_id = str(spec["id"]).to_upper()
-	_hull_spec = spec
-	var upg_bonus: int = upgrades.cargo_bonus() if upgrades != null else 0
-	cargo_capacity = maxi(1, int(spec.get("hold", DEFAULT_CARGO_CAPACITY)) + upg_bonus)
-	if not ships.is_empty() and ships[0] is Dictionary:
-		if hull_id == DEFAULT_HULL_ID:
-			(ships[0] as Dictionary).erase("archetype")
-		else:
-			ships[0]["archetype"] = hull_id
-	return true
+	return RunFleet.apply_hull(self, p_hull_id)
 
 func hull_spec() -> Dictionary:
-	if _hull_spec.is_empty():
-		var loaded: Dictionary = RunController.hull_entry(hull_id)
-		_hull_spec = loaded if not loaded.is_empty() else {"id": DEFAULT_HULL_ID, "hold": DEFAULT_CARGO_CAPACITY, "transit_ticks_bps": Parachutes.BPS, "fuel_bps": Parachutes.BPS, "piracy_bps": Parachutes.BPS, "salvage_bps": Parachutes.BPS}
-	return _hull_spec.duplicate(true)
+	return RunFleet.hull_spec(self)
 
 func hull_transit_ticks_bps() -> int:
-	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(1, int(hull_spec().get("transit_ticks_bps", Parachutes.BPS)))
+	return RunFleet.hull_transit_ticks_bps(self)
 
 func hull_fuel_bps() -> int:
-	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(1, int(hull_spec().get("fuel_bps", Parachutes.BPS)))
+	return RunFleet.hull_fuel_bps(self)
 
 func hull_piracy_bps() -> int:
-	return Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(0, int(hull_spec().get("piracy_bps", Parachutes.BPS)))
+	return RunFleet.hull_piracy_bps(self)
 
 func hull_salvage_bps() -> int:
-	var base: int = Parachutes.BPS if hull_id == DEFAULT_HULL_ID else maxi(0, int(hull_spec().get("salvage_bps", Parachutes.BPS)))
-	if macro_regime != "" and MACRO_REGIME_SPECS.has(macro_regime):
-		var m_sal: int = int((MACRO_REGIME_SPECS[macro_regime] as Dictionary).get("salvage_bps", Parachutes.BPS))
-		if m_sal != Parachutes.BPS:
-			base = base * m_sal / Parachutes.BPS
-	return base
+	return RunFleet.hull_salvage_bps(self)
 
 # --- Seeded Macro Regimes & Commission.chair Ascension Mandates (#266) ---
 
@@ -540,172 +485,44 @@ func overburn_storm_delay(mode: String = "auto") -> Dictionary:
 	storm_delay_overburned.emit(info)
 	return info
 
-# --- Auxiliary Wingman Hulls (#266) ---
+# --- Auxiliary Wingman Hulls (#266): delegated to RunFleet ---
 
 func wingmen() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for s in ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)):
-			out.append((s as Dictionary).duplicate(true))
-	return out
+	return RunFleet.wingmen(self)
 
 func wingman_count() -> int:
-	var count: int = 0
-	for s in ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)):
-			count += 1
-	return count
+	return RunFleet.wingman_count(self)
 
 func _resolve_wingman_spec(role_or_model: String, custom_price_cr: int = -1) -> Dictionary:
-	var key: String = role_or_model.strip_edges().to_lower()
-	if not WINGMAN_MODELS.has(key):
-		return {}
-	var base: Dictionary = (WINGMAN_MODELS[key] as Dictionary).duplicate(true)
-	if custom_price_cr >= 0:
-		if custom_price_cr < WINGMAN_MIN_PRICE_CR or custom_price_cr > WINGMAN_MAX_PRICE_CR:
-			return {}
-		base["price_cr"] = custom_price_cr
-	return base
+	return RunFleet.resolve_wingman_spec(role_or_model, custom_price_cr)
 
 func can_buy_wingman(role_or_model: String = WINGMAN_ROLE_ESCORT, custom_price_cr: int = -1) -> Dictionary:
-	var spec: Dictionary = _resolve_wingman_spec(role_or_model, custom_price_cr)
-	var price: int = int(spec.get("price_cr", 0))
-	if is_run_over() or pending_bankruptcy:
-		return {"ok": false, "reason": "RUN_OVER", "price": price}
-	if is_in_transit():
-		return {"ok": false, "reason": "IN_TRANSIT", "price": price}
-	if spec.is_empty():
-		return {"ok": false, "reason": "UNKNOWN_WINGMAN", "price": price}
-	if wingman_count() >= MAX_WINGMEN:
-		return {"ok": false, "reason": "MAX_WINGMEN", "price": price}
-	if cr < price:
-		return {"ok": false, "reason": "INSUFFICIENT_CR", "price": price}
-	var snap_ships: Array = ships.duplicate(true)
-	snap_ships.append({"id": "wingman-preview", "auxiliary": true, "hull_value_cr": price, "hull_pct": 100})
-	if _would_bankrupt(cr - price, {"ships": snap_ships}):
-		return {"ok": false, "reason": "WOULD_BANKRUPT", "price": price}
-	return {"ok": true, "reason": "", "price": price, "spec": spec}
+	return RunFleet.can_buy_wingman(self, role_or_model, custom_price_cr)
 
 func buy_wingman(role_or_model: String = WINGMAN_ROLE_ESCORT, custom_price_cr: int = -1) -> Dictionary:
-	var check: Dictionary = can_buy_wingman(role_or_model, custom_price_cr)
-	if not bool(check.get("ok", false)):
-		return check
-	var spec: Dictionary = check["spec"]
-	var price: int = int(check["price"])
-	var next_idx: int = 1
-	for s in ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)):
-			next_idx += 1
-	var ship_id: String = "wingman-%d" % next_idx
-	var ship: Dictionary = {
-		"id": ship_id,
-		"model": str(spec["id"]),
-		"name": str(spec["name"]),
-		"auxiliary": true,
-		"role": str(spec["default_role"]),
-		"hull_value_cr": price,
-		"hull_pct": 100,
-		"price_cr": price,
-		"shuttle_progress": 0,
-	}
-	cr -= price
-	ships.append(ship)
-	_track_peak(assess())
-	wingman_purchased.emit(ship.duplicate(true))
-	return {"ok": true, "reason": "", "ship": ship.duplicate(true), "price": price, "count": wingman_count()}
+	return RunFleet.buy_wingman(self, role_or_model, custom_price_cr)
 
 func assign_wingman_role(wingman_id: String, new_role: String) -> Dictionary:
-	var norm_role: String = new_role.strip_edges().to_lower()
-	if not (norm_role in WINGMAN_ROLES):
-		return {"ok": false, "reason": "INVALID_ROLE"}
-	for s in ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("id", "")) == wingman_id:
-			s["role"] = norm_role
-			return {"ok": true, "reason": "", "ship": (s as Dictionary).duplicate(true)}
-	return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
+	return RunFleet.assign_wingman_role(self, wingman_id, new_role)
 
 func repair_wingman(wingman_id: String) -> Dictionary:
-	if is_run_over() or pending_bankruptcy:
-		return {"ok": false, "reason": "RUN_OVER"}
-	if is_in_transit():
-		return {"ok": false, "reason": "IN_TRANSIT"}
-	for s in ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("id", "")) == wingman_id:
-			var pct: int = clampi(int(s.get("hull_pct", 100)), 0, 100)
-			if pct >= 100:
-				return {"ok": false, "reason": "FULL_HULL"}
-			var missing: int = 100 - pct
-			var cost: int = missing * WINGMAN_REPAIR_CR_PER_PCT
-			if cr < cost:
-				return {"ok": false, "reason": "INSUFFICIENT_CR", "cost_cr": cost}
-			cr -= cost
-			s["hull_pct"] = 100
-			return {"ok": true, "reason": "", "cost_cr": cost, "hull_pct": 100, "ship": (s as Dictionary).duplicate(true)}
-	return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
+	return RunFleet.repair_wingman(self, wingman_id)
 
 func _active_escort_count() -> int:
-	var n: int = 0
-	for s in ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == WINGMAN_ROLE_ESCORT and int(s.get("hull_pct", 100)) > 0:
-			n += 1
-	return n
+	return RunFleet.active_escort_count(self)
 
 func has_active_escort_wingman() -> bool:
-	return _active_escort_count() > 0
+	return RunFleet.has_active_escort_wingman(self)
 
 func wingman_raid_loss_bps() -> int:
-	var count: int = _active_escort_count()
-	if count >= 2:
-		return WINGMAN_ESCORT_LOSS_BPS_TWO
-	if count == 1:
-		return WINGMAN_ESCORT_LOSS_BPS_ONE
-	return Parachutes.BPS
+	return RunFleet.wingman_raid_loss_bps(self)
 
 ## Absorbs `wear_pct` of hull wear on the first operational armed_escort wingman.
 func absorb_escort_wear(wear_pct: int = WINGMAN_ESCORT_WEAR_PER_RAID) -> int:
-	if wear_pct <= 0:
-		return 0
-	for s in ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == WINGMAN_ROLE_ESCORT:
-			var pct: int = clampi(int(s.get("hull_pct", 100)), 0, 100)
-			if pct > 0:
-				var absorbed: int = mini(pct, wear_pct)
-				s["hull_pct"] = pct - absorbed
-				return absorbed
-	return 0
+	return RunFleet.absorb_escort_wear(self, wear_pct)
 
 func _tick_auto_shuttles(_round_num: int) -> void:
-	for s in ships:
-		if not (s is Dictionary):
-			continue
-		if not bool((s as Dictionary).get("auxiliary", false)):
-			continue
-		if str((s as Dictionary).get("role", "")) != WINGMAN_ROLE_SHUTTLE:
-			continue
-		if int((s as Dictionary).get("hull_pct", 100)) <= 0:
-			continue
-		var prog: int = int(s.get("shuttle_progress", 0)) + 1
-		if prog < WINGMAN_SHUTTLE_LEG_ROUNDS:
-			s["shuttle_progress"] = prog
-			continue
-		s["shuttle_progress"] = 0
-		var payout: int = WINGMAN_SHUTTLE_PAYOUT_CR
-		cr += payout
-		var rescue_units: int = 0
-		if rescue != null and rescue.is_open() and has_monopoly():
-			var rem: Dictionary = rescue.remaining()
-			if not rem.is_empty():
-				var keys: Array = rem.keys()
-				keys.sort()
-				var total_left: int = 0
-				for k in keys:
-					total_left += int(rem[k])
-				if total_left > 1:
-					var com: String = str(keys[0])
-					rescue.deposits[com] = int(rescue.deposits.get(com, 0)) + 1
-					rescue_units = 1
-		_track_peak(assess())
-		wingman_shuttle_completed.emit(str(s.get("id", "")), payout, rescue_units)
+	RunFleet.tick_auto_shuttles(self, _round_num)
 
 ## Set the active modifiers and apply the live doomsday knobs (interest_bps,
 ## burn_rate) from their pre-modifier base. Idempotent. Does not touch cr:
@@ -800,136 +617,27 @@ func transit_ticks_bps() -> int:
 func engine_upgrade_tier() -> int:
 	return upgrades.engine_tier() if (upgrades != null and upgrades.has_any()) else 0
 
+# --- Credit Desk (#137, #252): delegated to RunCreditDesk ---
+
 ## Live doomsday interest rate in bps per minute after modifiers (#137).
 func interest_rate_bps() -> int:
-	return doomsday.interest_rate_bps_per_minute
+	return RunCreditDesk.interest_rate_bps(self)
 
 ## Maximum principal debt permitted under the 2x net-worth LTV cap (5,000 CR floor, #137, #252).
 func borrow_limit_cr() -> int:
-	if doomsday == null or is_run_over() or pending_bankruptcy:
-		return 0
-	if sovereign != null and sovereign.is_active():
-		return 0
-	return maxi(5000, net_worth() * 2)
+	return RunCreditDesk.borrow_limit_cr(self)
 
 ## Remaining liquid CR borrowing headroom before hitting the LTV cap (0 when insolvent or over).
 func borrow_headroom_cr() -> int:
-	if doomsday == null or is_run_over() or pending_bankruptcy:
-		return 0
-	if sovereign != null and sovereign.is_active():
-		return 0
-	if bool(assess()["insolvent"]):
-		return 0
-	return maxi(0, borrow_limit_cr() - doomsday.principal_debt)
+	return RunCreditDesk.borrow_headroom_cr(self)
 
 ## Borrow liquid CR against the corporation's doomsday debt principal (#137, #252).
-## Capped at LTV: max_principal = maxi(5000, net_worth() * 2), and refuses when insolvent,
-## while a Sovereign Takeover decree is active, or when the post-borrow balance sheet would
-## trigger Chapter 11 (WOULD_BANKRUPT).
-## Returns {ok, reason, amount, cr, total_debt}.
 func borrow_cr(amount: int) -> Dictionary:
-	var total_debt: int = doomsday.get_total_debt() if doomsday != null else 0
-	var res: Dictionary = {
-		"ok": false,
-		"reason": "",
-		"amount": 0,
-		"cr": cr,
-		"total_debt": total_debt,
-	}
-	if is_run_over() or pending_bankruptcy:
-		res["reason"] = "RUN_OVER"
-		return res
-	if sovereign != null and sovereign.is_active():
-		res["reason"] = "SOVEREIGN_DECREE"
-		return res
-	if doomsday == null:
-		res["reason"] = "NO_CLOCK"
-		return res
-	if amount <= 0:
-		res["reason"] = "INVALID_AMOUNT"
-		return res
-	if bool(assess()["insolvent"]):
-		res["reason"] = "WOULD_BANKRUPT"
-		return res
-	var max_principal: int = maxi(5000, net_worth() * 2)
-	var headroom: int = maxi(0, max_principal - doomsday.principal_debt)
-	if headroom <= 0:
-		res["reason"] = "LTV_LIMIT"
-		return res
-	var grant: int = mini(amount, headroom)
-	if _would_bankrupt(cr + grant, {"doomsday": {
-		"principal_debt": DoomsdayClock._sat_add(doomsday.principal_debt, grant),
-		"accrued_interest": doomsday.accrued_interest,
-		"accrued_burn": doomsday.accrued_burn,
-	}}):
-		res["reason"] = "WOULD_BANKRUPT"
-		return res
-	var added: int = doomsday.add_principal(grant)
-	if added <= 0:
-		res["reason"] = "LTV_LIMIT"
-		return res
-	cr += added
-	res["ok"] = true
-	res["amount"] = added
-	res["cr"] = cr
-	res["total_debt"] = doomsday.get_total_debt()
-	return res
+	return RunCreditDesk.borrow_cr(self, amount)
 
 ## Service doomsday debt from liquid CR (#137, #252).
-## Pays off accrued interest first, then accrued burn, then principal debt (clamped to cr and debt).
-## Returns {ok, reason, amount, cr, total_debt}.
 func service_debt(amount: int) -> Dictionary:
-	var total_debt: int = doomsday.get_total_debt() if doomsday != null else 0
-	var res: Dictionary = {
-		"ok": false,
-		"reason": "",
-		"amount": 0,
-		"cr": cr,
-		"total_debt": total_debt,
-	}
-	if is_run_over() or pending_bankruptcy:
-		res["reason"] = "RUN_OVER"
-		return res
-	if doomsday == null:
-		res["reason"] = "NO_CLOCK"
-		return res
-	if amount <= 0:
-		res["reason"] = "INVALID_AMOUNT"
-		return res
-	if total_debt <= 0:
-		res["reason"] = "NO_DEBT"
-		return res
-	if cr <= 0:
-		res["reason"] = "INSUFFICIENT_CR"
-		return res
-	var payable: int = clampi(amount, 0, mini(cr, total_debt))
-	if payable <= 0:
-		res["reason"] = "INSUFFICIENT_CR"
-		return res
-	var was_insolvent: bool = bool(assess()["insolvent"])
-	if not was_insolvent:
-		var rem: int = payable
-		var p_int: int = mini(rem, doomsday.accrued_interest)
-		rem -= p_int
-		var p_burn: int = mini(rem, doomsday.accrued_burn)
-		rem -= p_burn
-		var p_prin: int = mini(rem, doomsday.principal_debt)
-		if _would_bankrupt(cr - payable, {"doomsday": {
-			"principal_debt": doomsday.principal_debt - p_prin,
-			"accrued_interest": doomsday.accrued_interest - p_int,
-			"accrued_burn": doomsday.accrued_burn - p_burn,
-		}}):
-			res["reason"] = "WOULD_BANKRUPT"
-			return res
-	var paid: int = doomsday.service_debt(payable)
-	cr -= paid
-	reassess()
-	res["ok"] = paid > 0
-	res["reason"] = "" if paid > 0 else "NO_DEBT"
-	res["amount"] = paid
-	res["cr"] = cr
-	res["total_debt"] = doomsday.get_total_debt()
-	return res
+	return RunCreditDesk.service_debt(self, amount)
 
 ## Unit cap per round while an antitrust audit is active, 0 = uncapped.
 func trade_cap_qty() -> int:
@@ -1499,143 +1207,20 @@ func advance_short_desk(round_num: int = -1, mark_prices: Dictionary = {}) -> Di
 		short_margin_call.emit(call_amt, liq_count)
 	return res
 
+# --- Delivery Contracts (#216): delegated to RunContracts ---
+
 ## Accept a station-to-station delivery contract (offer ID or Dictionary) on this controller (#216).
 func accept_contract(contract_or_id) -> Dictionary:
-	var over: bool = is_run_over() or pending_bankruptcy
-	if contracts == null:
-		var probe := Contracts.new()
-		var preview: Dictionary = probe.can_accept(contract_or_id, get_current_round(), over)
-		if not bool(preview.get("ok", false)):
-			return preview
-		contracts = probe
-	var res: Dictionary = contracts.accept_contract(contract_or_id, get_current_round(), over, docked_at)
-	if bool(res.get("ok", false)):
-		contract_accepted.emit(res["contract"])
-	return res
+	return RunContracts.accept_contract(self, contract_or_id)
 
 ## Fulfill active delivery contracts while docked at `station` (defaults to `docked_at`, #216).
-## Respects active antitrust audit unit caps and charges trade_fee(paid) when an audit is active.
 func fulfill_at_station(station: String = "", allow_partial: bool = false) -> Dictionary:
-	var empty_fulfilled: Array[Dictionary] = []
-	var empty_partial: Array[Dictionary] = []
-	var empty_res: Dictionary = {
-		"fulfilled": empty_fulfilled,
-		"partial": empty_partial,
-		"reward_cr": 0,
-		"count": 0,
-	}
-	if contracts == null or not contracts.has_active() or is_run_over() or is_in_transit() or docked_at == "":
-		return empty_res
-	var st: String = (docked_at if station == "" else station).strip_edges().to_lower()
-	if st == "" or st != docked_at:
-		return empty_res
-	var cap_rem: int = audit_units_remaining()
-	if cap_rem == 0:
-		return empty_res
-	var delivered_units: int = 0
-	var res: Dictionary
-	if cap_rem > 0:
-		var orig_active: Array[Dictionary] = contracts.active
-		var next_active: Array[Dictionary] = []
-		var fulfilled_list: Array[Dictionary] = []
-		var partial_list: Array[Dictionary] = []
-		var total_reward: int = 0
-		var rnd: int = get_current_round()
-		var rem_cap: int = cap_rem
-		for c in orig_active:
-			contracts.active = [c]
-			if rem_cap == 0:
-				next_active.append(c)
-				continue
-			var comm: String = str(c["commodity"])
-			var have: int = maxi(0, int(cargo.get(comm, 0)))
-			var cap_have: int = mini(have, rem_cap)
-			var c_cargo: Dictionary = cargo.duplicate()
-			if cap_have > 0:
-				c_cargo[comm] = cap_have
-			else:
-				c_cargo.erase(comm)
-			var sub: Dictionary = contracts.fulfill_at_station(st, c_cargo, rnd, allow_partial)
-			var sub_have: int = maxi(0, int(c_cargo.get(comm, 0)))
-			var moved: int = maxi(0, cap_have - sub_have)
-			if moved > 0:
-				var left: int = have - moved
-				if left > 0:
-					cargo[comm] = left
-				else:
-					cargo.erase(comm)
-				delivered_units += moved
-				rem_cap -= moved
-			total_reward += int(sub.get("reward_cr", 0))
-			for fc in sub.get("fulfilled", []):
-				fulfilled_list.append(fc)
-			for pc in sub.get("partial", []):
-				partial_list.append(pc)
-			for left_c in contracts.active:
-				next_active.append(left_c)
-		contracts.active = next_active
-		res = {
-			"fulfilled": fulfilled_list,
-			"partial": partial_list,
-			"reward_cr": total_reward,
-			"count": fulfilled_list.size(),
-		}
-	else:
-		var before_cargo: Dictionary = cargo.duplicate()
-		res = contracts.fulfill_at_station(st, cargo, get_current_round(), allow_partial)
-		for k in before_cargo:
-			var delta: int = int(before_cargo[k]) - int(cargo.get(k, 0))
-			if delta > 0:
-				delivered_units += delta
-	var paid: int = int(res.get("reward_cr", 0))
-	var fee: int = trade_fee(paid) if paid > 0 else 0
-	var net_paid: int = maxi(0, paid - fee)
-	if fee > 0:
-		res["fee_cr"] = fee
-		res["gross_reward_cr"] = paid
-		res["reward_cr"] = net_paid
-	if delivered_units > 0:
-		record_audit_trade(delivered_units)
-	if net_paid > 0:
-		cr += net_paid
-		_track_peak(assess())
-	for c in res["fulfilled"]:
-		var gross_c: int = int(c.get("reward_paid", c.get("reward_cr", 0)))
-		var net_c: int = maxi(0, gross_c - trade_fee(gross_c)) if gross_c > 0 else 0
-		contract_fulfilled.emit(c, net_c)
-	return res
+	return RunContracts.fulfill_at_station(self, station, allow_partial)
 
 ## Expire overdue active contracts (`deadline_round < round_num`), charging cash first and
 ## recording any unpaid shortfall against corporate principal debt (#216).
 func expire_overdue_contracts(round_num: int = -1) -> Dictionary:
-	var empty_expired: Array[Dictionary] = []
-	var empty_offers: Array[String] = []
-	var empty_res: Dictionary = {
-		"expired": empty_expired,
-		"expired_offers": empty_offers,
-		"penalty_cr": 0,
-		"paid_cr": 0,
-		"shortfall_cr": 0,
-		"count": 0,
-	}
-	if contracts == null or is_run_over():
-		return empty_res
-	var rnd: int = get_current_round() if round_num < 0 else round_num
-	var res: Dictionary = contracts.expire_overdue(rnd)
-	var total_pen: int = int(res.get("penalty_cr", 0))
-	var paid_cr: int = 0
-	var shortfall_cr: int = 0
-	if total_pen > 0:
-		paid_cr = mini(total_pen, maxi(0, cr))
-		cr -= paid_cr
-		shortfall_cr = total_pen - paid_cr
-		if shortfall_cr > 0 and doomsday != null:
-			doomsday.add_principal(shortfall_cr)
-	res["paid_cr"] = paid_cr
-	res["shortfall_cr"] = shortfall_cr
-	for c in res["expired"]:
-		contract_expired.emit(c, int(c.get("penalty_cr", 0)))
-	return res
+	return RunContracts.expire_overdue_contracts(self, round_num)
 
 ## Adopt a policy with the pending pick. The caller resumes the clock (as it does after a
 ## contract). False when nothing is pending or `id` is not on offer.
@@ -1824,130 +1409,51 @@ func _on_demo_limit_reached() -> void:
 	end_run("demo_limit")
 
 
-## --- Secret Final Boss: Sol Government Nationalization & Sovereign Buyout (#33) ---
+## --- Secret Final Boss: Sol Government Nationalization & Sovereign Buyout (#33): delegated to RunSovereign ---
 
 func _trigger_sovereign_decree() -> void:
-	if sovereign != null:
-		return
-	sovereign = SovereignTakeover.load_default()
-	sovereign.start(sim_clock.total_ticks)
-	sovereign_decree_issued.emit(sovereign.to_dict())
+	RunSovereign.trigger_decree(self)
 
 func _on_sovereign_nationalized() -> void:
-	if is_run_over():
-		return
-	sim_clock.pause()
-	end_run("nationalized")
-	sovereign_nationalized.emit()
+	RunSovereign.on_nationalized(self)
 
 func is_nationalized() -> bool:
-	return end_reason == "nationalized" and _banked_corp == corp_number
+	return RunSovereign.is_nationalized(self)
 
 func is_sovereign_buyout() -> bool:
-	return end_reason == "sovereign_buyout" and _banked_corp == corp_number
+	return RunSovereign.is_sovereign_buyout(self)
 
 func _has_sovereign_perk(unlock_ids: Array[String], policy_ids: Array[String]) -> bool:
-	if profile != null:
-		for uid in unlock_ids:
-			if profile.has_unlock(uid) or profile.has_patent(uid):
-				return true
-	if policies != null:
-		for pid in policy_ids:
-			if policies.picks.has(pid):
-				return true
-	return false
+	return RunSovereign.has_sovereign_perk(self, unlock_ids, policy_ids)
 
 func has_regulatory_perk() -> bool:
-	return _has_sovereign_perk(["corrupt_regulator"], ["risk_transfer", "cost_containment"])
+	return RunSovereign.has_regulatory_perk(self)
 
 func has_debt_leverage() -> bool:
-	return _has_sovereign_perk(["corrupt_regulator", "hostile_buyout_line"], ["lbo_framework", "covenant_relief"])
+	return RunSovereign.has_debt_leverage(self)
 
 func has_buyout_perk() -> bool:
-	return _has_sovereign_perk(["hostile_buyout_line", "corrupt_regulator"], ["lbo_framework", "rollup_mandate"])
+	return RunSovereign.has_buyout_perk(self)
 
 func resolve_sovereign_bribe() -> bool:
-	if sovereign == null or not sovereign.can_bribe(cr, has_regulatory_perk()):
-		return false
-	var cost: int = sovereign.get_bribe_cost(has_regulatory_perk())
-	if _would_bankrupt(cr - cost):
-		return false
-	cr -= cost
-	var award: int = sovereign.resolve(SovereignTakeover.STATUS_BRIBED)
-	sovereign_severance_award = award
-	sovereign_resolved.emit(SovereignTakeover.STATUS_BRIBED, award)
-	return true
+	return RunSovereign.resolve_bribe(self)
 
 ## Total corporate debt (principal + accrued burn + accrued interest) evaluated for Debt Choke (#252).
 func sovereign_debt_choke_debt() -> int:
-	return doomsday.get_total_debt() if doomsday != null else 0
+	return RunSovereign.debt_choke_debt(self)
 
 ## True when sovereign Debt Choke is eligible on total corporate debt and will not cause Chapter 11.
 func can_sovereign_debt_choke() -> bool:
-	if is_run_over() or pending_bankruptcy or sovereign == null:
-		return false
-	var total_debt: int = sovereign_debt_choke_debt()
-	if not sovereign.can_debt_choke(cr, total_debt, has_debt_leverage()):
-		return false
-	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
-	var extra: Dictionary = {}
-	if doomsday != null:
-		var relief_plan: Dictionary = sovereign.compute_debt_relief(doomsday.principal_debt, doomsday.accrued_burn, doomsday.accrued_interest)
-		if int(relief_plan.get("total_relief", 0)) > 0:
-			extra["doomsday"] = {
-				"principal_debt": int(relief_plan["remaining_principal"]),
-				"accrued_interest": int(relief_plan["remaining_interest"]),
-				"accrued_burn": int(relief_plan["remaining_burn"]),
-			}
-	return not _would_bankrupt(cr - cost, extra)
+	return RunSovereign.can_debt_choke(self)
 
 func resolve_sovereign_debt_choke() -> bool:
-	if is_run_over() or pending_bankruptcy or sovereign == null:
-		return false
-	var total_debt: int = sovereign_debt_choke_debt()
-	if not sovereign.can_debt_choke(cr, total_debt, has_debt_leverage()):
-		return false
-	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
-	var relief_plan: Dictionary = {}
-	var extra: Dictionary = {}
-	if doomsday != null:
-		relief_plan = sovereign.compute_debt_relief(doomsday.principal_debt, doomsday.accrued_burn, doomsday.accrued_interest)
-		if int(relief_plan.get("total_relief", 0)) > 0:
-			extra["doomsday"] = {
-				"principal_debt": int(relief_plan["remaining_principal"]),
-				"accrued_interest": int(relief_plan["remaining_interest"]),
-				"accrued_burn": int(relief_plan["remaining_burn"]),
-			}
-	if _would_bankrupt(cr - cost, extra):
-		return false
-	cr -= cost
-	if doomsday != null and int(relief_plan.get("total_relief", 0)) > 0:
-		doomsday.principal_debt = int(relief_plan["remaining_principal"])
-		doomsday.accrued_burn = int(relief_plan["remaining_burn"])
-		doomsday.accrued_interest = int(relief_plan["remaining_interest"])
-		doomsday._compounding_base = mini(doomsday._compounding_base, DoomsdayClock._sat_add(doomsday.principal_debt, doomsday.accrued_interest))
-	var award: int = sovereign.resolve(SovereignTakeover.STATUS_DEBT_CHOKED)
-	sovereign_severance_award = award
-	sovereign_resolved.emit(SovereignTakeover.STATUS_DEBT_CHOKED, award)
-	return true
+	return RunSovereign.resolve_debt_choke(self)
 
 func resolve_sovereign_privatize() -> bool:
-	if is_run_over() or pending_bankruptcy or sovereign == null or not sovereign.can_privatize(cr, has_buyout_perk()):
-		return false
-	var cost: int = sovereign.get_privatize_cost(has_buyout_perk())
-	if _would_bankrupt(cr - cost):
-		return false
-	cr -= cost
-	var award: int = sovereign.resolve(SovereignTakeover.STATUS_PRIVATIZED)
-	sovereign_severance_award = award
-	sovereign_resolved.emit(SovereignTakeover.STATUS_PRIVATIZED, award)
-	return true
+	return RunSovereign.resolve_privatize(self)
 
 func finish_sovereign_buyout() -> int:
-	if sovereign == null or sovereign.status != SovereignTakeover.STATUS_PRIVATIZED or is_run_over():
-		return 0
-	sim_clock.pause()
-	return end_run("sovereign_buyout")
+	return RunSovereign.finish_buyout(self)
 
 func _advance_crisis_deck(round_num: int) -> void:
 	crisis_deck.advance_round(round_num, int(doomsday.stage), net_worth())

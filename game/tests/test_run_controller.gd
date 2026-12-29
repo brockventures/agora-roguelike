@@ -569,3 +569,49 @@ func test_would_bankrupt_helper_respects_next_cr_and_extra_snap() -> String:
 		if bool(rej["ok"]) or str(rej["reason"]) != "WOULD_BANKRUPT":
 			return "expected open_short WOULD_BANKRUPT rejection, got %s" % str(rej)
 	return "ok"
+
+
+func test_decomposed_module_delegators_preserve_state_and_save_hash() -> String:
+	var a := _rc(0, 36000, 0, 0)
+	var b := _rc(0, 36000, 0, 0)
+	a.cr = 20000
+	b.cr = 20000
+
+	# Credit desk parity: RunController delegator vs RunCreditDesk direct call.
+	var ba: Dictionary = a.borrow_cr(5000)
+	var bb: Dictionary = RunCreditDesk.borrow_cr(b, 5000)
+	if ba != bb:
+		return "borrow_cr delegation diverged: %s vs %s" % [str(ba), str(bb)]
+	var sa: Dictionary = a.service_debt(2000)
+	var sb: Dictionary = RunCreditDesk.service_debt(b, 2000)
+	if sa != sb:
+		return "service_debt delegation diverged: %s vs %s" % [str(sa), str(sb)]
+
+	# Fleet hull + wingman parity: RunController delegator vs RunFleet direct call.
+	if a.apply_hull("SCRAP_BARGE") != RunFleet.apply_hull(b, "SCRAP_BARGE"):
+		return "apply_hull delegation diverged"
+	var wa: Dictionary = a.buy_wingman(RunController.WINGMAN_ROLE_ESCORT)
+	var wb: Dictionary = RunFleet.buy_wingman(b, RunController.WINGMAN_ROLE_ESCORT)
+	if RunSave.canonical(wa) != RunSave.canonical(wb):
+		return "buy_wingman delegation diverged: %s vs %s" % [str(wa), str(wb)]
+
+	# Contracts parity: RunController delegator vs RunContracts direct call.
+	var k := Contracts.make_contract("ORE", 10, "earth", "mars", 600, 150, 10, "parity_k")
+	var ca: Dictionary = a.accept_contract(k)
+	var cb: Dictionary = RunContracts.accept_contract(b, k)
+	if RunSave.canonical(ca) != RunSave.canonical(cb):
+		return "accept_contract delegation diverged: %s vs %s" % [str(ca), str(cb)]
+
+	# Sovereign parity: RunController delegator vs RunSovereign direct call.
+	a.attach_sovereign()
+	b.attach_sovereign()
+	a._trigger_sovereign_decree()
+	RunSovereign.trigger_decree(b)
+
+	var mkt_a := StationMarket.new()
+	var mkt_b := StationMarket.new()
+	var bags_a := Bags.new("t", null, 1)
+	var bags_b := Bags.new("t", null, 1)
+	if RunSave.state_hash(a, mkt_a, bags_a) != RunSave.state_hash(b, mkt_b, bags_b):
+		return "RunSave.state_hash diverged between RunController delegators and extracted modules"
+	return "ok"
