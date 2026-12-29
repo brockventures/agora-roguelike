@@ -634,3 +634,20 @@ func test_continue_saved_run_refreshes_modifiers_and_commission() -> String:
 	if not ok:
 		return "continue_saved_run returned false"
 	return "ok" if got_bps == want_bps else "expected unstable_ratio_bps=%d after continue_saved_run, got %d" % [want_bps, got_bps]
+
+
+func test_first_run_severance_lift_fires_on_run_collapse() -> String:
+	var m := _main(true)
+	var rc: RunController = m.controller
+	rc.severance_award = 35
+	rc.profile.severance_points = 35
+	rc.run_collapsed.emit()
+	var after_first: int = rc.profile.severance_points
+	rc.run_collapsed.emit()
+	var after_second: int = rc.profile.severance_points
+	m.free()
+	if after_first != 100:
+		return "expected Run-1 collapse to lift severance_points to 100, got %d" % after_first
+	if after_second != 100:
+		return "first-run severance lift must apply only once, got %d" % after_second
+	return "ok"

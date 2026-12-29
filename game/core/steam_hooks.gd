@@ -106,10 +106,12 @@ func _on_rescued() -> void:
 		service.max_stat("rescues_completed", _rc.profile.rescues_completed)
 
 
-## A corp ended (filing or collapse): its peak is final and the profile counts moved.
-func _on_corp_ended(_summary: Dictionary) -> void:
+## A corp ended (filing, collapse, rescued, or sovereign_buyout): its peak is final and the profile counts moved.
+func _on_corp_ended(summary: Dictionary) -> void:
 	if _rc == null:
 		return
+	if str(summary.get("reason", "")) == "sovereign_buyout" or _rc.is_sovereign_buyout():
+		_on_rescued()
 	service.max_stat("peak_net_worth", _rc.peak_net_worth)
 	service.max_stat("runs_completed", _rc.profile.runs_completed)
 

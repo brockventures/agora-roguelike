@@ -59,13 +59,15 @@ const OVERLAY_RESCUED: String = "rescued"
 ## Standalone public demo limit reached (#39, 3 quarters / 90 rounds).
 const OVERLAY_DEMO_COMPLETE: String = "demo_complete"
 const OVERLAY_SOVEREIGN_DECREE: String = "sovereign_decree"
+const OVERLAY_SALVAGE: String = "salvage"
 const ACT_SOVEREIGN_BRIBE: String = "sovereign_bribe"
 const ACT_SOVEREIGN_DEBT_CHOKE: String = "sovereign_debt_choke"
 const ACT_SOVEREIGN_PRIVATIZE: String = "sovereign_privatize"
 const ACT_SOVEREIGN_DISMISS: String = "sovereign_dismiss"
-## Credit Desk actions on the Fleet tab (borrow CR / service doomsday debt).
+## Credit Desk & Contract actions on the Fleet tab.
 const ACT_BORROW_CR: String = "fleet_borrow_cr"
 const ACT_SERVICE_DEBT: String = "fleet_service_debt"
+const ACT_ACCEPT_CONTRACT: String = "fleet_accept_contract"
 const DEBT_STEP_CR: int = 5000
 
 ## A corporate policy pick has been granted (#160 section 9): the Policy Committee modal halts the
@@ -119,7 +121,7 @@ const SOVEREIGN_ACTIONS: Array[String] = [
 ]
 
 const CREDIT_DESK_ACTIONS: Array[String] = [
-	ACT_BORROW_CR, ACT_SERVICE_DEBT,
+	ACT_BORROW_CR, ACT_SERVICE_DEBT, ACT_ACCEPT_CONTRACT,
 ]
 
 ## Actions that stay live while a resolution overlay is up.
@@ -177,6 +179,12 @@ var policy_cursor: int = 0
 var sovereign_cursor: int = 0
 ## The Crisis Shortage Dilemma modal's cursor: 0 = Relieve, 1 = Profiteer (UI state, never saved).
 var crisis_cursor: int = 1
+## Pending derelict salvage beacon encounter detected on arrival (UI state, never saved).
+var pending_salvage: Dictionary = {}
+var salvage_cursor: int = 0
+var last_salvage_result: Dictionary = {}
+## Why the last station contract accept action was refused ("" when it worked).
+var last_contract_reason: String = ""
 ## Cursor over controller.ships on the Fleet tab (Epic 6 #122). UI only: never saved.
 var fleet_cursor: int = 0
 var parachutes: Parachutes = null
@@ -526,14 +534,33 @@ func adopt_policy_under_cursor() -> bool:
 ## GalNet line, closes the modal and resumes the clock unless a second pick is waiting. Used by
 ## the A press; kept public for callers that already know the id.
 func adopt_policy(id: String) -> bool:
-	if controller == null or not controller.adopt_policy(id):
+	if controller == null:
+		return false
+	var before_held: Array = controller.world.held_by(Takeover.PLAYER) if controller.world != null else []
+	if not controller.adopt_policy(id):
 		return false
 	if hud != null:
 		var node: Dictionary = controller.policies.tree().perks.get(id, {})
 		hud.post_headline_tr("HL_POLICY_ADOPTED", [Loc.key_arg(str(node.get("name_key", "")))], "REGULATION", "INFO")
+	var newly_taken: Array[String] = []
+	if controller.world != null:
+		for bid in controller.world.held_by(Takeover.PLAYER):
+			if not before_held.has(bid):
+				newly_taken.append(str(bid))
 	if overlay_state == OVERLAY_POLICY:
 		_set_overlay(OVERLAY_NONE)
 	policy_cursor = 0
+	if not newly_taken.is_empty():
+		_refresh_world_mods()
+		for bid in newly_taken:
+			_post_baron_event({
+				"kind": "takeover",
+				"baron": bid,
+				"holder": Takeover.PLAYER,
+				"treasury": 0,
+				"debt": 0,
+				"forced_ch11": false,
+			})
 	_raise_next_pending_overlay()
 	return true
 
@@ -644,6 +671,9 @@ func execute_sovereign_option(idx: int = -1) -> bool:
 				_bump()
 			return ok_d
 		2:
+			if _privatize_would_bankrupt():
+				_bump()
+				return false
 			var ok_p: bool = controller.resolve_sovereign_privatize()
 			if not ok_p:
 				_bump()
@@ -654,6 +684,18 @@ func execute_sovereign_option(idx: int = -1) -> bool:
 			_raise_next_pending_overlay()
 			return true
 	return false
+
+
+## True when paying the Sovereign Privatize buyout cost would leave the corp insolvent under Chapter 11.
+func _privatize_would_bankrupt() -> bool:
+	if controller == null or controller.sovereign == null:
+		return false
+	if not controller.sovereign.can_privatize(controller.cr, controller.has_buyout_perk()):
+		return false
+	var cost: int = controller.sovereign.get_privatize_cost(controller.has_buyout_perk())
+	var snap: Dictionary = controller.snapshot()
+	snap["cr"] = controller.cr - cost
+	return bool(Chapter11.assess(snap, controller.haircut_bps())["insolvent"])
 
 
 ## Explicitly shows the sovereign decree modal, pausing the sim clock.
@@ -1034,6 +1076,27 @@ func _on_transit_arrived(info: Dictionary) -> void:
 		if not done.is_empty():
 			_post_baron_event(done)
 			_refresh_world_mods()
+	# Station delivery contracts (#216, #259): auto-fulfill on arrival (allowing partial delivery).
+	if controller != null:
+		var c_res: Dictionary = controller.fulfill_at_station("", true)
+		if int(c_res.get("reward_cr", 0)) > 0 and hud != null and hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		for f_ctr in c_res.get("fulfilled", []):
+			if hud != null:
+				hud.post_headline("Contract delivered: %d %s -> %s (+%s CR)" % [
+					int(f_ctr.get("qty", 0)),
+					Loc.commodity(str(f_ctr.get("commodity", ""))),
+					Loc.station(str(f_ctr.get("destination", dest))),
+					Loc.group_digits(int(f_ctr.get("reward_paid", f_ctr.get("reward_cr", 0)))),
+				], "MARKET", "INFO")
+		# Record unclaimed derelict salvage beacon availability at the arrival station/round (#218, #259).
+		var rnd: int = controller.get_current_round()
+		var s_key: String = "%d:%s" % [rnd, dest]
+		var claimed: Dictionary = crisis_deck.salvage_claimed if crisis_deck != null else controller._salvage_claimed_fallback
+		if not bool(claimed.get(s_key, false)):
+			pending_salvage = {"station": dest, "round": rnd, "key": s_key}
+		else:
+			pending_salvage = {}
 	if hud == null:
 		return
 	# The book, ladder and quotes follow the dock, whatever the player was browsing.
@@ -1340,6 +1403,116 @@ func move_upgrade_cursor(delta: int) -> bool:
 	return upgrade_cursor != before
 
 
+## True when an unclaimed salvage beacon encounter is waiting at the current station.
+func has_pending_salvage() -> bool:
+	return not pending_salvage.is_empty()
+
+
+## Opens the derelict salvage beacon modal for `station` (defaults to pending or docked station).
+func open_salvage_encounter(station: String = "") -> bool:
+	if controller == null or controller.is_run_over() or controller.pending_bankruptcy:
+		return false
+	if overlay_state != OVERLAY_NONE:
+		return false
+	var st: String = station.strip_edges().to_lower()
+	if st == "":
+		st = str(pending_salvage.get("station", controller.docked_at)).strip_edges().to_lower()
+	if st == "":
+		return false
+	var rnd: int = controller.get_current_round()
+	var s_key: String = "%d:%s" % [rnd, st]
+	var claimed: Dictionary = crisis_deck.salvage_claimed if crisis_deck != null else controller._salvage_claimed_fallback
+	if bool(claimed.get(s_key, false)):
+		pending_salvage = {}
+		return false
+	pending_salvage = {"station": st, "round": rnd, "key": s_key}
+	salvage_cursor = 0
+	controller.sim_clock.pause()
+	_set_overlay(OVERLAY_SALVAGE)
+	return true
+
+
+## D-pad: moves cursor between Salvage (0) and Ignore (1).
+func move_salvage_cursor(delta: int) -> bool:
+	if overlay_state != OVERLAY_SALVAGE:
+		return false
+	var next: int = clampi(salvage_cursor + delta, 0, 1)
+	var moved: bool = next != salvage_cursor
+	salvage_cursor = next
+	return moved
+
+
+## Resolves the pending salvage beacon encounter via RunController.resolve_salvage_encounter().
+func resolve_salvage_choice(choice: String) -> Dictionary:
+	if controller == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	var st: String = str(pending_salvage.get("station", controller.docked_at)).strip_edges().to_lower()
+	if st == "":
+		return {"ok": false, "reason": "NO_STATION"}
+	var res: Dictionary = controller.resolve_salvage_encounter(choice, st)
+	last_salvage_result = res
+	if bool(res.get("ok", false)):
+		pending_salvage = {}
+		if hud != null:
+			var outcome: String = str(res.get("outcome", ""))
+			if outcome == "recovered":
+				hud.post_headline("Salvage recovered at %s: +%s CR, +%d %s" % [
+					Loc.station(st),
+					Loc.group_digits(int(res.get("delta_cr", 0))),
+					int(res.get("cargo_added", 0)),
+					Loc.commodity(str(res.get("cargo_commodity", "ORE"))),
+				], "TRANSIT", "INFO")
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+			elif outcome == "hazard":
+				hud.post_headline("Salvage hazard at %s: %s CR" % [
+					Loc.station(st),
+					Loc.group_digits(int(res.get("delta_cr", 0))),
+				], "HAZARD", "WARNING")
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
+		if overlay_state == OVERLAY_SALVAGE:
+			_set_overlay(OVERLAY_NONE)
+			_raise_next_pending_overlay()
+	else:
+		_bump()
+	return res
+
+
+## Accepts a station-to-station delivery contract offer from the Fleet/Station board (#217, #259).
+func accept_station_contract(contract_id: String = "") -> bool:
+	if controller == null or controller.contracts == null or controller.is_run_over() or controller.pending_bankruptcy:
+		last_contract_reason = "RUN_OVER"
+		_bump()
+		return false
+	var target_id: String = contract_id.strip_edges()
+	if target_id == "":
+		var st: String = "" if controller.is_in_transit() else controller.docked_at
+		var offers: Array[Dictionary] = FleetView.station_offers_of(controller, st)
+		if offers.is_empty():
+			last_contract_reason = "NO_OFFER"
+			_bump()
+			return false
+		target_id = str(offers[0].get("id", ""))
+	var res: Dictionary = controller.accept_contract(target_id)
+	var ok: bool = bool(res.get("ok", false))
+	last_contract_reason = "" if ok else str(res.get("reason", ""))
+	if not ok:
+		_bump()
+		return false
+	if hud != null:
+		var ctr: Dictionary = res.get("contract", {}) as Dictionary
+		hud.post_headline("Contract accepted: %d %s -> %s" % [
+			int(ctr.get("qty", 0)),
+			Loc.commodity(str(ctr.get("commodity", ""))),
+			Loc.station(str(ctr.get("destination", ""))),
+		], "MARKET", "INFO")
+		if hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+	action_handled.emit(ACT_ACCEPT_CONTRACT)
+	return true
+
+
 ## Fits the selected drydock upgrade while docked on the Fleet tab (#215).
 func buy_selected_upgrade() -> bool:
 	if controller == null or tab != Tab.FLEET:
@@ -1469,6 +1642,9 @@ func dispatch_action(action: String) -> bool:
 					_bump()
 				return done
 			ACT_SOVEREIGN_PRIVATIZE:
+				if _privatize_would_bankrupt():
+					_bump()
+					return false
 				var done: bool = controller.resolve_sovereign_privatize()
 				if done:
 					_click()
@@ -1479,6 +1655,22 @@ func dispatch_action(action: String) -> bool:
 		return false
 	if SOVEREIGN_ACTIONS.has(action):
 		return false
+
+	if overlay_state == OVERLAY_SALVAGE and action != ACT_CHAPTER_11:
+		var salv_handled: bool = false
+		match action:
+			ACT_UP:
+				salv_handled = move_salvage_cursor(-1)
+			ACT_DOWN:
+				salv_handled = move_salvage_cursor(1)
+			ACT_SUBMIT:
+				salv_handled = bool(resolve_salvage_choice("salvage" if salvage_cursor == 0 else "ignore").get("ok", false))
+			ACT_CANCEL:
+				salv_handled = bool(resolve_salvage_choice("ignore").get("ok", false))
+		if salv_handled:
+			_click()
+			action_handled.emit(action)
+		return salv_handled
 
 	if overlay_state == OVERLAY_DEMO_COMPLETE:
 		var acked: bool = action == ACT_SUBMIT and acknowledge_demo_complete()
@@ -1567,6 +1759,8 @@ func dispatch_action(action: String) -> bool:
 	if CREDIT_DESK_ACTIONS.has(action):
 		if tab != Tab.FLEET:
 			return false
+		if action == ACT_ACCEPT_CONTRACT:
+			return accept_station_contract()
 		var ok_cd: bool = borrow_credit() if action == ACT_BORROW_CR else service_debt()
 		if ok_cd:
 			action_handled.emit(action)
@@ -1788,12 +1982,13 @@ func _set_phase(phase: String) -> void:
 func _collapsed_action(action: String) -> bool:
 	if controller == null:
 		return false
+	var is_win: bool = controller.is_rescued() or controller.is_sovereign_buyout()
 	if collapse_phase == PHASE_NONE:
 		_set_phase(PHASE_SUMMARY)
 	if collapse_phase == PHASE_SUMMARY:
 		if action != ACT_SUBMIT:
 			return false
-		if controller.is_rescued():
+		if is_win:
 			open_hearing()
 		else:
 			_open_perk_select()
@@ -1810,7 +2005,7 @@ func _collapsed_action(action: String) -> bool:
 			ACT_SUBMIT:
 				if hearing_cursor >= c_rows.size() or Commission.dissolution_fails(controller.profile):
 					_hearing_done = true
-					if controller.is_rescued():
+					if is_win:
 						_open_perk_select()
 					else:
 						start_next_run()
@@ -1822,7 +2017,7 @@ func _collapsed_action(action: String) -> bool:
 					_bump()
 				return bool(res_c["ok"])
 			ACT_CANCEL:
-				_set_phase(PHASE_SUMMARY if controller.is_rescued() else PHASE_PERKS)
+				_set_phase(PHASE_SUMMARY if is_win else PHASE_PERKS)
 				return true
 		return false
 	var rows: Array = perk_rows()
@@ -1842,7 +2037,7 @@ func _collapsed_action(action: String) -> bool:
 				_bump()
 			return bool(res["ok"])
 		ACT_CANCEL:
-			_set_phase(PHASE_HEARING if controller.is_rescued() else PHASE_SUMMARY)
+			_set_phase(PHASE_HEARING if is_win else PHASE_SUMMARY)
 			return true
 	return false
 
@@ -1872,6 +2067,8 @@ func start_next_run() -> RunController:
 		rc.attach_policies()  # a new corp, a new run: no policies held, none pending (#160)
 	if controller.sovereign_enabled:
 		rc.attach_sovereign()  # #33: Secret Final Boss stays active on Run 2+
+	if controller.contracts != null:
+		rc.attach_contracts(controller.contracts.auto_post_offers)  # #216/#259: keep delivery contracts active on Run 2+
 	hud.bind_controller(rc)
 	market = StationMarket.new()
 	tab = Tab.MAP
@@ -1886,6 +2083,10 @@ func start_next_run() -> RunController:
 	last_depart_reason = ""
 	last_depart_check = {}
 	last_debt_reason = ""
+	last_contract_reason = ""
+	pending_salvage = {}
+	salvage_cursor = 0
+	last_salvage_result = {}
 	total_fills = 0
 	bind_hud(hud)
 	dock_at(M0_STATION)

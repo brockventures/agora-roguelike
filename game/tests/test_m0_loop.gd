@@ -687,3 +687,118 @@ func test_credit_desk_borrow_and_service_debt_on_fleet_tab() -> String:
 	if lp.service_debt() or lp.last_debt_reason != "IN_TRANSIT":
 		return "in-transit service_debt must refuse with IN_TRANSIT"
 	return "ok"
+
+
+func test_contracts_wired_on_start_arrival_accept_and_next_run() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: MainScene = packed.instantiate()
+	var rc: RunController = main.start_new_run(17)
+	if rc.contracts == null or not rc.contracts.auto_post_offers:
+		main.free()
+		return "start_new_run must call attach_contracts(true)"
+	var lp: M0Loop = main.loop
+	var offer: Dictionary = rc.contracts.post_offer({
+		"id": "c_mars_earth",
+		"origin": "mars",
+		"destination": "earth",
+		"commodity": "ORE",
+		"qty": 4,
+		"reward_cr": 1200,
+		"deadline_round": 12,
+	}, 0)
+	if offer.is_empty():
+		main.free()
+		return "failed to post test offer"
+	# Accept action is inert outside Tab.FLEET.
+	lp.set_tab(M0Loop.Tab.MAP)
+	if lp.dispatch_action(M0Loop.ACT_ACCEPT_CONTRACT):
+		main.free()
+		return "ACT_ACCEPT_CONTRACT must stay inert outside Tab.FLEET"
+	lp.set_tab(M0Loop.Tab.FLEET)
+	if not lp.dispatch_action(M0Loop.ACT_ACCEPT_CONTRACT):
+		main.free()
+		return "ACT_ACCEPT_CONTRACT failed on Tab.FLEET: %s" % lp.last_contract_reason
+	if rc.contracts.active.size() != 1:
+		main.free()
+		return "expected 1 active contract after accept, got %d" % rc.contracts.active.size()
+	# Simulate arrival at destination with full cargo -> auto-fulfills on _on_transit_arrived.
+	rc.cargo["ORE"] = 4
+	rc.docked_at = "earth"
+	var cr0: int = rc.cr
+	lp._on_transit_arrived({"origin": "mars", "destination": "earth"})
+	if rc.contracts.active.size() != 0 or rc.cr != cr0 + 1200:
+		main.free()
+		return "arrival did not fulfill contract: active=%d cr=%d want=%d" % [rc.contracts.active.size(), rc.cr, cr0 + 1200]
+	# Next run keeps contracts attached with auto_post_offers enabled.
+	var next_rc: RunController = lp.start_next_run()
+	var ok_next: bool = next_rc != null and next_rc.contracts != null and next_rc.contracts.auto_post_offers
+	main.free()
+	if not ok_next:
+		return "start_next_run did not keep contracts attached with auto_post_offers"
+	# Bare controller without contracts stays bare across start_next_run.
+	var bare_lp := M0Loop.new(OrbitalHUD.new(RunController.new(null, 18)))
+	var bare_next: RunController = bare_lp.start_next_run()
+	return "ok" if bare_next != null and bare_next.contracts == null else "bare controller must not gain contracts on start_next_run"
+
+
+func test_salvage_encounter_modal_and_arrival_tracking() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: MainScene = packed.instantiate()
+	var rc: RunController = main.start_new_run(23)
+	var lp: M0Loop = main.loop
+	rc.docked_at = "ceres"
+	lp._on_transit_arrived({"origin": "mars", "destination": "ceres"})
+	if not lp.has_pending_salvage():
+		main.free()
+		return "arrival should record pending_salvage"
+	if not lp.open_salvage_encounter() or lp.overlay_state != M0Loop.OVERLAY_SALVAGE or not rc.sim_clock.paused:
+		main.free()
+		return "open_salvage_encounter did not raise OVERLAY_SALVAGE and pause clock"
+	var m: Dictionary = main._resolution_model()
+	if str(m.get("art_id", "")) != "salvage_beacon" or not str(m).contains("SALVAGE BEACON"):
+		main.free()
+		return "unexpected salvage modal model: %s" % str(m)
+	if not lp.dispatch_action(M0Loop.ACT_DOWN) or lp.salvage_cursor != 1:
+		main.free()
+		return "ACT_DOWN did not move salvage cursor to 1"
+	if not lp.dispatch_action(M0Loop.ACT_UP) or lp.salvage_cursor != 0:
+		main.free()
+		return "ACT_UP did not move salvage cursor to 0"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.overlay_state != M0Loop.OVERLAY_NONE or lp.has_pending_salvage():
+		main.free()
+		return "ACT_SUBMIT did not resolve salvage encounter and close modal"
+	if not bool(lp.last_salvage_result.get("ok", false)) or rc.sim_clock.paused:
+		main.free()
+		return "salvage resolution failed or left clock paused: %s" % str(lp.last_salvage_result)
+	# Cannot reopen already-claimed beacon for the same station/round.
+	var reopened: bool = lp.open_salvage_encounter("ceres")
+	main.free()
+	return "ok" if not reopened else "claimed salvage beacon should not reopen on same station/round"
+
+
+func test_adopt_policy_routes_threshold_takeover_event_and_refreshes_mods() -> String:
+	var ctx := _loop(55)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	rc.world = Barons.for_new_run()
+	lp._attach_world()
+	var bid: String = str(rc.world.ids()[0])
+	var base_thresh: int = Takeover.threshold_for(rc.world, Takeover.PLAYER, rc)
+	rc.world.state(bid).shares[Takeover.PLAYER] = base_thresh - 20
+	rc.attach_policies()
+	rc.policies.earned = 1
+	lp._raise_policy_if_pending()
+	if lp.overlay_state != M0Loop.OVERLAY_POLICY:
+		return "expected OVERLAY_POLICY before adopting policy"
+	if not lp.adopt_policy("synergy_review"):
+		return "loop.adopt_policy('synergy_review') returned false"
+	if rc.world.state(bid).holder != Takeover.PLAYER:
+		return "threshold-triggered takeover did not transfer holder to player"
+	var saw_takeover := false
+	for h in hud.get_recent_headlines(6):
+		if str(h.get("category", "")) == "INSOLVENCY" and str(h.get("text", "")).contains("You take over "):
+			saw_takeover = true
+	if not saw_takeover:
+		return "adopt_policy did not route threshold takeover to _post_baron_event: %s" % str(hud.get_recent_headlines(6))
+	return "ok"

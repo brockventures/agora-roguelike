@@ -264,10 +264,39 @@ func test_shortage_dilemma_modal_surfaces_choices_and_queue_hint() -> String:
 	if lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.overlay_state != M0Loop.OVERLAY_CRISIS:
 		scene.free()
 		return "Relieve should refuse when cargo is insufficient"
-	# Provide the required cargo and relieve the shortage.
+	# Provide the required cargo but dock away from target station: Relieve must stay dimmed/locked and name station.
 	var com: String = str(c["commodity"])
+	var target_st: String = str(c.get("station", "")).strip_edges().to_lower()
 	var dil: Dictionary = lp.crisis_deck.dilemma_for("localized_shortage")
 	rc.cargo[com] = int(dil.get("relieve_qty", 5))
+	if target_st != "" and target_st != "*":
+		var other_st: String = "earth" if target_st != "earth" else "mars"
+		rc.docked_at = other_st
+		rc.transit = {}
+		var wrong_model: Dictionary = scene._resolution_model()
+		var wrong_txt: String = str(wrong_model)
+		if not wrong_txt.contains(Loc.station(target_st)) or not wrong_txt.contains(Loc.t("HUD_ACT_LOCKED")):
+			scene.free()
+			return "wrong-station shortage model missing required station or Locked action: %s" % wrong_txt
+		var wrong_row_dim: bool = false
+		for row in wrong_model.get("rows", []):
+			if str((row as Dictionary).get("name", "")) == Loc.t("CRISIS_ACT_RELIEVE"):
+				wrong_row_dim = bool((row as Dictionary).get("dim", false))
+		if not wrong_row_dim:
+			scene.free()
+			return "Relieve row must be dimmed when not docked at target station %s" % target_st
+		# In-transit check even while docked_at is set empty.
+		rc.docked_at = ""
+		rc.transit = {"origin": other_st, "destination": target_st, "depart_tick": 0, "arrive_tick": 900, "rounds": 1, "toll": 0}
+		var transit_dim: bool = false
+		for row in scene._resolution_model().get("rows", []):
+			if str((row as Dictionary).get("name", "")) == Loc.t("CRISIS_ACT_RELIEVE"):
+				transit_dim = bool((row as Dictionary).get("dim", false))
+		if not transit_dim:
+			scene.free()
+			return "Relieve row must be dimmed while in transit"
+		rc.transit = {}
+		rc.docked_at = target_st
 	var cr_before: int = rc.cr
 	lp.crisis_deck.awaiting_ack.erase(9999)
 	if not lp.dispatch_action(M0Loop.ACT_SUBMIT):

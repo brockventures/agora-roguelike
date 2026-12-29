@@ -274,6 +274,7 @@ func start_new_run(p_seed: int = DEFAULT_RUN_SEED) -> RunController:
 	rc.world = Barons.for_new_run()  # Epic 3: the sector barons make the books
 	rc.attach_policies()  # #160: run-only corporate policies (rounds 20/50/80 and the first takeover)
 	rc.attach_sovereign()  # #33: Secret Final Boss (Sol Government nationalization decree)
+	rc.attach_contracts(true)  # #216/#259: station delivery contracts with auto-posted offers
 	bags = Bags.new("m0", null, p_seed)
 	initialize_systems(rc)
 	return rc
@@ -314,6 +315,7 @@ func continue_saved_run() -> bool:
 	# round boundary (PolicyState.on_round).
 	rc.attach_policies()
 	rc.attach_sovereign()
+	rc.attach_contracts(true)
 	# profile.json is written whenever the profile changes (perk buys, filings),
 	# the run slot's embedded copy only at round autosaves, so after a crash the
 	# file is the newer one: it wins, and the run is re-pointed at it (D3).
@@ -1174,6 +1176,11 @@ func _onb_on_policy_adopted(_id: String) -> void:
 
 
 func _onb_on_run_ended() -> void:
+	if onboarding != null and controller != null and controller.profile != null:
+		_onb_sync_context()
+		var lifted: int = onboarding.apply_first_run_severance_lift(controller.profile, controller.severance_award)
+		if lifted > 0:
+			save_all()
 	_onb_event("run_ended")
 
 
@@ -3416,7 +3423,22 @@ func handle_fleet_mouse_event(event: InputEvent) -> bool:
 	var local_pos: Vector2 = mb.position - fleet_panel.position
 	if is_inside_tree():
 		local_pos = fleet_panel.get_global_transform_with_canvas().affine_inverse() * mb.position
-	return fleet_view.handle_mouse_event(local_pos, loop)
+	if fleet_view.handle_mouse_event(local_pos, loop):
+		return true
+	# Accept station delivery contract offers by clicking an offer row in FleetPanel (#217, #259).
+	if loop != null and loop.tab == M0Loop.Tab.FLEET and controller != null:
+		var c_rows: Array = fleet_view.nodes.get("c_rows", []) as Array
+		var active_count: int = FleetView.active_contracts_of(controller).size()
+		var st: String = "" if controller.is_in_transit() else controller.docked_at
+		var offers: Array[Dictionary] = FleetView.station_offers_of(controller, st)
+		for i in range(c_rows.size()):
+			var offer_idx: int = i - active_count
+			if offer_idx < 0 or offer_idx >= offers.size():
+				continue
+			var cl: Label = c_rows[i] as Label
+			if cl != null and cl.visible and Rect2(cl.position, cl.size).has_point(local_pos):
+				return loop.accept_station_contract(str(offers[offer_idx].get("id", "")))
+	return false
 
 
 # --- Modals: the title-band variant (Modal.dc.html variant A) ---
@@ -3538,6 +3560,8 @@ func _resolution_model() -> Dictionary:
 		return _demo_complete_model()
 	if loop.overlay_state == M0Loop.OVERLAY_CRISIS:
 		return _crisis_model()
+	if loop.overlay_state == M0Loop.OVERLAY_SALVAGE:
+		return _salvage_model()
 	if loop.overlay_state == M0Loop.OVERLAY_CONTRACT:
 		return _contract_model()
 	if loop.overlay_state == M0Loop.OVERLAY_MONOPOLY:
@@ -3576,19 +3600,25 @@ func _crisis_model() -> Dictionary:
 	if not dil.is_empty():
 		var com_id: String = str(c.get("commodity", ""))
 		var com_name: String = Loc.commodity(com_id)
+		var target_station: String = str(c.get("station", "")).strip_edges().to_lower()
+		var need_station: bool = target_station != "" and target_station != "*"
+		var at_station: bool = controller != null and not controller.is_in_transit() and (not need_station or controller.docked_at.strip_edges().to_lower() == target_station)
 		var need_qty: int = int(dil.get("relieve_qty", 5))
 		var have_qty: int = int(controller.cargo.get(com_id, 0)) if controller != null else 0
 		var reward_cr: int = int(dil.get("relieve_reward_cr", 650))
 		var heat_relief: int = int(dil.get("heat_relief", 15))
-		var can_relieve: bool = have_qty >= need_qty
+		var can_relieve: bool = at_station and have_qty >= need_qty
+		var relieve_branch: String = tr("CRISIS_RELIEVE_COST") % [need_qty, com_name]
+		if need_station:
+			relieve_branch += " @ " + Loc.station(target_station)
 		rows.append({
 			"kind": "perk",
 			"cursor": loop.crisis_cursor == 0,
 			"dim": not can_relieve,
-			"branch_share": 0.28,
+			"branch_share": 0.34 if need_station else 0.28,
 			"tier": "",
 			"name": tr("CRISIS_ACT_RELIEVE"),
-			"branch": tr("CRISIS_RELIEVE_COST") % [need_qty, com_name],
+			"branch": relieve_branch,
 			"tag": tr("CRISIS_RELIEVE_REWARD") % [reward_cr, heat_relief],
 		})
 		var fx: Dictionary = c.get("effects", {}) as Dictionary
@@ -3609,6 +3639,50 @@ func _crisis_model() -> Dictionary:
 	rows.append({"kind": "muted", "text": tr("HUD_CLOCK_HALTED")})
 	return {"eyebrow": tr("HUD_CRISIS_MODAL_EYEBROW") % tier_label, "title": Loc.crisis_name(c), "band": "alert", "wide": true, "art": tr("HUD_CARD_ART"), "art_id": str(c.get("id", "")), "rows": rows,
 		"actions": actions}
+
+
+func _salvage_model() -> Dictionary:
+	var st: String = str(loop.pending_salvage.get("station", controller.docked_at if controller != null else ""))
+	var st_name: String = Loc.station(st) if st != "" else ""
+	var rnd: int = int(loop.pending_salvage.get("round", controller.get_current_round() if controller != null else 0))
+	var rows: Array = [
+		{"kind": "text", "text": "Derelict salvage beacon detected near %s (RD %d)." % [st_name, rnd]},
+		{
+			"kind": "perk",
+			"cursor": loop.salvage_cursor == 0,
+			"dim": false,
+			"branch_share": 0.30,
+			"tier": "",
+			"name": "SALVAGE BEACON",
+			"branch": "RISK / REWARD",
+			"tag": "+CR / CARGO",
+		},
+		{
+			"kind": "perk",
+			"cursor": loop.salvage_cursor == 1,
+			"dim": false,
+			"branch_share": 0.30,
+			"tier": "",
+			"name": "IGNORE BEACON",
+			"branch": "SAFE PASS",
+			"tag": "0 CR",
+		},
+		{"kind": "muted", "text": tr("HUD_CLOCK_HALTED")},
+	]
+	return {
+		"eyebrow": "SALVAGE ENCOUNTER",
+		"title": st_name if st_name != "" else "DERELICT BEACON",
+		"band": "ochre",
+		"wide": true,
+		"art": tr("HUD_CARD_ART"),
+		"art_id": "salvage_beacon",
+		"rows": rows,
+		"actions": [
+			[tr("HUD_PAD_DPAD"), tr("HUD_ACT_SELECT")],
+			[tr("HUD_PAD_A"), tr("HUD_ACT_EXECUTE")],
+			[tr("HUD_PAD_B"), tr("HUD_ACT_DISMISS")],
+		],
+	}
 
 
 ## The defense contract offer modal (Epic 3 task 4): what is asked, what it pays,
@@ -3911,6 +3985,9 @@ func handle_resolution_mouse_click(local_pos: Vector2) -> bool:
 				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
 			if loop.overlay_state == M0Loop.OVERLAY_CRISIS and not loop.current_crisis_dilemma().is_empty():
 				loop.crisis_cursor = idx
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+			if loop.overlay_state == M0Loop.OVERLAY_SALVAGE:
+				loop.salvage_cursor = idx
 				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
 	return false
 

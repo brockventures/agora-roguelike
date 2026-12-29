@@ -126,8 +126,9 @@ static func active_contracts_of(rc: RunController) -> Array[Dictionary]:
 		var comm: String = str(row.get("commodity", ""))
 		var rem_qty: int = int(row.get("qty_remaining", 0))
 		var have_qty: int = maxi(0, int(rc.cargo.get(comm, 0)))
+		var visited: bool = bool(row.get("origin_visited", false))
 		row["rounds_remaining"] = maxi(0, deadline - cur_round)
-		row["deliverable_now"] = is_docked and rc.docked_at == dest and cur_round <= deadline and rem_qty > 0 and have_qty >= rem_qty
+		row["deliverable_now"] = visited and is_docked and rc.docked_at == dest and cur_round <= deadline and rem_qty > 0 and have_qty >= rem_qty
 		if row.has("template_id"):
 			row["display_name"] = Contracts.contract_name(str(row["template_id"]))
 		out.append(row)

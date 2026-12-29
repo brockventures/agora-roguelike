@@ -351,3 +351,59 @@ func test_fleet_panel_credit_desk_renders_and_handles_clicks() -> String:
 		return "clicking pay plate failed: cr=%d debt=%d" % [rc.cr, rc.doomsday.principal_debt]
 	scene.free()
 	return "ok"
+
+
+func test_active_contracts_deliverable_now_requires_origin_visited() -> String:
+	var rc := RunController.new(null, 31)
+	rc.attach_contracts()
+	var offer: Dictionary = rc.contracts.post_offer({
+		"id": "prov_check",
+		"origin": "ceres",
+		"destination": "earth",
+		"commodity": "ORE",
+		"qty": 3,
+		"reward_cr": 900,
+		"deadline_round": 10,
+	}, 0)
+	rc.docked_at = "earth"
+	if not bool(rc.accept_contract(offer["id"]).get("ok", false)):
+		return "accept_contract failed"
+	rc.cargo["ORE"] = 5
+	var before: Array[Dictionary] = FleetView.active_contracts_of(rc)
+	if before.is_empty() or bool(before[0].get("deliverable_now", true)):
+		return "deliverable_now must be false before origin_visited is true: %s" % str(before)
+	rc.contracts.mark_origin_visited("ceres")
+	var after: Array[Dictionary] = FleetView.active_contracts_of(rc)
+	if after.is_empty() or not bool(after[0].get("deliverable_now", false)):
+		return "deliverable_now must be true once origin_visited is true: %s" % str(after)
+	return "ok"
+
+
+func test_fleet_panel_offer_click_accepts_contract() -> String:
+	var scene := _scene(_fleet_of(2))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.docked_at = "mars"
+	rc.attach_contracts()
+	rc.contracts.post_offer({
+		"id": "click_offer",
+		"origin": "mars",
+		"destination": "earth",
+		"commodity": "ORE",
+		"qty": 2,
+		"reward_cr": 600,
+		"deadline_round": 8,
+	}, 0)
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+	var c_row0: Label = scene._fleet["c_rows"][0]
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = scene.fleet_panel.position + c_row0.position + c_row0.size * 0.5
+	if not scene.handle_fleet_mouse_event(click):
+		scene.free()
+		return "clicking offer row in FleetPanel did not accept contract"
+	var ok: bool = rc.contracts.active.size() == 1 and str(rc.contracts.active[0].get("id", "")) == "click_offer"
+	scene.free()
+	return "ok" if ok else "clicked offer did not move into contracts.active"

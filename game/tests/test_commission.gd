@@ -203,3 +203,96 @@ func test_rescue_win_flow_summary_hearing_perks_restart() -> String:
 	var new_seed: int = scene.controller.run_seed
 	scene.free()
 	return "ok" if new_seed != old_seed else "start_next_run did not create a new run seed"
+
+
+func test_sovereign_decree_locks_privatize_when_would_bankrupt() -> String:
+	var p := MetaProfile.new()
+	var rc := RunController.new(p, 77, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
+	rc.attach_sovereign()
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.cr = 75000
+	rc.doomsday.clear_debt()
+	rc.doomsday.add_principal(1000)
+	rc.open_rescue()
+	var lp := M0Loop.new(OrbitalHUD.new(rc))
+	lp.show_sovereign_decree()
+	lp.sovereign_cursor = 2  # Privatize row
+	var m: Dictionary = CommissionModal.sovereign_decree_model(lp, rc)
+	var rows: Array = m.get("rows", []) as Array
+	var priv_row: Dictionary = {}
+	var perk_seen: int = 0
+	for r in rows:
+		if str((r as Dictionary).get("kind", "")) == "perk":
+			if perk_seen == 2:
+				priv_row = r
+				break
+			perk_seen += 1
+	if not bool(priv_row.get("dim", false)):
+		return "Privatize row must be dimmed when post-spend Chapter11.assess is insolvent: %s" % str(priv_row)
+	var txt: String = str(m)
+	if not txt.contains(Loc.t("SUM_CAUSE_BANKRUPTCY")) or not txt.contains(Loc.t("HUD_ACT_LOCKED")):
+		return "Privatize row missing locked bankruptcy hint: %s" % txt
+	var heard: Array[String] = []
+	lp.hud.tactile_audio.sound_played.connect(func(sid: String, _b: String, _v: float, _p: float): heard.append(sid))
+	if lp.execute_sovereign_option(2) or not heard.has(TactileAudio.NAV_BUMP):
+		return "execute_sovereign_option(2) must refuse and bump when Privatize would bankrupt"
+	return "ok"
+
+
+func test_sovereign_buyout_win_enters_hearing_and_fires_steam_hooks() -> String:
+	var fake := SteamFake.new()
+	var svc := SteamService.new()
+	svc.initialize(fake)
+	var hooks := SteamHooks.new(svc)
+	var p := MetaProfile.new()
+	p.severance_points = 100
+	var rc := RunController.new(p, 88, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
+	rc.attach_sovereign()
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.cr = 150000
+	rc.doomsday.clear_debt()
+	hooks.bind(rc)
+	var scene = load("res://scenes/main.tscn").instantiate()
+	scene.initialize_systems(rc)
+	scene._resolve_child_nodes()
+	scene._build_readouts()
+	var lp: M0Loop = scene.loop
+	rc.open_rescue()
+	if not rc.resolve_sovereign_privatize() or not rc.is_sovereign_buyout():
+		scene.free()
+		return "expected sovereign_buyout victory"
+	if not fake.achievements.has(SteamHooks.ACH_SOL_RESCUED) or int(fake.stat_values.get("rescues_completed", 0)) < 1:
+		scene.free()
+		return "SteamHooks did not fire ACH_SOL_RESCUED / rescues_completed on sovereign_buyout: ach=%s stats=%s" % [str(fake.achievements), str(fake.stat_values)]
+	if lp.overlay_state != M0Loop.OVERLAY_COLLAPSED or lp.collapse_phase != M0Loop.PHASE_SUMMARY:
+		scene.free()
+		return "expected OVERLAY_COLLAPSED / PHASE_SUMMARY after sovereign_buyout"
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_HEARING:
+		scene.free()
+		return "A on PHASE_SUMMARY after sovereign_buyout must enter PHASE_HEARING, got %s" % lp.collapse_phase
+	var m_proc: Dictionary = CommissionModal.hearing_model(lp, rc)
+	lp.hearing_cursor = lp.commission_rows().size()
+	m_proc = CommissionModal.hearing_model(lp, rc)
+	var a_proc: String = str((m_proc["actions"][1] as Array)[1])
+	if a_proc != Loc.t("HUD_ACT_PARACHUTES"):
+		scene.free()
+		return "expected Hearing proceed label = Golden Parachutes for sovereign_buyout, got %s" % a_proc
+	# Spend earned Skeleton on first commissioner, then proceed to Perks and back to Hearing.
+	lp.hearing_cursor = 0
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or not p.consultants.has("enforcement"):
+		scene.free()
+		return "failed to spend sovereign_buyout Skeleton at Commission hearing"
+	lp.hearing_cursor = lp.commission_rows().size()
+	if not lp.dispatch_action(M0Loop.ACT_SUBMIT) or lp.collapse_phase != M0Loop.PHASE_PERKS:
+		scene.free()
+		return "expected Hearing proceed -> PHASE_PERKS on sovereign_buyout"
+	if not lp.dispatch_action(M0Loop.ACT_CANCEL) or lp.collapse_phase != M0Loop.PHASE_HEARING:
+		scene.free()
+		return "expected B on Perks -> PHASE_HEARING on sovereign_buyout"
+	scene.free()
+	hooks.unbind()
+	return "ok"

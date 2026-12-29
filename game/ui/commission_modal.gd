@@ -12,8 +12,8 @@ static func hearing_model(loop: M0Loop, controller: RunController = null) -> Dic
 	var p: MetaProfile = rc.profile if (rc != null and rc.profile != null) else MetaProfile.new()
 	var pct: int = Commission.capture_pct(p)
 	var true_ending: bool = Commission.dissolution_fails(p)
-	var is_rescued: bool = rc != null and rc.is_rescued()
-	var proceed_label: String = Loc.t("HUD_ACT_PARACHUTES") if is_rescued else Loc.t("PERK_START")
+	var is_win: bool = rc != null and (rc.is_rescued() or rc.is_sovereign_buyout())
+	var proceed_label: String = Loc.t("HUD_ACT_PARACHUTES") if is_win else Loc.t("PERK_START")
 	var rows: Array = []
 	if true_ending:
 		rows.append({"kind": "text", "text": Loc.t("COMM_TRUE_BODY")})
@@ -114,6 +114,14 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 		if d_would_bankrupt:
 			can_d = false
 
+	var p_would_bankrupt: bool = false
+	if can_p and rc != null:
+		var snap_p: Dictionary = rc.snapshot()
+		snap_p["cr"] = cr - p_cost
+		p_would_bankrupt = bool(Chapter11.assess(snap_p, rc.haircut_bps())["insolvent"])
+		if p_would_bankrupt:
+			can_p = false
+
 	var b_desc: String = Loc.t("SOVEREIGN_DESC_BRIBE") % Loc.group_digits(b_cost)
 	if b_short_cr > 0:
 		b_desc += " (%s: %s -%s)" % [Loc.t("HUD_ACT_LOCKED"), Loc.t("HUD_CHIP_CREDITS"), Loc.t("HUD_CR_VALUE") % Loc.group_digits(b_short_cr)]
@@ -134,6 +142,8 @@ static func sovereign_decree_model(loop: M0Loop, controller: RunController = nul
 	var p_desc: String = Loc.t("SOVEREIGN_DESC_PRIVATIZE") % Loc.group_digits(p_cost)
 	if p_short_cr > 0:
 		p_desc += " (%s: %s -%s)" % [Loc.t("HUD_ACT_LOCKED"), Loc.t("HUD_CHIP_CREDITS"), Loc.t("HUD_CR_VALUE") % Loc.group_digits(p_short_cr)]
+	elif p_would_bankrupt:
+		p_desc += " (%s: %s)" % [Loc.t("HUD_ACT_LOCKED"), Loc.t("SUM_CAUSE_BANKRUPTCY")]
 
 	var reopen_key: String = _action_binding_hint(M0Loop.ACT_PROJECT)
 	var dismiss_desc: String = "%s [%s]" % [Loc.t("SOVEREIGN_DESC_DISMISS"), reopen_key]
