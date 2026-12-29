@@ -28,7 +28,9 @@ class TestSteamDeckBenchmark(unittest.TestCase):
         self.assertIn("window/size/viewport_height=800", content)
         self.assertIn('window/stretch/mode="canvas_items"', content)
         self.assertIn('window/stretch/aspect="keep"', content)
-        self.assertIn("run/max_fps=60", content)
+        self.assertIn("run/max_fps=0", content)
+        self.assertIn("run/low_processor_mode=true", content)
+        self.assertIn("window/vsync/vsync_mode=1", content)
 
     def test_benchmark_script_exists(self):
         self.assertTrue(BENCHMARK_SCRIPT.is_file(), "benchmark_deck.gd must exist")

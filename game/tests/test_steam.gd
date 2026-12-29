@@ -384,8 +384,8 @@ func test_target_app_id_and_partner_config() -> String:
 	if svc.get_target_app_id() == 3064620:
 		return "target_app_id must never be 3064620 (The Atlas Problem)"
 	var cfg: Dictionary = svc.get_partner_config()
-	if str(cfg.get("publisher", "")) != "Placeholder Studios":
-		return "expected publisher 'Placeholder Studios', got '%s'" % str(cfg.get("publisher", ""))
+	if str(cfg.get("publisher", "")) != "Brock Ventures":
+		return "expected publisher 'Brock Ventures', got '%s'" % str(cfg.get("publisher", ""))
 	if str(cfg.get("partner_account", "")) != "mcarmody":
 		return "expected partner_account 'mcarmody', got '%s'" % str(cfg.get("partner_account", ""))
 	return "ok"

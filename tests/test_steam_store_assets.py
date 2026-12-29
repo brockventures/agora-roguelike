@@ -20,9 +20,9 @@ class TestSteamStoreAssets(unittest.TestCase):
     def test_basic_metadata_and_partner_alignment(self):
         self.assertEqual(self.data["app_name"], "Short the Sun")
         self.assertEqual(self.data["app_id_target"], 0)
-        self.assertEqual(self.data["publisher"], "Placeholder Studios")
+        self.assertEqual(self.data["publisher"], "Brock Ventures")
         self.assertEqual(self.steam_cfg.get("target_app_id"), 0)
-        self.assertEqual(self.steam_cfg.get("publisher"), "Placeholder Studios")
+        self.assertEqual(self.steam_cfg.get("publisher"), "Brock Ventures")
 
     def test_no_borrowed_app_id_under_game(self):
         # 3064620 is The Atlas Problem, a different released game on the same partner account.
