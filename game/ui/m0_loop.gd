@@ -1261,8 +1261,9 @@ func borrow_credit(amount: int = DEBT_STEP_CR) -> bool:
 		last_debt_reason = "INVALID_AMOUNT"
 		_bump()
 		return false
-	var added: int = controller.borrow_cr(amount)
-	if added <= 0:
+	var borrow_res: Dictionary = controller.borrow_cr(amount)
+	var added: int = int(borrow_res.get("amount", 0))
+	if not bool(borrow_res.get("ok", false)) or added <= 0:
 		last_debt_reason = "AT_LIMIT"
 		if hud != null:
 			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
@@ -1304,8 +1305,9 @@ func service_debt(amount: int = DEBT_STEP_CR) -> bool:
 			hud.post_headline_tr("HL_CREDIT_DESK_REFUSED", [Loc.key_arg(debt_reason_key(last_debt_reason))], "DEBT", "WARNING")
 		_bump()
 		return false
-	var paid: int = controller.service_debt(amount)
-	if paid <= 0:
+	var pay_res: Dictionary = controller.service_debt(amount)
+	var paid: int = int(pay_res.get("amount", 0))
+	if not bool(pay_res.get("ok", false)) or paid <= 0:
 		last_debt_reason = "NO_CR"
 		_bump()
 		return false
