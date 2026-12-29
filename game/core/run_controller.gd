@@ -622,6 +622,7 @@ func open_rescue() -> bool:
 	if p == null:
 		return false
 	rescue = p
+	_monopoly_signalled = true
 	sync_rent_bonus()
 	if sovereign_enabled:
 		_trigger_sovereign_decree()
@@ -639,7 +640,10 @@ func world_mods() -> Array:
 func sync_rent_bonus() -> void:
 	if world == null:
 		return
-	world.rent_bonus_bps = rescue.rent_bonus_bps() if (rescue != null and has_monopoly()) else RescueProject.FULL_SPEED_BPS
+	var active_monopoly: bool = rescue != null and has_monopoly()
+	if active_monopoly:
+		_monopoly_signalled = true
+	world.rent_bonus_bps = rescue.rent_bonus_bps() if active_monopoly else RescueProject.FULL_SPEED_BPS
 
 ## The deposit that finished the last phase calls this (task 3 wires it): pause the sim, bank
 ## the corp once with reason "rescued" (normal Severance plus the rescue bonus), and signal.
@@ -956,6 +960,8 @@ func file_bankruptcy() -> Dictionary:
 	corp_number += 1
 	_corp_start_tick = sim_clock.total_ticks
 	insolvent_ticks = 0
+	audit_units_traded = 0
+	sovereign_severance_award = 0
 	customs_waiver_used = false
 	treasury_waiver_used = false
 	if not _modifiers_explicit:

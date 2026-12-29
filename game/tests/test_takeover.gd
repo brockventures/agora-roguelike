@@ -956,3 +956,36 @@ func test_the_same_takeover_run_hashes_the_same_twice() -> String:
 	if _session(7).state_hash() == a.state_hash():
 		return "two seeds hashed alike"
 	return "ok"
+
+
+func test_forfeit_strips_pending_player_bids_without_shares_or_claims() -> String:
+	var c := _ctx()
+	var w: Barons = c["world"]
+	var ares: BaronState = w.state(ARES)
+	var titan: BaronState = w.state(TITAN)
+	ares.scratch["bids"] = {Takeover.PLAYER: {"qty": 50, "px": 10}}
+	titan.scratch["bids"] = {Takeover.PLAYER: {"qty": 25, "px": 9}, "rival_a": {"qty": 15, "px": 8}}
+	Takeover.forfeit(w)
+	if ares.scratch.has("bids"):
+		return "expected empty bids dict to be erased on Ares, got %s" % str(ares.scratch.get("bids"))
+	var tb = titan.scratch.get("bids", {})
+	if not (tb is Dictionary) or (tb as Dictionary).has(Takeover.PLAYER) or not (tb as Dictionary).has("rival_a"):
+		return "expected only player bid removed on Titan, got %s" % str(tb)
+	return "ok"
+
+
+func test_forfeit_does_not_return_forced_lot_shares_to_treasury() -> String:
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	var s: BaronState = w.state(ARES)
+	var ts0: int = s.treasury_shares
+	s.scratch["forced"] = 100
+	s.scratch["distress"] = {"px": 0, "qty": 100, "round": 1, "forced": 1}
+	Takeover._transfer(w, ARES, Takeover.PLAYER, 100, 5, rc, false, true)
+	if Takeover.shares_of(w, ARES, Takeover.PLAYER) != 100 or s.treasury_shares != ts0:
+		return "setup wrong: held %d treasury %d vs %d" % [Takeover.shares_of(w, ARES, Takeover.PLAYER), s.treasury_shares, ts0]
+	Takeover.forfeit(w)
+	if s.treasury_shares != ts0 or s.shares.has(Takeover.PLAYER) or s.scratch.has("tendered"):
+		return "forced-lot shares leaked into treasury: %d (want %d), scratch=%s" % [s.treasury_shares, ts0, str(s.scratch)]
+	return "ok"

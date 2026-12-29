@@ -165,3 +165,21 @@ func test_next_seed_deterministic() -> String:
 	if Chapter11.next_seed_for(777, 0) == Chapter11.next_seed_for(777, 1):
 		return "different filing count should change seed"
 	return "ok"
+
+
+func test_file_bankruptcy_resets_sovereign_severance_and_audit_units() -> String:
+	var rc := RunController.new(null, 42, null, {}, 30)
+	rc.sovereign_severance_award = 500
+	rc.audit_units_traded = 14
+	rc.doomsday.add_principal(100000)
+	rc.pending_bankruptcy = true
+	var rep: Dictionary = rc.file_bankruptcy()
+	if rep.is_empty():
+		return "filing did not run"
+	if rc.sovereign_severance_award != 0:
+		return "sovereign_severance_award leaked into corp #2: %d" % rc.sovereign_severance_award
+	if rc.audit_units_traded != 0:
+		return "audit_units_traded leaked into corp #2: %d" % rc.audit_units_traded
+	if rc.severance_award < 500:
+		return "corp #1 should still receive its banked sovereign_severance_award, got %d" % rc.severance_award
+	return "ok"

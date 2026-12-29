@@ -516,3 +516,99 @@ func test_takeover_modal_controller_builders_and_delegation() -> String:
 		return "rescued_model mismatch: %s vs %s" % [str(r_direct), str(r_delegated)]
 	return "ok"
 
+
+func test_crisis_ack_is_fifo_and_hands_off_to_lower_priority_overlay() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	var deck: CrisisDeck = loop.crisis_deck
+	var c1: Dictionary = {"uid": 101, "id": "c1", "kind": "shortage", "tier": "early", "name": "C1", "text": "C1", "band": "low", "station": "mars", "commodity": "ORE", "started_round": 1, "expires_round": 10, "rounds": 9, "effects": {"depth_bps": 5000}}
+	var c2: Dictionary = {"uid": 102, "id": "c2", "kind": "shortage", "tier": "early", "name": "C2", "text": "C2", "band": "low", "station": "mars", "commodity": "FUEL", "started_round": 1, "expires_round": 10, "rounds": 9, "effects": {"depth_bps": 5000}}
+	deck.active = [c1, c2]
+	deck.awaiting_ack = [101, 102]
+	rc.world.state("ares_heavy").scratch["contract"] = {"state": "offered", "id": 1, "commodity": "ORE", "qty": 10, "unit_px": 20, "offered_round": 1, "due_round": 8}
+	loop._raise_crisis_if_pending()
+	if loop.overlay_state != M0Loop.OVERLAY_CRISIS or int(loop.current_crisis().get("uid", 0)) != 101:
+		scene.free()
+		return "expected first crisis 101, got overlay=%s uid=%s" % [loop.overlay_state, str(loop.current_crisis().get("uid", 0))]
+	var popped: Dictionary = deck.acknowledge_one()
+	if int(popped.get("uid", 0)) != 101 or int(loop.current_crisis().get("uid", 0)) != 102 or not deck.has_pending_ack():
+		scene.free()
+		return "expected FIFO acknowledge_one to pop 101 and leave 102 pending, got popped=%s next=%s" % [str(popped.get("uid", 0)), str(loop.current_crisis().get("uid", 0))]
+	if not loop.acknowledge_crisis():
+		scene.free()
+		return "acknowledge_crisis failed on remaining crisis 102"
+	if loop.overlay_state != M0Loop.OVERLAY_CONTRACT or not rc.sim_clock.paused:
+		scene.free()
+		return "expected handoff to contract while paused, got overlay=%s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+	loop.decline_contract()
+	var ok: bool = loop.overlay_state == M0Loop.OVERLAY_NONE and not rc.sim_clock.paused
+	scene.free()
+	return "ok" if ok else "expected clock resume after final overlay closed, got overlay=%s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+
+
+func test_sovereign_policy_and_contract_handoff_respect_priority() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.attach_policies()
+	rc.policies.earned = 1
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	var c1: Dictionary = {"uid": 201, "id": "c1", "kind": "shortage", "tier": "early", "name": "C1", "text": "C1", "band": "low", "station": "mars", "commodity": "ORE", "started_round": 1, "expires_round": 10, "rounds": 9, "effects": {"depth_bps": 5000}}
+	loop.crisis_deck.active = [c1]
+	loop.crisis_deck.awaiting_ack = [201]
+	rc.world.state("ares_heavy").scratch["contract"] = {"state": "offered", "id": 2, "commodity": "ORE", "qty": 10, "unit_px": 20, "offered_round": 1, "due_round": 8}
+	loop._raise_next_pending_overlay()
+	if loop.overlay_state != M0Loop.OVERLAY_SOVEREIGN_DECREE or not rc.sim_clock.paused:
+		scene.free()
+		return "expected sovereign first, got %s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+	if not loop.execute_sovereign_option(3):
+		scene.free()
+		return "execute_sovereign_option(3) failed"
+	if loop.overlay_state != M0Loop.OVERLAY_POLICY or not rc.sim_clock.paused:
+		scene.free()
+		return "expected policy after sovereign dismiss, got %s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+	if not loop.adopt_policy_under_cursor():
+		scene.free()
+		return "adopt_policy_under_cursor failed"
+	if loop.overlay_state != M0Loop.OVERLAY_CRISIS or not rc.sim_clock.paused:
+		scene.free()
+		return "expected crisis after policy, got %s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+	loop.acknowledge_crisis()
+	if loop.overlay_state != M0Loop.OVERLAY_CONTRACT or not rc.sim_clock.paused:
+		scene.free()
+		return "expected contract after crisis, got %s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+	loop.accept_contract()
+	var ok: bool = loop.overlay_state == M0Loop.OVERLAY_NONE and not rc.sim_clock.paused
+	scene.free()
+	return "ok" if ok else "expected clock resume after contract accept, got %s paused=%s" % [loop.overlay_state, str(rc.sim_clock.paused)]
+
+
+func test_resolution_focus_bar_visible_on_hearing_and_sovereign_decree() -> String:
+	var p := MetaProfile.new()
+	p.skeletons = 2
+	var rc := RunController.new(p, 9, null, {}, TPR)
+	rc.world = Barons.for_new_run()
+	rc.cr = 100000
+	var scene = load("res://scenes/main.tscn").instantiate()
+	scene.initialize_systems(rc)
+	scene._resolve_child_nodes()
+	scene._build_readouts()
+	var loop: M0Loop = scene.loop
+
+	loop.open_hearing()
+	scene._refresh_readouts()
+	if not scene.resolution_focus_bar.visible:
+		scene.free()
+		return "resolution_focus_bar must be visible on PHASE_HEARING"
+
+	loop._set_phase(M0Loop.PHASE_NONE)
+	rc.attach_sovereign()
+	rc._trigger_sovereign_decree()
+	loop.show_sovereign_decree()
+	scene._refresh_readouts()
+	var sov_visible: bool = scene.resolution_focus_bar.visible
+	scene.free()
+	return "ok" if sov_visible else "resolution_focus_bar must be visible on OVERLAY_SOVEREIGN_DECREE"
+

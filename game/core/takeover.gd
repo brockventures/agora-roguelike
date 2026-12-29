@@ -630,6 +630,9 @@ static func _transfer(w: Barons, id: String, buyer: String, n: int, px: int, rc:
 			s.scratch["forced"] = left_f
 		else:
 			s.scratch.erase("forced")
+		if buyer == PLAYER:
+			# Shares from a forced lot came from a liquidated fleet, not the treasury.
+			s.scratch["tendered"] = int(s.scratch.get("tendered", 0)) + n
 	else:
 		s.treasury_cr += n * px
 		s.treasury_shares -= n
@@ -800,19 +803,27 @@ static func forfeit(w: Barons) -> Array:
 			s.scratch.erase("tender")
 			s.scratch.erase("tendered")
 			events.append({"kind": "forfeit", "baron": id})
-		elif s.holder == "" and (int(s.shares.get(PLAYER, 0)) > 0 or int(claims(w, id).get(PLAYER, 0)) > 0):
-			# Shares tendered for came from the public float, not the treasury.
-			s.treasury_shares += maxi(0, int(s.shares.get(PLAYER, 0)) - int(s.scratch.get("tendered", 0)))
-			s.shares.erase(PLAYER)
-			s.scratch.erase("tendered")
-			s.scratch.erase("tender")
-			var cl: Dictionary = claims(w, id)
-			if cl.has(PLAYER):
-				s.debt_cr = maxi(0, s.debt_cr - int(cl[PLAYER]))
-				cl.erase(PLAYER)
-				if cl.is_empty():
-					s.scratch.erase("claims")
+		elif s.holder == "":
+			if int(s.shares.get(PLAYER, 0)) > 0 or int(claims(w, id).get(PLAYER, 0)) > 0:
+				# Shares tendered for came from the public float, not the treasury.
+				s.treasury_shares += maxi(0, int(s.shares.get(PLAYER, 0)) - int(s.scratch.get("tendered", 0)))
+				s.shares.erase(PLAYER)
+				s.scratch.erase("tendered")
+				s.scratch.erase("tender")
+				var cl: Dictionary = claims(w, id)
+				if cl.has(PLAYER):
+					s.debt_cr = maxi(0, s.debt_cr - int(cl[PLAYER]))
+					cl.erase(PLAYER)
+					if cl.is_empty():
+						s.scratch.erase("claims")
+					else:
+						s.scratch["claims"] = cl
+				s.scratch.erase("distress")
+			var b = s.scratch.get("bids", null)
+			if b is Dictionary and (b as Dictionary).has(PLAYER):
+				(b as Dictionary).erase(PLAYER)
+				if (b as Dictionary).is_empty():
+					s.scratch.erase("bids")
 				else:
-					s.scratch["claims"] = cl
-			s.scratch.erase("distress")
+					s.scratch["bids"] = b
 	return events

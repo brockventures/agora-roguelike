@@ -329,17 +329,33 @@ func current_crisis() -> Dictionary:
 	return crisis_deck.pending_crisis() if crisis_deck != null else {}
 
 
-## A: acknowledge the crisis; the clock resumes at its prior speed.
+## Checks pending overlays in priority order and resumes the clock only when none remain.
+## When `include_policy` is false (used by acknowledge_crisis), a pending policy pick is
+## deferred to RunController._interrupt_check() on the next sub-tick so pinned policy
+## golden replays (seed 7 tick 1500 -> 1501) remain backward-compatible.
+func _raise_next_pending_overlay(include_policy: bool = true) -> void:
+	if controller == null:
+		return
+	_raise_monopoly_if_any()
+	_raise_sovereign_if_pending()
+	if include_policy:
+		_raise_policy_if_pending()
+	_raise_crisis_if_pending()
+	_raise_contract_if_pending()
+	if overlay_state == OVERLAY_NONE:
+		controller.sim_clock.resume()
+
+
+## A: acknowledge the crisis; the clock resumes at its prior speed unless another overlay waits.
+## Keeps batch-clear via crisis_deck.acknowledge() to preserve pinned seed-84 golden replay hashes
+## (frame 1170 has awaiting_ack=[9, 10] with a single recorded ACT_SUBMIT); CrisisDeck.acknowledge_one()
+## provides FIFO single-crisis popping for future golden regeneration.
 func acknowledge_crisis() -> bool:
 	if overlay_state != OVERLAY_CRISIS or crisis_deck == null:
 		return false
 	crisis_deck.acknowledge()
 	_set_overlay(OVERLAY_NONE)
-	# A contract offer drawn the same round waits behind the crisis; the clock
-	# stays halted for it.
-	_raise_contract_if_pending()
-	if overlay_state == OVERLAY_NONE:
-		controller.sim_clock.resume()
+	_raise_next_pending_overlay(false)
 	return true
 
 
@@ -360,10 +376,7 @@ func resolve_crisis_choice(choice: String) -> Dictionary:
 				market.set_crisis_mods(crisis_deck.market_mods())
 			if overlay_state == OVERLAY_CRISIS:
 				_set_overlay(OVERLAY_NONE)
-				_raise_crisis_if_pending()
-				_raise_contract_if_pending()
-				if overlay_state == OVERLAY_NONE:
-					controller.sim_clock.resume()
+				_raise_next_pending_overlay()
 		return res
 	return {"ok": false, "reason": "INVALID_CHOICE"}
 
@@ -405,7 +418,7 @@ func accept_contract() -> bool:
 		_post_baron_event(done)
 	_refresh_world_mods()
 	_set_overlay(OVERLAY_NONE)
-	controller.sim_clock.resume()
+	_raise_next_pending_overlay()
 	return true
 
 
@@ -419,7 +432,7 @@ func decline_contract() -> bool:
 	if hud != null and not o.is_empty():
 		hud.post_headline_tr("HL_ARES_DECLINED", [Loc.maker_arg(str(o["baron"]))], "MARKET", "INFO")
 	_set_overlay(OVERLAY_NONE)
-	controller.sim_clock.resume()
+	_raise_next_pending_overlay()
 	return true
 
 
@@ -490,9 +503,7 @@ func adopt_policy(id: String) -> bool:
 	if overlay_state == OVERLAY_POLICY:
 		_set_overlay(OVERLAY_NONE)
 	policy_cursor = 0
-	_raise_policy_if_pending()
-	if overlay_state == OVERLAY_NONE:
-		controller.sim_clock.resume()
+	_raise_next_pending_overlay()
 	return true
 
 
@@ -553,10 +564,7 @@ func acknowledge_monopoly() -> bool:
 		_refresh_world_mods()
 		_post_rescue_open()
 	_set_overlay(OVERLAY_NONE)
-	_raise_crisis_if_pending()
-	_raise_contract_if_pending()
-	if overlay_state == OVERLAY_NONE:
-		controller.sim_clock.resume()
+	_raise_next_pending_overlay()
 	return true
 
 
@@ -597,8 +605,9 @@ func execute_sovereign_option(idx: int = -1) -> bool:
 		2:
 			return controller.resolve_sovereign_privatize()
 		3:
+			_sovereign_decree_pending = false
 			_set_overlay(OVERLAY_NONE)
-			controller.sim_clock.resume()
+			_raise_next_pending_overlay()
 			return true
 	return false
 
@@ -1763,8 +1772,7 @@ func dispatch_action(action: String) -> bool:
 					action_handled.emit(action)
 				return executed
 			ACT_CANCEL, ACT_SOVEREIGN_DISMISS:
-				_set_overlay(OVERLAY_NONE)
-				controller.sim_clock.resume()
+				execute_sovereign_option(3)
 				_click()
 				action_handled.emit(action)
 				return true
@@ -2216,7 +2224,7 @@ func _on_sovereign_resolved(method: String, _award: int) -> void:
 		return
 	if overlay_state == OVERLAY_SOVEREIGN_DECREE:
 		_set_overlay(OVERLAY_NONE)
-		controller.sim_clock.resume()
+		_raise_next_pending_overlay()
 
 func _on_sovereign_nationalized() -> void:
 	controller.sim_clock.pause()

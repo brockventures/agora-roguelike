@@ -3474,7 +3474,7 @@ func _refresh_resolution() -> void:
 	var h_total: float = _layout_footer(_res, w, y, model["actions"])
 	resolution_modal.size = Vector2(w, h_total)
 	resolution_modal.position = Vector2(rect.position.x, maxf(72.0, 64.0 + (736.0 - h_total) * 0.5))
-	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and loop.collapse_phase == M0Loop.PHASE_PERKS) or loop.overlay_state == M0Loop.OVERLAY_POLICY
+	var perks_on: bool = (loop.overlay_state == M0Loop.OVERLAY_COLLAPSED and (loop.collapse_phase == M0Loop.PHASE_PERKS or loop.collapse_phase == M0Loop.PHASE_HEARING)) or loop.overlay_state == M0Loop.OVERLAY_POLICY or loop.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE
 	resolution_focus_bar.visible = perks_on and cursor_rect.size != Vector2.ZERO
 	if resolution_focus_bar.visible:
 		HudTheme.place_focus_bar(resolution_focus_bar, cursor_rect)

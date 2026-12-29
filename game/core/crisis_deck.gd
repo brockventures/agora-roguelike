@@ -322,6 +322,16 @@ func acknowledge() -> int:
 	return n
 
 
+## Player acknowledged the oldest queued crisis (FIFO). Returns it ({} if none).
+func acknowledge_one() -> Dictionary:
+	var c: Dictionary = pending_crisis()
+	if c.is_empty():
+		awaiting_ack.clear()
+		return {}
+	awaiting_ack.erase(c["uid"])
+	return c
+
+
 ## Tactical dilemma config for `crisis_id` from crises.json ({} when none).
 func dilemma_for(crisis_id: String) -> Dictionary:
 	for def in data.get("crises", []):
