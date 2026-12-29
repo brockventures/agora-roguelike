@@ -112,6 +112,47 @@ func test_save_load_continue_gives_the_same_market_hash() -> String:
 	return "ok"
 
 
+func test_run_travel_and_run_serializer_delegation_parity() -> String:
+	var rc := RunController.new(null, 61, null, {}, 30)
+	rc.docked_at = "mars"
+	rc.cargo = {"ORE": 5, "FOOD": 2}
+	if RunTravel.is_in_transit(rc) or rc.is_in_transit():
+		return "expected docked RunController not in transit"
+	var q_rc: Dictionary = rc.can_depart("earth")
+	var q_rt: Dictionary = RunTravel.can_depart(rc, "earth")
+	if RunSave.canonical(q_rc) != RunSave.canonical(q_rt) or not bool(q_rc["ok"]):
+		return "can_depart delegation mismatch: %s vs %s" % [str(q_rc), str(q_rt)]
+	var dep: Dictionary = rc.depart("earth")
+	if not bool(dep["ok"]) or not RunTravel.is_in_transit(rc):
+		return "depart via RunTravel failed: %s" % str(dep)
+	if RunSave.canonical(rc.transit_info()) != RunSave.canonical(RunTravel.transit_info(rc)):
+		return "transit_info delegation mismatch"
+	var d_rc: Dictionary = rc.to_dict()
+	var d_rs: Dictionary = RunSerializer.to_dict(rc)
+	if RunSave.canonical(d_rc) != RunSave.canonical(d_rs):
+		return "to_dict delegation mismatch"
+	var restored: RunController = RunSerializer.from_dict(_json(d_rc))
+	if RunSave.canonical(restored.to_dict()) != RunSave.canonical(d_rc):
+		return "RunSerializer.from_dict round-trip changed state"
+	var mkt := StationMarket.new()
+	var bags := Bags.new("m0", null, 61)
+	if RunSave.state_hash(restored, mkt, bags) != RunSave.state_hash(rc, mkt, bags):
+		return "RunSave.state_hash diverged after RunSerializer.from_dict"
+	rc.sim_clock.total_ticks = int(rc.transit["arrive_tick"])
+	RunTravel._arrive(rc)
+	if rc.is_in_transit() or rc.docked_at != "earth":
+		return "RunTravel._arrive did not dock at earth: %s" % rc.docked_at
+	if not RunTravel._sanitise_transit({"origin": "mars", "destination": "pluto", "depart_tick": 0, "arrive_tick": 10}, 30).is_empty():
+		return "RunTravel.sanitise_transit accepted invalid destination"
+	var clean_cargo: Dictionary = RunSerializer._sanitise_cargo({"ORE": 50, "BOGUS": 10, "FOOD": -3}, 20)
+	if clean_cargo != {"ORE": 20}:
+		return "RunSerializer.sanitise_cargo failed: %s" % str(clean_cargo)
+	var clean_mods: Dictionary = RunSerializer._sanitise_modifiers({"unknown_stat": {"add": 1, "mul_bps": 10000}})
+	if not clean_mods.is_empty():
+		return "RunSerializer.sanitise_modifiers accepted unknown stat: %s" % str(clean_mods)
+	return "ok"
+
+
 func _run(lp: M0Loop, rc: RunController, n: int) -> void:
 	var target: int = rc.sim_clock.total_ticks + n
 	var guard: int = n * 4 + 100

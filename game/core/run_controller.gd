@@ -193,275 +193,29 @@ var macro_regime: String = ""
 var active_mandate: String = ""
 var fenced_lots: Array[Dictionary] = []
 
-# --- Travel (Epic 3 task 0, #111) ---
+# --- Travel (Epic 3 task 0, #111): delegated to RunTravel ---
 
 func is_in_transit() -> bool:
-	return not transit.is_empty()
+	return RunTravel.is_in_transit(self)
 
-## Whether the ship could leave for `destination` now. {ok, reason, rounds, ticks, toll,
-## fuel_units, fuel_hold, fuel_buy, fuel_cr, fuel_fee, fuel_bps}: reason is one of
-## RUN_OVER, IN_TRANSIT, SAME_STATION, NO_ROUTE, INSUFFICIENT_CR, INSUFFICIENT_FUEL.
-## Belt routes cost Transit.calculate_toll CR, payable up front.
-## Fuel (#138): the trip burns Transit.calculate_fuel_burn units (corridor cut and the
-## fuel_hedge discount included). FUEL in the hold goes first (fuel_hold); the rest
-## (fuel_buy) is bought at the departure station's live FUEL asks in `mkt`, priced by
-## sweeping the book (fuel_cr, plus the audit fee fuel_fee). The departure is refused,
-## never put into debt, when CR cannot cover toll + fuel_cr + fuel_fee or the book is
-## too thin. With no `mkt` (a bare controller) no fuel is charged and the fuel_* are 0.
-## `lane` (#139) names a smuggle lane (Corridors) to take instead of the ordinary lane: it
-## must join the docked station and `destination` or the reason is NO_ROUTE; it skips the
-## belt toll and rides the same route's rounds and fuel.
+## Whether the ship could leave for `destination` now. See RunTravel.can_depart().
 func can_depart(destination: String, mkt: StationMarket = null, lane: String = "") -> Dictionary:
-	var dest: String = destination.to_lower().strip_edges()
-	var out: Dictionary = {
-		"ok": false, "reason": "", "rounds": 0, "ticks": 0, "toll": 0, "lane": lane,
-		"fuel_units": 0, "fuel_hold": 0, "fuel_buy": 0, "fuel_cr": 0, "fuel_fee": 0,
-		"fuel_bps": fuel_discount_bps(),
-	}
-	if is_run_over() or pending_bankruptcy:
-		out["reason"] = "RUN_OVER"
-	elif is_in_transit():
-		out["reason"] = "IN_TRANSIT"
-	elif dest == docked_at:
-		out["reason"] = "SAME_STATION"
-	elif not (dest in Transit.STATIONS) or Transit.get_route(docked_at, dest, get_current_round()) == null:
-		out["reason"] = "NO_ROUTE"
-	elif lane != "" and Corridors.smuggle_lane(docked_at, dest, lane).is_empty():
-		out["reason"] = "NO_ROUTE"
-	else:
-		var eng_tier: int = engine_upgrade_tier()
-		var rounds: int = Transit.calculate_trip_rounds(docked_at, dest, get_current_round(), eng_tier)
-		var raw_ticks: int = Transit.calculate_transit_ticks(rounds, ticks_per_round)
-		var eff_ticks: int = upgrades.apply_transit_ticks(raw_ticks) if (upgrades != null and upgrades.has_any()) else raw_ticks
-		var h_ticks_bps: int = hull_transit_ticks_bps()
-		if eff_ticks > 0 and h_ticks_bps != Parachutes.BPS:
-			eff_ticks = maxi(1, eff_ticks * h_ticks_bps / Parachutes.BPS)
-		out["ticks"] = eff_ticks
-		out["rounds"] = maxi(1, (eff_ticks + ticks_per_round - 1) / ticks_per_round) if (eff_ticks > 0 and ticks_per_round > 0) else rounds
-		out["toll"] = Transit.calculate_toll(docked_at, dest, 0.0, toll_discount_bps())
-		if lane != "":
-			out["toll"] = int(Corridors.smuggle_lane(docked_at, dest, lane).get("toll_cr", 0))
-		if lane == "" and int(out["toll"]) > 0 and customs_waiver_available():
-			out["toll"] = 0
-			out["customs_waived"] = true
-		if cr < int(out["toll"]):
-			out["reason"] = "INSUFFICIENT_CR"
-		else:
-			var short_of_fuel: bool = false
-			if mkt != null:
-				var units: int = Transit.calculate_fuel_burn(docked_at, dest, get_current_round(), eng_tier, false, 0.0, fuel_discount_bps())
-				var h_fuel_bps: int = hull_fuel_bps()
-				if units > 0 and h_fuel_bps != Parachutes.BPS:
-					units = maxi(1, units * h_fuel_bps / Parachutes.BPS)
-				var from_hold: int = mini(units, maxi(0, int(cargo.get("FUEL", 0))))
-				var to_buy: int = units - from_hold
-				var cost: int = 0
-				var supplied: bool = true
-				if to_buy > 0:
-					var q: Dictionary = mkt.sweep_quote(docked_at, "FUEL", "BUY", to_buy, FUEL_LIMIT_PX)
-					cost = int(q["cost"])
-					supplied = int(q["filled"]) >= to_buy
-				var fee: int = trade_fee(cost) if cost > 0 else 0
-				out["fuel_units"] = units
-				out["fuel_hold"] = from_hold
-				out["fuel_buy"] = to_buy
-				out["fuel_cr"] = cost
-				out["fuel_fee"] = fee
-				short_of_fuel = not supplied or cr < int(out["toll"]) + cost + fee
-			if short_of_fuel:
-				out["reason"] = "INSUFFICIENT_FUEL"
-			else:
-				out["ok"] = true
-	return out
+	return RunTravel.can_depart(self, destination, mkt, lane)
 
-## Leaves the docked station for `destination`. Returns can_depart()'s dictionary
-## (plus origin / destination when it worked); on failure nothing changes. With `mkt`
-## the fuel is paid first from the hold, then by an immediate-or-cancel buy on the
-## station's FUEL book, so the purchase dents the book like any other fill.
+## Leaves the docked station for `destination`. See RunTravel.depart().
 func depart(destination: String, mkt: StationMarket = null, lane: String = "", insure_cargo: bool = false) -> Dictionary:
-	var check: Dictionary = can_depart(destination, mkt, lane)
-	if not bool(check["ok"]):
-		return check
-	var ins_premium: int = 0
-	var ins_waived: bool = false
-	if insure_cargo:
-		var iq: Dictionary = cargo_insurance_quote()
-		ins_premium = int(iq["premium_cr"])
-		ins_waived = bool(iq["waived"])
-		var base_spend: int = int(check["toll"]) + int(check["fuel_cr"]) + int(check["fuel_fee"])
-		if cr < base_spend + ins_premium:
-			check["ok"] = false
-			check["reason"] = "INSUFFICIENT_CR"
-			return check
-		if ins_premium > 0:
-			var snap: Dictionary = snapshot()
-			snap["cr"] = cr - base_spend - ins_premium
-			if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
-				check["ok"] = false
-				check["reason"] = "WOULD_BANKRUPT"
-				return check
-	if bool(check.get("customs_waived", false)):
-		customs_waiver_used = true
-	var dest: String = destination.to_lower().strip_edges()
-	var now: int = sim_clock.total_ticks
-	var fuel_paid: int = 0
-	if int(check["fuel_units"]) > 0:
-		cargo["FUEL"] = int(cargo.get("FUEL", 0)) - int(check["fuel_hold"])
-		if int(cargo["FUEL"]) <= 0:
-			cargo.erase("FUEL")
-		if int(check["fuel_buy"]) > 0:
-			var fill: Dictionary = mkt.execute(docked_at, "FUEL", "BUY", int(check["fuel_buy"]), FUEL_LIMIT_PX)
-			fuel_paid = int(fill["cost"])
-			check["fuel_cr"] = fuel_paid
-			check["fuel_fee"] = trade_fee(fuel_paid)
-			cr -= fuel_paid + int(check["fuel_fee"])
-	cr -= int(check["toll"])
-	if insure_cargo:
-		cr -= ins_premium
-		check["insured"] = true
-		check["insurance_premium"] = ins_premium
-		check["insurance_waived"] = ins_waived
-	transit = {
-		"origin": docked_at,
-		"destination": dest,
-		"depart_tick": now,
-		"arrive_tick": now + int(check["ticks"]),
-		"rounds": int(check["rounds"]),
-		"toll": int(check["toll"]),
-		"fuel_burned": int(check["fuel_units"]),
-		"fuel_hold": int(check["fuel_hold"]),
-		"fuel_bought": int(check["fuel_buy"]),
-		"fuel_cr": int(check["fuel_cr"]) + int(check["fuel_fee"]),
-	}
-	if lane != "":
-		transit["lane"] = lane  # saved only for a smuggle lane, so an ordinary voyage saves as before
-	if insure_cargo:
-		transit["insured"] = true
-		transit["insurance_premium"] = ins_premium
-	docked_at = ""
-	if world != null:
-		world.cancel_auctions()  # queued call-auction orders do not follow the ship
-	check["origin"] = str(transit["origin"])
-	check["destination"] = dest
-	transit_departed.emit(transit_info())
-	return check
+	return RunTravel.depart(self, destination, mkt, lane, insure_cargo)
 
 ## Copy of the voyage plus live progress (0..1) and rounds left (rounded up), {} when docked.
 func transit_info() -> Dictionary:
-	if transit.is_empty():
-		return {}
-	var info: Dictionary = transit.duplicate()
-	var span: int = maxi(1, int(transit["arrive_tick"]) - int(transit["depart_tick"]))
-	var done: int = clampi(sim_clock.total_ticks - int(transit["depart_tick"]), 0, span)
-	info["progress"] = float(done) / float(span)
-	var left: int = maxi(0, int(transit["arrive_tick"]) - sim_clock.total_ticks)
-	info["ticks_left"] = left
-	info["eta_rounds"] = (left + ticks_per_round - 1) / ticks_per_round
-	info["is_belt"] = Transit.route_key(str(transit["origin"]), str(transit["destination"])) in Transit.BELT_ROUTES
-	return info
+	return RunTravel.transit_info(self)
 
 func _arrive() -> void:
-	var info: Dictionary = transit_info()
-	var origin_st: String = str(transit["origin"])
-	var elapsed_ticks: int = maxi(0, int(transit.get("arrive_tick", 0)) - int(transit.get("depart_tick", 0)))
-	var trip_rounds: float = float(elapsed_ticks) / float(maxi(1, ticks_per_round))
-	docked_at = str(transit["destination"])
-	# Docking toll (Epic 3 task 3): an anchoring baron charges outsiders on
-	# arrival, capped at the CR held, to SYSTEM. No world, no toll.
-	var toll_due: int = 0
-	var toll_paid: int = 0
-	if world != null:
-		toll_due = world.docking_toll_due(StationMarket.PLAYER_ID, docked_at)
-		var disc: int = toll_discount_bps()
-		if disc > 0:
-			toll_due = toll_due * (10000 - disc) / 10000
-		if toll_due > 0 and customs_waiver_available():
-			customs_waiver_used = true
-			toll_due = 0
-			info["customs_waived"] = true
-		toll_paid = mini(toll_due, maxi(0, cr))
-		cr -= toll_paid
-	# Perishable FOOD decay on belt routes, scaled by Bulkheads tier (loss_size_bps).
-	# Solvent corps are clamped by lethal_headroom() so spoilage alone never forces Ch.11;
-	# already-insolvent corps (including Deferred Audit grace ticks) take full spoilage.
-	var food_qty: int = maxi(0, int(cargo.get("FOOD", 0)))
-	if food_qty > 0 and trip_rounds > 0.0:
-		var raw_decay: int = Transit.calculate_arrival_decay_elapsed("FOOD", food_qty, trip_rounds, origin_st, docked_at)
-		var want_decay: int = upgrades.apply_hazard_loss(raw_decay) if (upgrades != null and upgrades.has_any()) else raw_decay
-		if want_decay > 0:
-			var already_insolvent: bool = bool(assess()["insolvent"])
-			var lost: int = 0
-			if already_insolvent:
-				lost = mini(want_decay, food_qty)
-			else:
-				var headroom: int = world.lethal_headroom(self) if world != null else maxi(0, int(assess()["liquidation_value"]) - int(assess()["total_debt"]))
-				var haircut: int = haircut_bps()
-				var budget: int = headroom
-				while lost < mini(want_decay, food_qty):
-					var line_now: int = Piracy.cargo_value("FOOD", food_qty - lost) * haircut / 10000
-					var line_next: int = Piracy.cargo_value("FOOD", food_qty - lost - 1) * haircut / 10000
-					var cost: int = line_now - line_next
-					if cost > budget:
-						break
-					budget -= cost
-					lost += 1
-			if lost > 0:
-				var left: int = food_qty - lost
-				if left > 0:
-					cargo["FOOD"] = left
-				else:
-					cargo.erase("FOOD")
-				info["decayed_food"] = lost
-			if not already_insolvent and lost < want_decay:
-				info["decay_clamped"] = true
-	# Record origin visit for contract provenance checks.
-	if contracts != null and contracts.has_active():
-		contracts.mark_origin_visited(docked_at)
-	info["docking_toll_due"] = toll_due
-	info["docking_toll"] = toll_paid
-	info["toll_baron"] = world.baron_at(docked_at) if world != null else ""
-	transit = {}
-	info["ticks_left"] = 0
-	info["eta_rounds"] = 0
-	info["progress"] = 1.0
-	transit_arrived.emit(info)
+	RunTravel.arrive(self)
 
-## Loaded voyage, or {} when it is not a believable one (unknown stations, no
-## route, a span longer than any real trip, a corrupt tick pair).
+## Loaded voyage, or {} when it is not a believable one. See RunTravel.sanitise_transit().
 static func _sanitise_transit(raw, p_ticks_per_round: int) -> Dictionary:
-	if not (raw is Dictionary):
-		return {}
-	var o: String = str(raw.get("origin", "")).to_lower()
-	var d: String = str(raw.get("destination", "")).to_lower()
-	if not (o in Transit.STATIONS) or not (d in Transit.STATIONS) or o == d or not Transit.ROUTES.has(Transit.route_key(o, d)):
-		return {}
-	if not (raw.get("depart_tick") is int or raw.get("depart_tick") is float) or not (raw.get("arrive_tick") is int or raw.get("arrive_tick") is float):
-		return {}
-	var t0: int = int(raw["depart_tick"])
-	var t1: int = int(raw["arrive_tick"])
-	var max_span: int = (3 + Hazards.DELAY_ROUNDS[1]) * p_ticks_per_round  # the longest route, plus the worst storm delay (#139)
-	if t0 < 0 or t1 <= t0 or t1 - t0 > max_span:
-		return {}
-	var out: Dictionary = {
-		"origin": o, "destination": d, "depart_tick": t0, "arrive_tick": t1,
-		"rounds": maxi(1, int(raw.get("rounds", 1))), "toll": maxi(0, int(raw.get("toll", 0))),
-		"fuel_burned": maxi(0, int(raw.get("fuel_burned", 0))), "fuel_hold": maxi(0, int(raw.get("fuel_hold", 0))),
-		"fuel_bought": maxi(0, int(raw.get("fuel_bought", 0))), "fuel_cr": maxi(0, int(raw.get("fuel_cr", 0))),
-	}
-	# Non-default keys only (#139): a smuggle lane the route really has, a storm delay of 1..3 rounds.
-	var lane: String = str(raw.get("lane", ""))
-	if lane != "" and not Corridors.smuggle_lane(o, d, lane).is_empty():
-		out["lane"] = lane
-	var delay: int = clampi(int(raw.get("delay_rounds", 0)), 0, Hazards.DELAY_ROUNDS[1])
-	if delay > 0:
-		out["delay_rounds"] = delay
-	if bool(raw.get("insured", false)):
-		out["insured"] = true
-		out["insurance_premium"] = maxi(0, int(raw.get("insurance_premium", 0)))
-		var ip: int = maxi(0, int(raw.get("insurance_payout", 0)))
-		if ip > 0:
-			out["insurance_payout"] = ip
-	return out
+	return RunTravel.sanitise_transit(raw, p_ticks_per_round)
 
 func get_total_cargo() -> int:
 	var total: int = 0
@@ -2035,201 +1789,21 @@ func get_round_progress() -> float:
 		return 0.0
 	return float(sim_clock.total_ticks % ticks_per_round) / float(ticks_per_round)
 
+# --- Serialization (delegated to RunSerializer, #261) ---
+
 func to_dict() -> Dictionary:
-	var out: Dictionary = {
-		"sim_clock": sim_clock.to_dict(),
-		"doomsday": doomsday.to_dict(),
-		"profile": profile.to_dict(),
-		"run_seed": run_seed,
-		"cr": cr,
-		"cargo": cargo.duplicate(true),
-		"ships": ships.duplicate(true),
-		"pending_bankruptcy": pending_bankruptcy,
-		"modifiers": perk_modifiers.duplicate(true),
-		"doomsday_base": _doomsday_base.duplicate(),
-		"ticks_per_round": ticks_per_round,
-		"peak_net_worth": peak_net_worth,
-		"corp_number": corp_number,
-		"end_reason": end_reason,
-		"carry_over": carry_over.duplicate(true),
-		"next_seed": next_seed,
-		"audit_units_traded": audit_units_traded,
-		"banked_corp": _banked_corp,
-		"severance_award": severance_award,
-		"insolvent_ticks": insolvent_ticks,
-		"modifiers_explicit": _modifiers_explicit,
-		"docked_at": docked_at,
-		"cargo_capacity": cargo_capacity,
-	}
-	if _corp_start_tick > 0:
-		out["corp_start_tick"] = _corp_start_tick
-	if customs_waiver_used:
-		out["customs_waiver_used"] = true
-	if treasury_waiver_used:
-		out["treasury_waiver_used"] = true
-	if not transit.is_empty():
-		out["transit"] = transit.duplicate()
-	if barons_broken_award > 0:
-		out["barons_broken_award"] = barons_broken_award
-	if not _barons_scored.is_empty():
-		out["barons_scored"] = _barons_scored.duplicate()
-	if rounds_survived_award > 0:
-		out["rounds_survived_award"] = rounds_survived_award
-	if rescue_severance_award > 0:
-		out["rescue_severance_award"] = rescue_severance_award
-	if consolation_severance_award > 0:
-		out["consolation_severance_award"] = consolation_severance_award
-	if sovereign_enabled:
-		out["sovereign_enabled"] = true
-	if sovereign != null:
-		out["sovereign"] = sovereign.to_dict()
-	if sovereign_severance_award > 0:
-		out["sovereign_severance_award"] = sovereign_severance_award
-	if corridor_bags != null and not corridor_bags._bags.is_empty():
-		out["corridor_bags"] = corridor_bags.to_dict()
-	if short_desk != null and short_desk.has_any():
-		out["short_desk"] = short_desk.to_dict()
-	if hull_id != "" and hull_id != DEFAULT_HULL_ID:
-		out["hull_id"] = hull_id
-	if macro_regime != "":
-		out["macro_regime"] = macro_regime
-	if active_mandate != "":
-		out["active_mandate"] = active_mandate
-	if not fenced_lots.is_empty():
-		out["fenced_lots"] = fenced_lots.duplicate(true)
-	return out
+	return RunSerializer.to_dict(self)
 
 static func from_dict(d: Dictionary) -> RunController:
-	var rc := RunController.new()
-	rc._unwire()
-	var sc = d.get("sim_clock", {})
-	rc.sim_clock = SimClock.from_dict(sc if sc is Dictionary else {})
-	var dd = d.get("doomsday", {})
-	rc.doomsday = DoomsdayClock.from_dict(dd if dd is Dictionary else {})
-	var pd = d.get("profile", {})
-	rc.profile = MetaProfile.from_dict(pd if pd is Dictionary else {})
-	rc.run_seed = int(d.get("run_seed", 0))
-	rc.cr = clampi(CoreUtils.int_or(d.get("cr", Chapter11.FRESH_START_CR), Chapter11.FRESH_START_CR), 0, MAX_LOADED_CR)
-	var sh = d.get("ships", [])
-	rc.ships = sh.duplicate(true) if sh is Array else []
-	rc.pending_bankruptcy = bool(d.get("pending_bankruptcy", false))
-	rc._modifiers_explicit = bool(d.get("modifiers_explicit", false))
-	var db = d.get("doomsday_base", {})
-	if db is Dictionary and db.has("interest") and db.has("burn"):
-		rc._doomsday_base = {"interest": maxi(0, int(db["interest"])), "burn": maxi(0, int(db["burn"]))}
-	rc.ticks_per_round = maxi(1, int(d.get("ticks_per_round", DEFAULT_TICKS_PER_ROUND)))
-	rc.peak_net_worth = maxi(0, int(d.get("peak_net_worth", 0)))
-	rc.corp_number = maxi(1, int(d.get("corp_number", 1)))
-	rc._banked_corp = maxi(0, int(d.get("banked_corp", 0)))
-	rc.severance_award = maxi(0, int(d.get("severance_award", 0)))
-	rc.barons_broken_award = maxi(0, int(d.get("barons_broken_award", 0)))
-	var bs = d.get("barons_scored", [])
-	if bs is Array:
-		for bid in bs:
-			var bid_str: String = str(bid)
-			if bid_str != "" and not rc._barons_scored.has(bid_str):
-				rc._barons_scored.append(bid_str)
-		rc._barons_scored.sort()
-	rc.rounds_survived_award = maxi(0, int(d.get("rounds_survived_award", 0)))
-	rc.rescue_severance_award = maxi(0, int(d.get("rescue_severance_award", 0)))
-	rc.consolation_severance_award = maxi(0, int(d.get("consolation_severance_award", 0)))
-	if d.has("sovereign") and d["sovereign"] is Dictionary:
-		rc.sovereign = SovereignTakeover.from_dict(d["sovereign"])
-	rc.sovereign_enabled = bool(d.get("sovereign_enabled", false)) or rc.sovereign != null
-	rc.sovereign_severance_award = maxi(0, int(d.get("sovereign_severance_award", 0)))
-	if d.has("corridor_bags") and d["corridor_bags"] is Dictionary:
-		rc.corridor_bags = Bags.new("corridors", null, rc.run_seed)
-		rc.corridor_bags.from_dict(d["corridor_bags"])
-	if d.has("short_desk") and d["short_desk"] is Dictionary:
-		rc.short_desk = ShortDesk.from_dict(d["short_desk"])
-	var h_raw: String = str(d.get("hull_id", DEFAULT_HULL_ID)).strip_edges().to_upper().replace(" ", "_")
-	if h_raw != "" and h_raw != DEFAULT_HULL_ID and not RunController.hull_entry(h_raw).is_empty():
-		rc.hull_id = h_raw
-		rc._hull_spec = RunController.hull_entry(h_raw)
-	else:
-		rc.hull_id = DEFAULT_HULL_ID
-		rc._hull_spec = {}
-	var mr_raw: String = str(d.get("macro_regime", "")).strip_edges().to_lower()
-	rc.macro_regime = mr_raw if MACRO_REGIME_SPECS.has(mr_raw) else ""
-	var man_raw: String = str(d.get("active_mandate", "")).strip_edges().to_lower()
-	rc.active_mandate = man_raw if (man_raw != "" and not Commission.mandate_spec(man_raw).is_empty()) else ""
-	var fl = d.get("fenced_lots", [])
-	if fl is Array and not (fl as Array).is_empty():
-		var f_desk := Piracy.new(true)
-		f_desk.load_fenced_lots(fl)
-		rc.fenced_lots = f_desk.export_fenced_lots()
-	else:
-		rc.fenced_lots = []
-	rc._corp_start_tick = maxi(0, int(d.get("corp_start_tick", 0)))
-	rc.end_reason = str(d.get("end_reason", ""))
-	var co = d.get("carry_over", {})
-	rc.carry_over = co.duplicate(true) if co is Dictionary else {}
-	rc.next_seed = int(d.get("next_seed", 0))
-	rc.insolvent_ticks = maxi(0, int(d.get("insolvent_ticks", 0)))
-	rc.audit_units_traded = maxi(0, int(d.get("audit_units_traded", 0)))
-	rc.customs_waiver_used = bool(d.get("customs_waiver_used", false))
-	rc.treasury_waiver_used = bool(d.get("treasury_waiver_used", false))
-	rc.docked_at = str(d.get("docked_at", "earth")).to_lower()
-	rc.transit = _sanitise_transit(d.get("transit", {}), rc.ticks_per_round)
-	if not rc.transit.is_empty():
-		rc.docked_at = ""
-	elif not (rc.docked_at in Transit.STATIONS):
-		rc.docked_at = "earth"
-	rc.cargo_capacity = clampi(CoreUtils.int_or(d.get("cargo_capacity", DEFAULT_CARGO_CAPACITY), DEFAULT_CARGO_CAPACITY), 1, MAX_LOADED_CARGO_CAPACITY)
-	rc.cargo = _sanitise_cargo(d.get("cargo", {}), rc.cargo_capacity)
-	# Perks must agree with the profile (D12): drop modifiers for unknown or
-	# unowned perks by re-deriving them from the profile's unlocks. A run that
-	# was started with explicit modifiers cannot be re-derived, so those are only
-	# bounded to known stats and sane values.
-	if rc._modifiers_explicit:
-		rc.perk_modifiers = _sanitise_modifiers(d.get("modifiers", {}))
-	else:
-		rc.perk_modifiers = _derive_modifiers(rc.profile)
-	rc.modifiers = rc._effective_modifiers()
-	if not rc._doomsday_base.is_empty():
-		rc._refresh_modifiers()
-	rc._apply_commission()
-	rc.doomsday.stage = rc.doomsday._compute_stage(rc.doomsday.ticks_remaining, rc.doomsday.total_ticks)
-	rc._wire()
-	return rc
+	return RunSerializer.from_dict(d)
 
-## Known commodities only, positive integer quantities, total within capacity
-## (trimmed in sorted commodity order so the result is deterministic).
+## Known commodities only, positive integer quantities, total within capacity.
 static func _sanitise_cargo(raw, capacity: int) -> Dictionary:
-	var out := {}
-	if not (raw is Dictionary):
-		return out
-	var keys: Array = []
-	for k in raw:
-		if k is String and Transit.COMMODITIES.has(k):
-			keys.append(k)
-	keys.sort()
-	var room: int = capacity
-	for k in keys:
-		var q: int = CoreUtils.int_or(raw[k], 0)
-		q = mini(maxi(0, q), room)
-		if q > 0:
-			out[k] = q
-			room -= q
-	return out
+	return RunSerializer.sanitise_cargo(raw, capacity)
 
 ## Keeps only known stats with integer add / mul_bps; anything else is dropped.
 static func _sanitise_modifiers(raw) -> Dictionary:
-	var out := {}
-	if not (raw is Dictionary):
-		return out
-	for stat in raw:
-		var m = raw[stat]
-		if not (stat is String) or not Parachutes.STATS.has(stat) or not (m is Dictionary):
-			continue
-		var a = m.get("add", 0)
-		var b = m.get("mul_bps", Parachutes.BPS)
-		if (a is int or a is float) and (b is int or b is float):
-			out[stat] = {
-				"add": clampi(int(a), -MAX_LOADED_MODIFIER_ADD, MAX_LOADED_MODIFIER_ADD),
-				"mul_bps": clampi(int(b), 0, MAX_LOADED_MODIFIER_MUL_BPS),
-			}
-	return out
+	return RunSerializer.sanitise_modifiers(raw)
 
 func _on_sub_ticked(total: int) -> void:
 	# The Stabiliser Field (#32 design 5.1): a finished phase lets only some ticks count against

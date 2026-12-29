@@ -440,15 +440,15 @@ func test_old_saves_and_tampered_voyages_load_safely() -> String:
 	return "ok"
 
 
-func test_filing_chapter_11_mid_voyage_keeps_the_voyage() -> String:
+func test_filing_chapter_11_mid_voyage_resets_transit_and_docks_corp() -> String:
 	var ctx := _loop()
 	var rc: RunController = ctx["rc"]
 	rc.depart("earth")
 	rc.pending_bankruptcy = true
 	if rc.file_bankruptcy().is_empty():
 		return "filing did not happen"
-	if not rc.is_in_transit() or rc.docked_at != "":
-		return "filing mid-voyage stranded the new corp: docked_at='%s'" % rc.docked_at
+	if rc.is_in_transit() or rc.docked_at != Transit.STATIONS[0]:
+		return "filing mid-voyage should reset transit and dock new corp at %s: docked_at='%s'" % [Transit.STATIONS[0], rc.docked_at]
 	return "ok"
 
 
