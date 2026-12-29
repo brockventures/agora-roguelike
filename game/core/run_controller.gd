@@ -246,6 +246,8 @@ func transit_info() -> Dictionary:
 
 func _arrive() -> void:
 	var info: Dictionary = transit_info()
+	var origin_st: String = str(transit["origin"])
+	var trip_rounds: int = maxi(0, int(transit.get("rounds", 0))) + maxi(0, int(transit.get("delay_rounds", 0)))
 	docked_at = str(transit["destination"])
 	# Docking toll (Epic 3 task 3): an anchoring baron charges outsiders on
 	# arrival, capped at the CR held, to SYSTEM. No world, no toll.
@@ -262,6 +264,37 @@ func _arrive() -> void:
 			info["customs_waived"] = true
 		toll_paid = mini(toll_due, maxi(0, cr))
 		cr -= toll_paid
+	# Perishable FOOD decay on belt routes, scaled by Bulkheads tier (loss_size_bps)
+	# and clamped by lethal_headroom() so spoilage never forces Chapter 11 alone.
+	var food_qty: int = maxi(0, int(cargo.get("FOOD", 0)))
+	if food_qty > 0 and trip_rounds > 0:
+		var raw_decay: int = Transit.calculate_arrival_decay("FOOD", food_qty, trip_rounds, origin_st, docked_at)
+		var want_decay: int = upgrades.apply_hazard_loss(raw_decay) if (upgrades != null and upgrades.has_any()) else raw_decay
+		if want_decay > 0:
+			var headroom: int = world.lethal_headroom(self) if world != null else maxi(0, int(assess()["liquidation_value"]) - int(assess()["total_debt"]))
+			var haircut: int = haircut_bps()
+			var budget: int = headroom
+			var lost: int = 0
+			while lost < mini(want_decay, food_qty):
+				var line_now: int = Piracy.cargo_value("FOOD", food_qty - lost) * haircut / 10000
+				var line_next: int = Piracy.cargo_value("FOOD", food_qty - lost - 1) * haircut / 10000
+				var cost: int = line_now - line_next
+				if cost > budget:
+					break
+				budget -= cost
+				lost += 1
+			if lost > 0:
+				var left: int = food_qty - lost
+				if left > 0:
+					cargo["FOOD"] = left
+				else:
+					cargo.erase("FOOD")
+				info["decayed_food"] = lost
+			if lost < want_decay:
+				info["decay_clamped"] = true
+	# Record origin visit for contract provenance checks.
+	if contracts != null and contracts.has_active():
+		contracts.mark_origin_visited(docked_at)
 	info["docking_toll_due"] = toll_due
 	info["docking_toll"] = toll_paid
 	info["toll_baron"] = world.baron_at(docked_at) if world != null else ""
@@ -487,13 +520,18 @@ func interest_rate_bps() -> int:
 	return doomsday.interest_rate_bps_per_minute
 
 ## Borrow liquid CR against the corporation's doomsday debt principal (#137).
-## Adds amount to liquid cr and adds amount to doomsday principal debt.
+## Capped at LTV: max_principal = maxi(5000, net_worth() * 2).
+## Adds the borrowed amount to liquid cr and doomsday principal debt.
 ## Returns the actual amount borrowed.
 func borrow_cr(amount: int) -> int:
 	var borrow_amt := maxi(0, amount)
-	if borrow_amt == 0:
+	if borrow_amt == 0 or doomsday == null:
 		return 0
-	var added := doomsday.add_principal(borrow_amt)
+	var max_principal: int = maxi(5000, net_worth() * 2)
+	var headroom: int = maxi(0, max_principal - doomsday.principal_debt)
+	if headroom <= 0:
+		return 0
+	var added := doomsday.add_principal(mini(borrow_amt, headroom))
 	cr += added
 	return added
 
@@ -802,17 +840,20 @@ func _bank_corp(reason: String, lost: Dictionary, filings: int, p_next_seed: int
 	barons_broken_award = newly_broken
 	var corp_ticks: int = maxi(0, sim_clock.total_ticks - _corp_start_tick)
 	rounds_survived_award = int(corp_ticks / ticks_per_round) if ticks_per_round > 0 else 0
-	# The Rescue Project (#32): a win adds the rescue bonus, a collapse with phases built adds the
-	# per-phase consolation. A filing or a manual end pays neither (progress is Sol's, not the corp's).
+	# The Rescue Project (#32): a win (or sovereign buyout, #33) adds the rescue bonus and a Skeleton;
+	# a collapse with phases built adds the per-phase consolation. A filing or manual end pays neither.
 	rescue_severance_award = 0
 	consolation_severance_award = 0
 	if rescue != null:
-		if reason == "rescued" and rescue.is_complete():
+		if (reason == "rescued" and rescue.is_complete()) or reason == "sovereign_buyout":
 			rescue_severance_award = rescue.win_severance(int(doomsday.ticks_remaining / ticks_per_round) if ticks_per_round > 0 else 0)
 			profile.rescues_completed += 1
 			profile.skeletons += Commission.skeletons_per_rescue()
 		elif reason == "collapse":
 			consolation_severance_award = rescue.consolation_severance()
+	elif reason == "sovereign_buyout":
+		profile.rescues_completed += 1
+		profile.skeletons += Commission.skeletons_per_rescue()
 	var total_rescue: int = rescue_severance_award + sovereign_severance_award
 	severance_award = Parachutes.award_severance(profile, filings, peak_net_worth, barons_broken_award, rounds_survived_award, total_rescue, consolation_severance_award, Parachutes.apply_stat(modifiers, "severance_bps", Parachutes.BPS))
 	next_seed = p_next_seed
@@ -952,7 +993,7 @@ func accept_contract(contract_or_id) -> Dictionary:
 		if not bool(preview.get("ok", false)):
 			return preview
 		contracts = probe
-	var res: Dictionary = contracts.accept_contract(contract_or_id, get_current_round(), over)
+	var res: Dictionary = contracts.accept_contract(contract_or_id, get_current_round(), over, docked_at)
 	if bool(res.get("ok", false)):
 		contract_accepted.emit(res["contract"])
 	return res
@@ -1386,7 +1427,7 @@ func resolve_sovereign_debt_choke() -> bool:
 	if sovereign == null or not sovereign.can_debt_choke(cr, debt, has_debt_leverage()):
 		return false
 	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
-	var debt_relief: int = mini(debt, sovereign.debt_choke_leverage_debt if has_debt_leverage() else sovereign.debt_choke_required_debt)
+	var debt_relief: int = mini(debt, sovereign.debt_choke_required_debt)
 	var snap: Dictionary = snapshot()
 	snap["cr"] = cr - cost
 	if doomsday != null and debt_relief > 0:
@@ -1400,6 +1441,7 @@ func resolve_sovereign_debt_choke() -> bool:
 	cr -= cost
 	if doomsday != null and debt_relief > 0:
 		doomsday.principal_debt = maxi(0, doomsday.principal_debt - debt_relief)
+		doomsday._compounding_base = mini(doomsday._compounding_base, DoomsdayClock._sat_add(doomsday.principal_debt, doomsday.accrued_interest))
 	var award: int = sovereign.resolve(SovereignTakeover.STATUS_DEBT_CHOKED)
 	sovereign_severance_award = award
 	sovereign_resolved.emit(SovereignTakeover.STATUS_DEBT_CHOKED, award)

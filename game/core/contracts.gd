@@ -460,6 +460,8 @@ static func sanitize_contract(raw, prior_lapses: int = 0) -> Dictionary:
 		"lot_type": lot,
 		"status": status,
 	}
+	if d.has("origin_visited") and d["origin_visited"] is bool and bool(d["origin_visited"]):
+		norm["origin_visited"] = true
 	var tmpl: String = canonical_id(str(d.get("template_id", "")))
 	if tmpl != "":
 		norm["template_id"] = tmpl
@@ -744,7 +746,9 @@ func can_accept(contract_or_id, current_round: int = 0, run_over: bool = false) 
 
 ## Accepts an open contract offer (by ID from `available` or by Dictionary) into `active`.
 ## Returns {"ok": bool, "reason": String, "contract": Dictionary}; mutates nothing on failure.
-func accept_contract(contract_or_id, current_round: int = 0, run_over: bool = false) -> Dictionary:
+## When `current_station` is provided, `origin_visited` is true only if accepted at `origin`;
+## otherwise it stays false until `mark_origin_visited(origin)` is called post-accept.
+func accept_contract(contract_or_id, current_round: int = 0, run_over: bool = false, current_station: String = "") -> Dictionary:
 	var check: Dictionary = can_accept(contract_or_id, current_round, run_over)
 	if not bool(check["ok"]):
 		return check
@@ -762,6 +766,11 @@ func accept_contract(contract_or_id, current_round: int = 0, run_over: bool = fa
 	entry_dict["accepted_round"] = rnd
 	if int(entry_dict.get("posted_round", 0)) > int(entry_dict["deadline_round"]):
 		entry_dict["posted_round"] = int(entry_dict["deadline_round"])
+	var st: String = current_station.strip_edges().to_lower()
+	if st != "":
+		entry_dict["origin_visited"] = (st == str(entry_dict["origin"]))
+	else:
+		entry_dict["origin_visited"] = bool(entry_dict.get("origin_visited", false))
 	entry_dict["status"] = STATUS_ACTIVE
 	active.append(entry_dict)
 	return {
@@ -771,8 +780,22 @@ func accept_contract(contract_or_id, current_round: int = 0, run_over: bool = fa
 	}
 
 
-## Fulfills active contracts whose `destination` matches `station` and `deadline_round >= current_round`,
-## deducting delivered units from `cargo` in place.
+## Marks active contracts whose `origin` matches `station` as having visited their origin.
+## Returns the count of contracts newly marked.
+func mark_origin_visited(station: String) -> int:
+	var st: String = station.strip_edges().to_lower()
+	if st == "" or not Transit.STATIONS.has(st) or active.is_empty():
+		return 0
+	var marked: int = 0
+	for c in active:
+		if str(c.get("origin", "")) == st and not bool(c.get("origin_visited", false)):
+			c["origin_visited"] = true
+			marked += 1
+	return marked
+
+
+## Fulfills active contracts whose `destination` matches `station`, `origin_visited` is true,
+## and `deadline_round >= current_round`, deducting delivered units from `cargo` in place.
 ## By default (`allow_partial == false`), a contract fulfills when `cargo[commodity] >= qty_remaining`.
 ## When `allow_partial == true`, partial cargo delivers pro-rata (agora/contracts.py oversized haul parity).
 func fulfill_at_station(
@@ -796,7 +819,7 @@ func fulfill_at_station(
 	var rnd: int = clampi(current_round, 0, MAX_LOADED_ROUND)
 	var remaining_active: Array[Dictionary] = []
 	for c in active:
-		if str(c["destination"]) != st or int(c["deadline_round"]) < rnd:
+		if str(c["destination"]) != st or int(c["deadline_round"]) < rnd or not bool(c.get("origin_visited", false)):
 			remaining_active.append(c)
 			continue
 		var comm: String = str(c["commodity"])
@@ -914,6 +937,8 @@ static func _serialize_entry(c: Dictionary, forced_status: String) -> Dictionary
 		"lot_type": str(c.get("lot_type", LOT_STANDARD)),
 		"status": forced_status,
 	}
+	if bool(c.get("origin_visited", false)):
+		entry_out["origin_visited"] = true
 	var tmpl: String = canonical_id(str(c.get("template_id", "")))
 	if tmpl != "":
 		entry_out["template_id"] = tmpl

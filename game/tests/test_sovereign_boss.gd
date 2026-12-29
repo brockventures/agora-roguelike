@@ -193,6 +193,10 @@ func test_counter_strategy_privatize_and_victory() -> String:
 		return "expected is_sovereign_buyout() to be true"
 	if rc.end_reason != "sovereign_buyout":
 		return "expected end_reason 'sovereign_buyout', got '%s'" % rc.end_reason
+	if rc.rescue_severance_award <= 0:
+		return "expected finish_sovereign_buyout() to award rescue severance, got %d" % rc.rescue_severance_award
+	if rc.profile.rescues_completed != 1 or rc.profile.skeletons != 1:
+		return "expected rescues_completed=1 and skeletons=1 after sovereign buyout, got %d / %d" % [rc.profile.rescues_completed, rc.profile.skeletons]
 
 	return "ok"
 
@@ -493,4 +497,38 @@ func test_nationalized_end_run_order_and_pause_signals_and_post_end_interrupt() 
 	if not rc3.is_demo_completed() or not rc3.sim_clock.paused or not paused3.has(true):
 		return "_on_demo_limit_reached did not emit paused_changed(true): demo=%s paused=%s events=%s" % [str(rc3.is_demo_completed()), str(rc3.sim_clock.paused), str(paused3)]
 
+	return "ok"
+
+
+func test_debt_choke_leverage_preserves_relief_and_borrow_ltv_cap() -> String:
+	# 1. With has_debt_leverage() == true and 40,000 debt, relief must be the full 35,000 (not 20,000)
+	#    and doomsday._compounding_base must be reduced immediately.
+	var rc := _make_monopoly_rc(50000, 40000)
+	rc.open_rescue()
+	rc.profile.add_unlock("hostile_buyout_line")
+	if not rc.has_debt_leverage():
+		return "expected has_debt_leverage() == true"
+	if rc.doomsday._compounding_base != 40000:
+		return "expected initial _compounding_base 40000, got %d" % rc.doomsday._compounding_base
+	if not rc.resolve_sovereign_debt_choke():
+		return "expected resolve_sovereign_debt_choke() to succeed"
+	if rc.doomsday.principal_debt != 5000:
+		return "expected full 35k debt relief leaving 5000, got %d" % rc.doomsday.principal_debt
+	if rc.doomsday._compounding_base != 5000:
+		return "expected _compounding_base updated to 5000, got %d" % rc.doomsday._compounding_base
+
+	# 2. borrow_cr() LTV cap: max_principal = maxi(5000, net_worth() * 2).
+	var rc_low := RunController.new(null, SEED, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
+	rc_low.cr = 1000
+	var b_low: int = rc_low.borrow_cr(50000)
+	if b_low != 5000 or rc_low.doomsday.principal_debt != 5000 or rc_low.cr != 6000:
+		return "expected low-NW borrow capped at 5000 floor, got b=%d debt=%d cr=%d" % [b_low, rc_low.doomsday.principal_debt, rc_low.cr]
+	if rc_low.borrow_cr(1000) != 0:
+		return "expected additional borrow refused at LTV ceiling"
+
+	var rc_hi := RunController.new(null, SEED, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
+	rc_hi.cr = 10000
+	var b_hi: int = rc_hi.borrow_cr(50000)
+	if b_hi != 20000 or rc_hi.doomsday.principal_debt != 20000 or rc_hi.cr != 30000:
+		return "expected 10k-NW borrow capped at 20000 (2x NW), got b=%d debt=%d cr=%d" % [b_hi, rc_hi.doomsday.principal_debt, rc_hi.cr]
 	return "ok"

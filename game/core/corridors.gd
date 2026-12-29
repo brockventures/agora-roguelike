@@ -134,15 +134,16 @@ static func quote(rc: RunController, origin: String, dest: String, lane_id: Stri
 	var hold: Dictionary = hold_value(rc)
 	var w: Barons = rc.world
 	var desk: Piracy = _desk(w, rc, round_num)
-	var raid_min: int = min_hold_value()
-	# A bounty is secret until it is traced (the sidebar shows it only then): the card prices it in
-	# only once the player knows. The roll itself always stacks it.
+	var floor_v: int = min_hold_value()
+	# Base piracy rolls from min_hold_value() (500 CR). A bounty is secret until it is traced
+	# (the sidebar shows it only then): the card prices the +0.15 bonus in only once traced and
+	# only when hold value reaches bounty_min (raid_min_value). The roll itself always stacks it
+	# above bounty_min.
 	var contract: Dictionary = w.bounty_on_player(round_num) if w != null else {}
-	var priv: bool = not contract.is_empty() and int(contract.get("traced", 0)) > 0
-	if not contract.is_empty():
-		raid_min = maxi(raid_min, int(Rivals.settings(w)["raid_min_value"]))
+	var bounty_floor: int = maxi(floor_v, int(Rivals.settings(w)["raid_min_value"])) if w != null else floor_v
+	var priv: bool = not contract.is_empty() and int(contract.get("traced", 0)) > 0 and int(hold["value"]) >= bounty_floor
 	var piracy_bps: int = 0
-	if int(hold["value"]) >= raid_min and int(hold["value"]) > 0:
+	if int(hold["value"]) >= floor_v and int(hold["value"]) > 0:
 		var c: Dictionary = desk.chance(StationMarket.PLAYER_ID, origin, dest, bool(rate["belt"]), str(hold["commodity"]), int(rc.cargo.get(str(hold["commodity"]), 0)), false, round_num,
 			int(hold["value"]), not priv, 1.0, 0, 1.0, 0, false, "", piracy_odds_bps(rc, origin, dest, lane_id))
 		piracy_bps = int(roundf(float(c["odds"]) * float(BPS)))
@@ -214,33 +215,35 @@ static func _strip(rc: RunController, want: int, headroom: int) -> int:
 
 
 ## The departure's raid. Rolls Piracy.roll_departure on every departure with a hold worth at
-## least the floor (`piracy.min_hold_value`, or the bounty raid floor `raid_min_value` while a
-## privateer contract stands), on this lane's rated odds (perks included). A standing bounty
-## stacks its +0.15 through the desk's contracts exactly as before (#134). The demand is
-## auto-settled: pay the ransom when the player holds it and paying leaves the corp solvent,
-## else surrender cargo; both are clamped by the lethal guard so a raid never pushes the
-## corp into Chapter 11 on its own. Contract raid counts, traces and sponsor fines are
-## written back to the world's desk. `bounty_min` is the floor while a bounty stands.
+## least the base floor (`piracy.min_hold_value`), on this lane's rated odds (perks included).
+## A standing bounty stacks its +0.15 privateer bonus only when the hold is worth at least
+## `bounty_min` (`raid_min_value`), preventing 0% immunity for holds between `min_hold_value` and
+## `bounty_min`. The demand is auto-settled: pay the ransom when the player holds it and paying
+## leaves the corp solvent, else surrender cargo; both are clamped by the lethal guard so a raid
+## never pushes the corp into Chapter 11 on its own. Contract raid counts, traces and sponsor
+## fines are written back to the world's desk.
 ## Emits {kind: "rival_raid" (sponsored) or "corridor_raid", fleet, choice, ransom, qty_taken,
 ## commodity, value, station, clamped}.
 static func raid(w: Barons, rc: RunController, info: Dictionary, round_num: int, bounty_min: int, events: Array) -> void:
 	var origin: String = str(info.get("origin", ""))
 	var dest: String = str(info.get("destination", ""))
 	var lane_id: String = str(info.get("lane", ""))
-	var bounty: bool = not w.bounty_on_player(round_num).is_empty()
-	var floor_v: int = maxi(min_hold_value(), bounty_min) if bounty else min_hold_value()
+	var floor_v: int = min_hold_value()
 	var hold: Dictionary = hold_value(rc)
 	var value: int = int(hold["value"])
 	if value <= 0 or value < floor_v:
 		return
+	var bounty_row: Dictionary = w.bounty_on_player(round_num)
+	var apply_bounty: bool = not bounty_row.is_empty() and value >= maxi(floor_v, bounty_min)
 	var rate: Dictionary = rating(origin, dest, lane_id)
-	var sp: RivalFleet = w.rival(str(w.bounty_on_player(round_num).get("sponsor", "")))
-	var desk: Piracy = _desk(w, rc, round_num)
+	var sp: RivalFleet = w.rival(str(bounty_row.get("sponsor", ""))) if apply_bounty else null
+	var desk: Piracy = _desk(w if apply_bounty else null, rc, round_num)
 	var com: String = str(hold["commodity"])
 	var tid: String = "raid-%d-%s-%s" % [round_num, origin, dest]
 	var res = desk.roll_departure(tid, StationMarket.PLAYER_ID, origin, dest, bool(rate["belt"]), com, int(rc.cargo.get(com, 0)), false, round_num,
 		"", value, rc.get_total_cargo(), 1.0, 0, 1.0, 0, false, sp.cr if sp != null else null, 1.0, "", piracy_odds_bps(rc, origin, dest, lane_id))
-	w.desk().load_privateer_contracts(desk.privateer_contracts())
+	if apply_bounty:
+		w.desk().load_privateer_contracts(desk.privateer_contracts())
 	if not (res is Dictionary) or not bool(res.get("raided", false)):
 		return
 	var demand: Dictionary = res["demand"]

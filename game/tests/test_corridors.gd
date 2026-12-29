@@ -620,3 +620,44 @@ func test_bulkheads_applies_loss_size_factor_and_separate_delay_odds_bps() -> St
 			return "Bulkheads T2 did not reduce hull-breach cargo loss: base=%d t2=%d" % [lost0, lost2]
 		return "")
 	return "ok" if str(problem) == "" else str(problem)
+
+
+func test_bounty_does_not_grant_piracy_immunity_for_mid_value_holds() -> String:
+	var sd: int = _cool_seed("mars", "ceres")
+	var c := _ctx(sd)
+	var w: Barons = c["w"]
+	# FRAG: 60 -> 60 * 15 = 900 CR (between min_hold_value 500 and bounty_min 1500).
+	c["rc"].cargo = {"FRAG": 60}
+	var q_no_bounty: Dictionary = Corridors.quote(c["rc"], "mars", "ceres")
+	w.desk().hire(BLACKWATER, "player", 0, 20000)
+	var contract_id: String = str(w.bounty_on_player(0)["contract_id"])
+	w.mark_bounty_traced(contract_id)
+	var q_traced: Dictionary = Corridors.quote(c["rc"], "mars", "ceres")
+	if int(q_no_bounty["piracy_bps"]) <= 0:
+		return "expected positive base piracy odds at 900 CR hold, got %d" % int(q_no_bounty["piracy_bps"])
+	if int(q_traced["piracy_bps"]) != int(q_no_bounty["piracy_bps"]):
+		return "mid-value hold with traced bounty must roll base odds (%d), not %d" % [int(q_no_bounty["piracy_bps"]), int(q_traced["piracy_bps"])]
+
+	# Under min_hold_value (500 CR) remains 0%.
+	c["rc"].cargo = {"FRAG": 20}  # 300 CR
+	var q_low: Dictionary = Corridors.quote(c["rc"], "mars", "ceres")
+	if int(q_low["piracy_bps"]) != 0:
+		return "hold below 500 CR must remain 0%% piracy odds, got %d" % int(q_low["piracy_bps"])
+
+	# Live roll across seeds: a 900 CR hold with an active bounty still gets corridor_raids,
+	# never sponsored rival_raids, and the world's privateer contract stays intact.
+	var corridor_hits: int = 0
+	for s in range(1, 200):
+		var tc := _ctx(s)
+		var tw: Barons = tc["w"]
+		tw.desk().hire(BLACKWATER, "player", 0, 20000)
+		var t: Dictionary = _trip(tc, "ceres", {"FRAG": 60})
+		if not _kind(t["events"], "rival_raid").is_empty():
+			return "seed %d: 900 CR hold triggered sponsored rival_raid below bounty_min" % s
+		if tw.bounty_on_player(0).is_empty():
+			return "seed %d: corridor raid wiped world's privateer contract" % s
+		if not _kind(t["events"], "corridor_raid").is_empty():
+			corridor_hits += 1
+	if corridor_hits < 5:
+		return "expected base corridor raids on 900 CR holds with bounty, got only %d in 199" % corridor_hits
+	return "ok"

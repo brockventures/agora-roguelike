@@ -128,7 +128,7 @@ func test_accept_contract_validation_and_max_active_cap() -> String:
 func test_fulfill_at_station_full_and_partial_delivery() -> String:
 	var desk := Contracts.new()
 	var c1: Dictionary = Contracts.make_contract("ORE", 50, "ceres", "earth", 2000, 500, 10, "ore_earth")
-	if not bool(desk.accept_contract(c1, 2)["ok"]):
+	if not bool(desk.accept_contract(c1, 2, false, "ceres")["ok"]):
 		return "setup accept failed"
 
 	var hold: Dictionary = {"ORE": 65, "FUEL": 10}
@@ -154,7 +154,7 @@ func test_fulfill_at_station_full_and_partial_delivery() -> String:
 
 	# Exact cargo quantity erases key cleanly; oversized contract supports incremental allow_partial.
 	var heavy: Dictionary = Contracts.make_contract("MACHINERY", 120, "mars", "luna", 3600, 900, 15, "heavy_luna", 1, Contracts.LOT_OVERSIZED)
-	desk.accept_contract(heavy, 1)
+	desk.accept_contract(heavy, 1, false, "mars")
 	var trip1_hold: Dictionary = {"MACHINERY": 60}
 	var part_res: Dictionary = desk.fulfill_at_station("luna", trip1_hold, 6, true)
 	if int(part_res["count"]) != 0 or (part_res["partial"] as Array).size() != 1 or int(part_res["reward_cr"]) != 1800:
@@ -456,11 +456,14 @@ func test_orbital_hud_contract_deadline_telemetry_across_accept_fulfill_and_expi
 	if int(h_r6["active_contracts_count"]) != 1 or int(h_r6["nearest_contract_deadline"]) != 3:
 		return "at round 6 after c_r5 expiry expected count=1 nearest=3 (9-6), got %s" % str(h_r6)
 
-	# Fulfill final contract c_r9 at earth -> telemetry returns to count=0, nearest=-1.
+	# Fulfill final contract c_r9 at earth after visiting its origin (ceres) -> telemetry returns to count=0, nearest=-1.
 	rc.docked_at = "earth"
 	rc.cargo["ORE"] = 40
+	if int(rc.fulfill_at_station()["count"]) != 0:
+		return "c_r9 must not fulfill at earth before visiting ceres"
+	rc.contracts.mark_origin_visited("ceres")
 	if int(rc.fulfill_at_station()["count"]) != 1:
-		return "expected c_r9 fulfillment at earth"
+		return "expected c_r9 fulfillment at earth after visiting ceres"
 	var h_done: Dictionary = hud.get_header_telemetry()
 	var s_done: Dictionary = hud.get_sidebar_telemetry()
 	if int(h_done["active_contracts_count"]) != 0 or int(h_done["nearest_contract_deadline"]) != -1:
@@ -497,4 +500,68 @@ func test_same_round_dual_lapse_escalates_second_penalty_to_50_percent() -> Stri
 		return "RunController dual lapse penalty mismatch: res=%s cr=%d" % [str(rc_res), rc.cr]
 	if events.size() != 2 or int(events[0]["pen"]) != 250 or int(events[1]["pen"]) != 500:
 		return "contract_expired signal penalties mismatch: %s" % str(events)
+	return "ok"
+
+
+func test_zero_travel_origin_provenance_blocks_instant_arbitrage() -> String:
+	var rc := RunController.new(null, 233, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.docked_at = "earth"
+	rc.cr = 10000
+	rc.cargo = {"ORE": 50}
+	var k_arb: Dictionary = Contracts.make_contract("ORE", 40, "ceres", "earth", 2000, 500, 20, "k_arb")
+	var acc: Dictionary = rc.accept_contract(k_arb)
+	if not bool(acc.get("ok", false)) or bool(acc["contract"].get("origin_visited", false)):
+		return "contract accepted at destination must start with origin_visited=false: %s" % str(acc)
+
+	# Instant zero-travel fulfillment at destination must fail without consuming cargo or paying CR.
+	var blocked: Dictionary = rc.fulfill_at_station()
+	if int(blocked["count"]) != 0 or int(blocked["reward_cr"]) != 0 or int(rc.cargo.get("ORE", 0)) != 50 or rc.cr != 10000:
+		return "zero-travel fulfillment exploited destination arbitrage: %s cr=%d cargo=%s" % [str(blocked), rc.cr, str(rc.cargo)]
+
+	# Save/restore must keep origin_visited=false.
+	var cap1: Dictionary = RunSave.capture(rc, StationMarket.new(), Bags.new("t", null, 1))
+	var res1: Dictionary = RunSave.restore(_json(cap1))
+	if not bool(res1["ok"]):
+		return "restore failed: %s" % str(res1["error"])
+	var rc1: RunController = res1["controller"]
+	if bool(rc1.contracts.get_active("k_arb").get("origin_visited", false)):
+		return "save/restore forged origin_visited=true"
+	if int(rc1.fulfill_at_station()["count"]) != 0:
+		return "restored unvisited contract fulfilled at destination"
+
+	# Depart to origin (ceres) and arrive -> _arrive() marks origin_visited=true.
+	if not bool(rc1.depart("ceres")["ok"]):
+		return "depart to ceres failed"
+	rc1._arrive()
+	if not bool(rc1.contracts.get_active("k_arb").get("origin_visited", false)):
+		return "arriving at origin did not mark origin_visited=true"
+
+	# Save/restore must preserve origin_visited=true.
+	var cap2: Dictionary = RunSave.capture(rc1, StationMarket.new(), Bags.new("t", null, 1))
+	var res2: Dictionary = RunSave.restore(_json(cap2))
+	if not bool(res2["ok"]):
+		return "restore after origin visit failed: %s" % str(res2["error"])
+	var rc2: RunController = res2["controller"]
+	if not bool(rc2.contracts.get_active("k_arb").get("origin_visited", false)):
+		return "save/restore dropped origin_visited=true"
+
+	# Return to destination (earth) and fulfill cleanly.
+	if not bool(rc2.depart("earth")["ok"]):
+		return "depart to earth failed"
+	rc2._arrive()
+	var cr_before: int = rc2.cr
+	var ok_ful: Dictionary = rc2.fulfill_at_station()
+	if int(ok_ful["count"]) != 1 or int(ok_ful["reward_cr"]) != 2000 or rc2.cr != cr_before + 2000 or int(rc2.cargo.get("ORE", 0)) != 10:
+		return "legitimate round-trip fulfillment failed: %s" % str(ok_ful)
+
+	# Direct unit test: accepting at origin allows immediate fulfillment on arrival at destination.
+	var desk := Contracts.new()
+	var k_legit: Dictionary = Contracts.make_contract("FOOD", 20, "earth", "luna", 1000, 250, 10, "k_legit")
+	var acc_orig: Dictionary = desk.accept_contract(k_legit, 0, false, "earth")
+	if not bool(acc_orig["contract"].get("origin_visited", false)):
+		return "contract accepted at origin must have origin_visited=true"
+	var h: Dictionary = {"FOOD": 20}
+	var leg_res: Dictionary = desk.fulfill_at_station("luna", h, 2)
+	if int(leg_res["count"]) != 1 or int(leg_res["reward_cr"]) != 1000 or not h.is_empty():
+		return "origin-accepted contract failed fulfillment at destination: %s" % str(leg_res)
 	return "ok"

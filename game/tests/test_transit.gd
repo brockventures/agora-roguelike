@@ -294,3 +294,62 @@ func test_transit_simulation_ticks() -> String:
 	if ticks_5 != 10:
 		return "expected 10 ticks (2 rounds * 5 sub-ticks), got %d" % ticks_5
 	return "ok"
+
+func test_run_controller_arrival_food_decay_bulkheads_and_lethal_guard() -> String:
+	# 1. Belt route (earth -> ceres, 3 rounds): 100 FOOD loses 15 units on arrival.
+	var rc := RunController.new(null, 238, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.cr = 10000
+	rc.docked_at = "earth"
+	rc.cargo = {"FOOD": 100}
+	var arrived_info: Array = []
+	rc.transit_arrived.connect(func(info: Dictionary): arrived_info.append(info))
+	if not bool(rc.depart("ceres")["ok"]):
+		return "depart earth->ceres failed"
+	rc._arrive()
+	if int(rc.cargo.get("FOOD", 0)) != 85:
+		return "expected 85 FOOD after 3-round belt arrival (15 decayed), got %d" % int(rc.cargo.get("FOOD", 0))
+	if arrived_info.is_empty() or int(arrived_info[0].get("decayed_food", 0)) != 15:
+		return "expected transit_arrived decayed_food=15, got %s" % str(arrived_info)
+
+	# 2. Inner route (earth -> mars): 0 decay.
+	var rc_inner := RunController.new(null, 238, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc_inner.cr = 10000
+	rc_inner.docked_at = "earth"
+	rc_inner.cargo = {"FOOD": 100}
+	if not bool(rc_inner.depart("mars")["ok"]):
+		return "depart earth->mars failed"
+	rc_inner._arrive()
+	if int(rc_inner.cargo.get("FOOD", 0)) != 100:
+		return "inner route must not decay FOOD, got %d" % int(rc_inner.cargo.get("FOOD", 0))
+
+	# 3. Bulkheads T2 scales decay by loss_size_bps (7000 bps -> 15 * 7000 / 10000 = 10 lost).
+	var rc_bh := RunController.new(null, 238, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc_bh.cr = 10000
+	rc_bh.docked_at = "earth"
+	rc_bh.cargo = {"FOOD": 100}
+	rc_bh.upgrades = Upgrades.new()
+	rc_bh.upgrades.record_purchase(Upgrades.ID_BULKHEADS, 0)
+	rc_bh.upgrades.record_purchase(Upgrades.ID_BULKHEADS, 35)
+	if not bool(rc_bh.depart("ceres")["ok"]):
+		return "depart with bulkheads failed"
+	rc_bh._arrive()
+	if int(rc_bh.cargo.get("FOOD", 0)) != 90:
+		return "expected 90 FOOD with Bulkheads T2 (10 decayed), got %d" % int(rc_bh.cargo.get("FOOD", 0))
+
+	# 4. Lethal headroom clamps arrival FOOD decay so spoilage never forces Chapter 11 alone.
+	var rc_tight := RunController.new(null, 238, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc_tight.cr = 100
+	rc_tight.docked_at = "earth"
+	rc_tight.cargo = {"FOOD": 100}
+	var tight_info: Array = []
+	rc_tight.transit_arrived.connect(func(info: Dictionary): tight_info.append(info))
+	if not bool(rc_tight.depart("ceres")["ok"]):
+		return "tight depart failed"
+	var liq: int = int(rc_tight.assess()["liquidation_value"])
+	rc_tight.doomsday.principal_debt = liq  # 0 headroom
+	rc_tight._arrive()
+	if int(rc_tight.cargo.get("FOOD", 0)) != 100 or bool(rc_tight.assess()["insolvent"]):
+		return "lethal guard failed to clamp FOOD decay: food=%d insolvent=%s" % [int(rc_tight.cargo.get("FOOD", 0)), str(rc_tight.assess()["insolvent"])]
+	if tight_info.is_empty() or not bool(tight_info[0].get("decay_clamped", false)):
+		return "expected decay_clamped=true on zero headroom arrival: %s" % str(tight_info)
+	return "ok"
