@@ -485,3 +485,45 @@ func test_enforcement_commission_stage_roundtrip_no_drift_or_false_transition() 
 	if not transitions.is_empty():
 		return "false stage transition on tick 1 after Enforcement restore: %s" % str(transitions)
 	return "ok"
+
+
+func test_continue_saved_run_applies_newly_purchased_perks_from_profile() -> String:
+	var st := _store()
+	var main := MainScene.new()
+	main.enable_persistence(st)
+	main.start_new_run(267)
+	var base_burn: int = main.controller.doomsday.base_burn_per_second
+	# Advance to round 1 so both run_slot_0.json and profile.json are written with no perks.
+	var guard: int = 0
+	while main.controller.get_current_round() < 1 and guard < 100:
+		main.loop.advance(0.25)
+		guard += 1
+	if not st.has_run():
+		_cleanup(st)
+		main.free()
+		return "round advance did not autosave run"
+	# Simulate perks bought and saved to profile.json after the last run autosave.
+	var newer: MetaProfile = st.load_profile()
+	newer.add_unlock("fuel_hedge")
+	newer.add_unlock("corporate_shielding")
+	newer.first_run_lift_granted = true
+	st.save_profile(newer)
+	var main2 := MainScene.new()
+	main2.enable_persistence(st)
+	var resumed: bool = main2.continue_saved_run()
+	var disc: int = main2.controller.fuel_discount_bps() if resumed else -1
+	var burn_bps: int = main2.controller.doomsday.burn_per_second_bps if resumed else -1
+	var lift_flag: bool = main2.controller.profile.first_run_lift_granted if resumed else false
+	var has_perk_mod: bool = main2.controller.perk_modifiers.has("fuel_discount_bps") if resumed else false
+	_cleanup(st)
+	main.free()
+	main2.free()
+	if not resumed:
+		return "continue_saved_run returned false"
+	if disc != 1000 or not has_perk_mod:
+		return "continue_saved_run did not apply newly purchased fuel_hedge: disc=%d has_mod=%s" % [disc, str(has_perk_mod)]
+	if burn_bps <= 0 or burn_bps >= base_burn * Parachutes.BPS:
+		return "continue_saved_run did not apply newly purchased corporate_shielding: burn_bps=%d base=%d" % [burn_bps, base_burn]
+	if not lift_flag:
+		return "continue_saved_run did not keep first_run_lift_granted from profile.json"
+	return "ok"

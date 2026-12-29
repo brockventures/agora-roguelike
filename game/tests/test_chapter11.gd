@@ -347,3 +347,30 @@ func test_insolvency_grace_ticks_do_not_grant_food_spoilage_immunity() -> String
 	if arrived_info.is_empty() or int(arrived_info[0].get("decayed_food", 0)) != 15 or bool(arrived_info[0].get("decay_clamped", false)):
 		return "unexpected arrival decay info during grace ticks: %s" % str(arrived_info)
 	return "ok"
+
+
+func test_file_bankruptcy_mid_transit_resets_transit_and_docks_corp2() -> String:
+	var rc := RunController.new(null, 267, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
+	rc.cr = 10000
+	rc.docked_at = "earth"
+	var dep: Dictionary = rc.depart("mars")
+	if not bool(dep.get("ok", false)) or not rc.is_in_transit() or rc.docked_at != "":
+		return "setup: expected ship in transit, dep=%s" % str(dep)
+	rc.doomsday.add_principal(500000)
+	rc.pending_bankruptcy = true
+	var rep: Dictionary = rc.file_bankruptcy()
+	if rep.is_empty():
+		return "mid-transit filing did not run"
+	if rc.is_in_transit() or not rc.transit.is_empty():
+		return "mid-transit Chapter 11 stranded Corp #2 in flight: transit=%s" % str(rc.transit)
+	if not (rc.docked_at in Transit.STATIONS) or rc.docked_at != Transit.STATIONS[0]:
+		return "expected Corp #2 docked at %s, got '%s'" % [Transit.STATIONS[0], rc.docked_at]
+	# Already-docked filing at a valid station keeps that station.
+	rc.docked_at = "mars"
+	rc.doomsday.add_principal(500000)
+	rc.pending_bankruptcy = true
+	if rc.file_bankruptcy().is_empty():
+		return "docked filing did not run"
+	if rc.docked_at != "mars" or not rc.transit.is_empty():
+		return "expected docked station 'mars' preserved, got '%s'" % rc.docked_at
+	return "ok"

@@ -1632,7 +1632,10 @@ func reassess() -> bool:
 
 ## Re-apply the permanent base with the policies as they stand now (idempotent).
 func _refresh_modifiers() -> void:
-	apply_modifiers(perk_modifiers)
+	if not _modifiers_explicit and profile != null:
+		apply_modifiers(_derive_modifiers(profile))
+	else:
+		apply_modifiers(perk_modifiers)
 
 ## perk_modifiers stacked with held policies, active macro regime, and post-win mandate.
 ## When none are active: a plain copy, identical to the pre-policy dictionary.
@@ -1990,6 +1993,9 @@ func file_bankruptcy() -> Dictionary:
 	ships = (new_run["ships"] as Array).duplicate(true)
 	if hull_id != DEFAULT_HULL_ID:
 		apply_hull(hull_id)
+	transit = {}
+	if not (docked_at in Transit.STATIONS):
+		docked_at = Transit.STATIONS[0]
 	pending_bankruptcy = false
 	_monopoly_signalled = false
 	sim_clock.accumulator = 0.0

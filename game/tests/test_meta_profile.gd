@@ -104,3 +104,33 @@ func test_from_dict_sanitises_commission_fields() -> String:
 	if q.consultants != ["press"]:
 		return "consultants should sanitise to [press], got %s" % str(q.consultants)
 	return "ok"
+
+func test_first_run_lift_granted_roundtrip_and_restart_guard() -> String:
+	var p := MetaProfile.new()
+	if p.first_run_lift_granted:
+		return "first_run_lift_granted should default to false"
+	if p.to_dict().has("first_run_lift_granted"):
+		return "default profile must omit first_run_lift_granted"
+	# Backward compatibility: missing key and hostile non-bool types default to false.
+	if MetaProfile.from_dict({}).first_run_lift_granted:
+		return "missing key must default to false"
+	for bad in ["true", 1, null, []]:
+		if MetaProfile.from_dict({"first_run_lift_granted": bad}).first_run_lift_granted:
+			return "hostile first_run_lift_granted value %s must become false" % str(bad)
+	# First Onboarding instance grants lift and persists flag on profile.
+	var ob1 := Onboarding.new(AccessibilitySettings.new())
+	var lift1: int = ob1.apply_first_run_severance_lift(p, 40)
+	if lift1 != 60 or not p.first_run_lift_granted or p.severance_points != 60:
+		return "expected lift 60 and flag true: lift=%d flag=%s sp=%d" % [lift1, str(p.first_run_lift_granted), p.severance_points]
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(p.to_dict()))
+	if not bool(saved.get("first_run_lift_granted", false)):
+		return "to_dict missing first_run_lift_granted=true: %s" % str(saved)
+	var p2 := MetaProfile.from_dict(saved)
+	if not p2.first_run_lift_granted:
+		return "from_dict lost first_run_lift_granted"
+	# Simulated app restart: fresh Onboarding on Run 1 must not double-grant.
+	var ob2 := Onboarding.new(AccessibilitySettings.new())
+	var lift2: int = ob2.apply_first_run_severance_lift(p2, 20)
+	if lift2 != 0 or p2.severance_points != 60:
+		return "fresh Onboarding after restart double-granted lift: lift=%d sp=%d" % [lift2, p2.severance_points]
+	return "ok"

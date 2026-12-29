@@ -407,12 +407,13 @@ func first_run_severance_lift(awarded: int) -> int:
 ## Applies the one-time Run-1 Severance floor lift onto `profile`.
 ## Returns the extra Severance granted (0 when already >= floor or on Run 2+).
 func apply_first_run_severance_lift(profile: MetaProfile, awarded: int) -> int:
-	if profile == null:
+	if profile == null or profile.first_run_lift_granted:
 		return 0
 	var lift: int = first_run_severance_lift(awarded)
 	if lift <= 0:
 		return 0
 	_first_run_lift_granted = true
+	profile.first_run_lift_granted = true
 	profile.severance_points += lift
 	return lift
 

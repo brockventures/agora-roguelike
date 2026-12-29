@@ -513,3 +513,27 @@ func test_mandate_unlock_application_and_severance_boost() -> String:
 	if rt.active_mandate != "redline_sol":
 		return "active_mandate did not survive roundtrip"
 	return "ok"
+
+
+func test_refresh_modifiers_rederives_from_profile_unless_explicit() -> String:
+	var rc := _rc(0, 36000, 100, 200)
+	if rc.fuel_discount_bps() != 0:
+		return "expected 0 fuel discount initially"
+	var newer := MetaProfile.new()
+	newer.add_unlock("fuel_hedge")
+	newer.add_unlock("corporate_shielding")
+	var base_burn: int = rc.doomsday.base_burn_per_second
+	rc.profile = newer
+	rc._refresh_modifiers()
+	if rc.fuel_discount_bps() != 1000 or not rc.perk_modifiers.has("fuel_discount_bps"):
+		return "_refresh_modifiers did not re-derive fuel_hedge: disc=%d perk=%s" % [rc.fuel_discount_bps(), str(rc.perk_modifiers)]
+	if rc.doomsday.burn_per_second_bps <= 0 or rc.doomsday.burn_per_second_bps >= base_burn * Parachutes.BPS:
+		return "_refresh_modifiers did not apply corporate_shielding burn reduction: bps=%d base=%d" % [rc.doomsday.burn_per_second_bps, base_burn]
+	# Explicit-modifier runs keep their explicit perk_modifiers instead of re-deriving.
+	var explicit := {"fuel_discount_bps": {"add": 777, "mul_bps": 10000}}
+	var rc_exp := RunController.new(MetaProfile.new(), 42, DoomsdayClock.new(36000, 0, 0, 0), explicit)
+	rc_exp.profile = newer
+	rc_exp._refresh_modifiers()
+	if rc_exp.fuel_discount_bps() != 777 or rc_exp.perk_modifiers != explicit:
+		return "explicit modifiers overwritten by _refresh_modifiers: disc=%d perk=%s" % [rc_exp.fuel_discount_bps(), str(rc_exp.perk_modifiers)]
+	return "ok"

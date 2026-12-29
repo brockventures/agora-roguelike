@@ -31,6 +31,9 @@ var unlocked_hulls: Array[String] = []
 var selected_hull: String = DEFAULT_HULL
 ## Runs (corps) finished under this profile, bumped when a corp ends.
 var runs_completed: int = 0
+## One-time Run-1 Severance floor lift persisted across app restarts (#267).
+## Saved only when true so existing profiles hash identically.
+var first_run_lift_granted: bool = false
 
 func add_patent(id: String) -> bool:
 	return _add(patents, id)
@@ -95,6 +98,8 @@ func to_dict() -> Dictionary:
 		out["unlocked_hulls"] = unlocked_hulls.duplicate()
 	if selected_hull != "" and selected_hull != DEFAULT_HULL:
 		out["selected_hull"] = selected_hull
+	if first_run_lift_granted:
+		out["first_run_lift_granted"] = true
 	return out
 
 static func from_dict(d: Dictionary) -> MetaProfile:
@@ -122,6 +127,8 @@ static func from_dict(d: Dictionary) -> MetaProfile:
 			p.unlocked_hulls.append(norm_h)
 	var sel_raw: String = str(d.get("selected_hull", DEFAULT_HULL)).strip_edges().to_upper().replace(" ", "_")
 	p.selected_hull = sel_raw if p.has_hull(sel_raw) else DEFAULT_HULL
+	var frlg = d.get("first_run_lift_granted", false)
+	p.first_run_lift_granted = frlg if frlg is bool else false
 	return p
 
 static func _sanitise_ids(raw) -> Array[String]:
