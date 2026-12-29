@@ -968,6 +968,9 @@ func _resolve_child_nodes() -> void:
 			card_panel = hud_container.get_node("CardPanel") as Panel
 		if ticker_panel == null and hud_container.has_node("TickerPanel"):
 			ticker_panel = hud_container.get_node("TickerPanel") as Panel
+		for clip_p in [sidebar_panel, ticket_panel, card_panel, ticker_panel]:
+			if clip_p != null:
+				clip_p.clip_contents = true
 	if chrome_view != null:
 		if header_panel != null:
 			chrome_view.header_panel = header_panel
@@ -1660,10 +1663,10 @@ func scaled_size(base: int) -> int:
 ## for `key`. The readouts refresh every frame; a section re-lays out only when it changed.
 var _sig: Dictionary = {}
 func _changed(key: String, value: Variant) -> bool:
-	var s: String = var_to_str(value)
-	if _sig.get(key, "") == s:
+	var h: int = hash(value)
+	if _sig.has(key) and int(_sig[key]) == h:
 		return false
-	_sig[key] = s
+	_sig[key] = h
 	return true
 
 
@@ -2475,7 +2478,10 @@ static func _toast_kind_style(kind: String) -> Array:
 
 
 func _refresh_toasts() -> void:
-	chrome_view.refresh_toasts(_modal_has_focus(), settings.text_scale, settings.reduced_motion)
+	var anchor_top: float = HudChromeView.TOAST_TOP
+	if fleet_panel != null and fleet_panel.visible:
+		anchor_top = maxf(fleet_panel.position.y + fleet_panel.size.y + 6.0, HudLayout.CARD_RECT.position.y)
+	chrome_view.refresh_toasts(_modal_has_focus(), settings.text_scale, settings.reduced_motion, anchor_top)
 
 
 # --- Focus frames ---

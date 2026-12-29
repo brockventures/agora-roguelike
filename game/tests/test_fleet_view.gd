@@ -820,3 +820,67 @@ func test_fleet_panel_2d_section_ochre_highlights_and_ticket_prompts() -> String
 	if bottom > ticker_top:
 		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
 	return "ok"
+
+
+func test_fleet_panel_clip_contents_status_bounds_and_toast_clearance() -> String:
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	var scene := _scene([
+		{"id": "h0", "hull_value_cr": 0, "archetype": "SCRAP_BARGE", "hull_pct": 82, "shield_pct": 35},
+		{"id": "h1", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 100, "shield_pct": 90},
+		{"id": "h2", "hull_value_cr": 0, "archetype": "FREIGHTER", "hull_pct": 64, "shield_pct": 50},
+	])
+	scene.settings.text_scale = 1.3
+	scene.apply_text_scale()
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 50000
+	rc.cargo = {"ORE": 15, "FUEL": 8, "FOOD": 4}
+	rc.attach_contracts()
+	rc.docked_at = "mars"
+	rc.contracts.post_offer({"id": "c_ps", "origin": "mars", "destination": "ceres", "commodity": "MACHINERY", "qty": 4, "reward_cr": 1100, "deadline_round": 12}, 0)
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.upgrade_cursor = 2
+	scene._refresh_readouts()
+
+	var bad: Array[String] = []
+	if not scene.fleet_panel.clip_contents:
+		bad.append("FleetPanel.clip_contents must be true")
+	var fp_rect: Rect2 = Rect2(scene.fleet_panel.position, scene.fleet_panel.size)
+	var hulls: Array = scene._fleet["hulls"]
+	for i in hulls.size():
+		var st: Label = hulls[i]["status"]
+		if not st.visible:
+			continue
+		if st.vertical_alignment != VERTICAL_ALIGNMENT_TOP or not st.clip_text:
+			bad.append("FleetStatus%d must use VERTICAL_ALIGNMENT_TOP and clip_text=true" % i)
+		if st.position.y < 0.0 or st.position.y + st.size.y > scene.fleet_panel.size.y + 0.5:
+			bad.append("FleetStatus%d Y %.1f..%.1f escapes FleetPanel height %.1f" % [i, st.position.y, st.position.y + st.size.y, scene.fleet_panel.size.y])
+		var chip: HudKit.Plate = hulls[i]["tag"]
+		var chip_lbl: Label = chip.get_meta("text")
+		if chip_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			bad.append("FleetArch%d_text wrapped to multiple lines under pseudo-130%%" % i)
+	if fp_rect.end.y > scene.ticker_panel.position.y + 0.5:
+		bad.append("FleetPanel bottom %.1f overlaps TickerPanel %.1f" % [fp_rect.end.y, scene.ticker_panel.position.y])
+
+	# Push toasts while FleetPanel is visible -> none may occlude Drydock / FleetPanel.
+	scene.toasts.push(ToastTray.KIND_FILLED, "BUY 50 ORE @ 100.0")
+	scene.toasts.push(ToastTray.KIND_REJECTED, "Drydock upgrade locked until round 10")
+	scene.toasts.push(ToastTray.KIND_INFO, "Ceres convoy delayed by solar squall")
+	scene._refresh_readouts()
+	var shown_toasts: int = 0
+	for row in scene._toast_rows:
+		var host: Control = row["host"]
+		if not host.visible:
+			continue
+		shown_toasts += 1
+		var t_rect := Rect2(host.position, host.size)
+		if t_rect.intersects(fp_rect):
+			bad.append("visible toast %s intersects FleetPanel %s" % [str(t_rect), str(fp_rect)])
+		if t_rect.end.y > HudLayout.VIEWPORT.y + 0.5:
+			bad.append("visible toast bottom %.1f exceeds viewport height %.1f" % [t_rect.end.y, HudLayout.VIEWPORT.y])
+	if shown_toasts == 0:
+		bad.append("expected at least one visible toast when checking Drydock clearance")
+
+	scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

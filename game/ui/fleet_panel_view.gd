@@ -8,8 +8,8 @@ extends RefCounted
 const FLEET_ROWS: int = 3
 const CONTRACT_ROWS: int = 4
 const MAX_ACTIVE_CONTRACT_ROWS: int = 2
-const FLEET_LIST_W: float = 310.0
-const FLEET_DETAIL_W: float = 362.0
+const FLEET_LIST_W: float = 360.0
+const FLEET_DETAIL_W: float = 350.0
 const FLEET_GAP: float = 16.0
 const PAPER_TEXT_COLOR := HudTheme.INK
 const FLEET_ARCH_TONES: Dictionary = {
@@ -23,7 +23,7 @@ const FLEET_ARCH_TONES: Dictionary = {
 var panel: Panel = null
 var nodes: Dictionary = {}
 var _kit: HudKit = null
-var _sig: String = ""
+var _sig: Array = []
 var _hull_first: int = 0
 
 
@@ -32,6 +32,7 @@ func build(parent: Control, kit: HudKit) -> Panel:
 	var p := Panel.new()
 	p.name = "FleetPanel"
 	HudTheme.style_panel(p, "SidebarPanel")
+	p.clip_contents = true
 	p.position = HudLayout.FLEET_RECT.position
 	p.size = HudLayout.FLEET_RECT.size
 	parent.add_child(p)
@@ -46,12 +47,19 @@ func build(parent: Control, kit: HudKit) -> Panel:
 	for i in FLEET_ROWS:
 		var bg: HudKit.Plate = kit.plate(p, Rect2(), HudTheme.OCHRE, HudTheme.INK, 3.0)
 		bg.shadow = true
+		var arch_chip: HudKit.Plate = kit.tag(p, "FleetArch%d" % i)
+		var arch_lbl: Label = arch_chip.get_meta("text")
+		arch_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		arch_lbl.clip_text = true
+		var st_lbl: Label = kit.label(p, "FleetStatus%d" % i, HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK)
+		st_lbl.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		st_lbl.clip_text = true
 		hulls.append({
 			"bg": bg,
 			"marker": kit.label(p, "FleetMarker%d" % i, HudTheme.ROLE_READOUT, 14, PAPER_TEXT_COLOR),
 			"name": kit.label(p, "FleetHull%d" % i, HudTheme.ROLE_TITLE, 17, PAPER_TEXT_COLOR),
-			"tag": kit.tag(p, "FleetArch%d" % i),
-			"status": kit.label(p, "FleetStatus%d" % i, HudTheme.ROLE_LABEL, 12, HudTheme.TEAL_DARK),
+			"tag": arch_chip,
+			"status": st_lbl,
 			"cargo": kit.label(p, "FleetHold%d" % i, HudTheme.ROLE_READOUT, 15, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
 		})
 	nodes["hulls"] = hulls
@@ -160,11 +168,10 @@ static func meter_color(pct: int, base: Color) -> Color:
 	return Palette.ask_color() if pct < 35 else base
 
 
-func _changed(value: Variant) -> bool:
-	var s: String = var_to_str(value)
-	if _sig == s:
+func _changed(value: Array) -> bool:
+	if _sig == value:
 		return false
-	_sig = s
+	_sig = value
 	return true
 
 
@@ -209,12 +216,27 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 		var sd_p: Dictionary = sd_pos_raw[sd_i]
 		sd_sel_sig = [sd_p.get("id", ""), sd_p.get("commodity", ""), sd_p.get("qty", 0), sd_p.get("entry_price", 0), sd_p.get("unrealized_pnl_cr", 0)]
 	var short_sig: Array = [sd.get("open_count", 0), sd.get("unrealized_pnl_cr", 0), sd.get("remaining_units", 0), sd.get("can_open", false), sd.get("can_cover", false), sd.get("commodity", ""), sd_sel_sig]
-	var hull_sig: Array = [hs.get("cursor", 0), hs.get("selected_hull", ""), hs.get("active_hull", ""), hs.get("severance_points", 0), hs.get("focused_hull", {})]
+	var ship_sig: Array = []
+	for s in rc.ships:
+		if s is Dictionary:
+			var sd_s: Dictionary = s
+			ship_sig.append([str(sd_s.get("id", "")), int(sd_s.get("hull_value_cr", 0)), str(sd_s.get("archetype", "")), int(sd_s.get("hull_pct", -1)), int(sd_s.get("shield_pct", -1)), bool(sd_s.get("auxiliary", false)), str(sd_s.get("role", ""))])
+		else:
+			ship_sig.append(str(s))
+	var status_sig: Array = [str(status.get("state", "")), str(status.get("station", "")), str(status.get("destination", "")), int(status.get("eta_rounds", 0))]
+	var cd_sig: Array = [bool(cd.get("can_borrow", false)), bool(cd.get("can_service", false)), int(cd.get("borrow_amount", 0)), int(cd.get("service_amount", 0)), int(cd.get("borrow_step", 0)), int(cd.get("total_debt", 0)), int(cd.get("headroom", 0))]
+	var fence_sig: Array = []
+	for lot in fence_lots:
+		fence_sig.append([str(lot.get("id", "")), str(lot.get("commodity", "")), int(lot.get("qty", 0)), int(lot.get("unit_price_cr", 0))])
+	var ob_sig: Array = [bool(ob_info.get("active", false)), int(ob_info.get("fuel_units", 0)), int(ob_info.get("hull_pct", 0)), bool(ob_info.get("can_fuel", false)), bool(ob_info.get("can_hull", false))]
+	var fh: Dictionary = hs.get("focused_hull", {})
+	var fh_sig: Array = [str(fh.get("id", "")), bool(fh.get("unlocked", true)), bool(fh.get("selected", true)), bool(fh.get("can_unlock", false)), int(fh.get("unlock_cost", 0))]
+	var hull_sig: Array = [hs.get("cursor", 0), hs.get("selected_hull", ""), hs.get("active_hull", ""), hs.get("severance_points", 0), (hs.get("hulls", []) as Array).size(), fh_sig]
 	var contract_badge: String = contract_binding_badge() if not station_offers.is_empty() else ""
 	var fleet_section: int = loop.fleet_section
 	var ctr_cursor: int = clampi(loop.contract_cursor, 0, maxi(0, station_offers.size() - 1))
 	var cr_cursor: int = clampi(loop.credit_cursor, 0, 1)
-	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, cd, fence_lots, ob_info, regime_info, mandate_info, short_sig, hull_sig, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale]):
+	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale]):
 		return
 
 	var p: Panel = panel
@@ -359,7 +381,24 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 		cg.text = (tr("FLEET_HOLD_VALUE") % [rc.get_total_cargo(), rc.cargo_capacity]) if idx == 0 else tr("FLEET_NO_HOLD")
 		_kit.fit_text(cg, cg.text, hold_w)
 		var chip_text: String = role_label(str((ship as Dictionary).get("role", RunController.WINGMAN_ROLE_ESCORT))) if is_aux else FleetView.archetype_label(ship)
-		_kit.set_tag(chip, chip_text, tone[0], tone[1], maxf(84.0, lw - 28.0 - _kit.natural_width(nm, nm.text) - 6.0 - hold_w - 14.0))
+		var cg_used_w: float = hold_w if idx == 0 else minf(hold_w, maxf(18.0, _kit.natural_width(cg, cg.text) + 4.0))
+		var chip_max_w: float = maxf(84.0, lw - 28.0 - _kit.natural_width(nm, nm.text) - 6.0 - cg_used_w - 14.0)
+		_kit.set_tag(chip, chip_text, tone[0], tone[1], chip_max_w)
+		var chip_lbl: Label = chip.get_meta("text")
+		if chip_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			# Prevent 2-line wrapping inside FleetArch chips under narrow/pseudo-130% rows.
+			chip_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+			chip_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			chip_lbl.clip_text = true
+			HudKit.refresh_theme(chip_lbl)
+			chip.size = Vector2(chip_max_w, HudKit.line_height(chip_lbl) + 4.0)
+			chip_lbl.position = Vector2.ZERO
+			chip_lbl.size = chip.size
+			chip.queue_redraw()
+		st.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		st.clip_text = true
+		# Set width before fit_text so Godot never wraps against zero width.
+		st.size.x = status_w
 		_kit.fit_text(st, where, status_w)
 		var sth: float = HudKit.wrapped_height(st, st.text, status_w) if st.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(st)
 		var pad_v: float = 0.0 if tight else 3.0

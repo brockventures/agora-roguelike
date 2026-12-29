@@ -1685,3 +1685,50 @@ func test_chunk2_fleet_and_route_card_fit_at_every_text_scale() -> String:
 	if judged < 120:
 		return "judged only %d chunk2 labels" % judged
 	return "ok" if bad.is_empty() else "chunk2 overflows (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]
+
+
+func test_130_wordmark_visible_and_ladder_depth_at_least_three() -> String:
+	var bad: Array[String] = []
+	Loc.set_locale(Loc.LOCALE_EN)
+	var scene := _scene()
+	scene.settings.text_scale = 1.3
+	scene.apply_text_scale()
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+
+	if not scene.wordmark_label.visible or scene.wordmark_label.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		bad.append("EN 1.3x wordmark hidden or wrapped (vis=%s wrap=%d)" % [str(scene.wordmark_label.visible), int(scene.wordmark_label.autowrap_mode)])
+	var lb: Label = scene._hdr["lb"]
+	if scene.wordmark_label.position.x + scene.wordmark_label.size.x > lb.position.x:
+		bad.append("EN 1.3x wordmark (end %.1f) overlaps LB (x %.1f)" % [scene.wordmark_label.position.x + scene.wordmark_label.size.x, lb.position.x])
+	var k_en: int = int(scene._ladder.get("layout_rows", 0))
+	if k_en < 3:
+		bad.append("EN 1.3x Order Ladder depth k=%d < 3" % k_en)
+	for p in [scene.sidebar_panel, scene.ticket_panel, scene.card_panel, scene.ticker_panel]:
+		if not p.clip_contents:
+			bad.append("%s.clip_contents must be true" % p.name)
+
+	# Pseudo-130%: FleetPanel clips and FleetStatus0..2 never displace onto Order Ladder.
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	scene.controller.ships = [
+		{"id": "p0", "hull_value_cr": 0, "archetype": "SCRAP_BARGE", "hull_pct": 70, "shield_pct": 30},
+		{"id": "p1", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 90, "shield_pct": 80},
+		{"id": "p2", "hull_value_cr": 0, "archetype": "FREIGHTER", "hull_pct": 100, "shield_pct": 100},
+	]
+	scene.apply_text_scale()
+	scene.loop.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+	if not scene.fleet_panel.clip_contents:
+		bad.append("FleetPanel.clip_contents must be true")
+	for i in scene._fleet["hulls"].size():
+		var st: Label = scene._fleet["hulls"][i]["status"]
+		if st.visible and st.position.y + st.size.y > scene.fleet_panel.size.y + 0.5:
+			bad.append("pseudo 1.3x FleetStatus%d bottom %.1f escapes FleetPanel %.1f" % [i, st.position.y + st.size.y, scene.fleet_panel.size.y])
+	scene.loop.set_tab(M0Loop.Tab.MARKET)
+	scene._refresh_readouts()
+	var k_ps: int = int(scene._ladder.get("layout_rows", 0))
+	if k_ps < 3:
+		bad.append("pseudo 1.3x Order Ladder depth k=%d < 3" % k_ps)
+	scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

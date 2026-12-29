@@ -1300,3 +1300,64 @@ func test_map_card_contextual_desk_actions_highlight_click_and_ticket_prompt() -
 
 	main.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_clip_contents_toast_drydock_clearance_and_hash_changed_gates() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+
+	var bad: Array[String] = []
+	for p in [main.sidebar_panel, main.ticket_panel, main.card_panel, main.ticker_panel, main.fleet_panel]:
+		if p == null or not p.clip_contents:
+			bad.append("%s.clip_contents must be true" % (p.name if p != null else "null"))
+
+	# 130% English keeps header wordmark visible and >= 3 ladder levels each side.
+	main.settings.text_scale = 1.3
+	main.apply_text_scale()
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main._refresh_readouts()
+	if not main.wordmark_label.visible:
+		bad.append("wordmark_label hidden at 1.3x English")
+	var k_130: int = int(main._ladder.get("layout_rows", 0))
+	if k_130 < 3:
+		bad.append("ladder layout_rows=%d < 3 at 1.3x English" % k_130)
+
+	# ToastTray clears FleetPanel when visible and restores TOAST_TOP when hidden.
+	main.toasts.push(ToastTray.KIND_FILLED, "BUY 10 ORE @ 50.0")
+	main.loop.set_tab(M0Loop.Tab.FLEET)
+	main._refresh_readouts()
+	var t_host: Control = main._toast_rows[0]["host"]
+	var fp_rect := Rect2(main.fleet_panel.position, main.fleet_panel.size)
+	if not t_host.visible or t_host.position.y < fp_rect.end.y:
+		bad.append("toast on FLEET tab (y=%.1f vis=%s) overlaps FleetPanel bottom %.1f" % [t_host.position.y, str(t_host.visible), fp_rect.end.y])
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main._refresh_readouts()
+	if absf(t_host.position.y - MainScene.TOAST_TOP) > 0.5:
+		bad.append("toast did not return to TOAST_TOP (%.1f) when FleetPanel hidden, got %.1f" % [MainScene.TOAST_TOP, t_host.position.y])
+
+	# Hot _changed() gates must not call var_to_str().
+	for path in ["res://scenes/main.gd", "res://ui/fleet_panel_view.gd", "res://ui/trading_deck_view.gd", "res://ui/hud_chrome_view.gd"]:
+		var src: String = FileAccess.get_file_as_string(path)
+		var fn_idx: int = src.find("func _changed(")
+		var fn_end: int = src.find("\nfunc ", fn_idx + 1)
+		var fn_body: String = src.substr(fn_idx, fn_end - fn_idx) if fn_idx >= 0 else ""
+		if fn_body.contains("var_to_str("):
+			bad.append("%s::_changed() still calls var_to_str()" % path)
+
+	# Verify FleetPanelView._changed() still detects in-place ship dict mutation.
+	main.loop.set_tab(M0Loop.Tab.FLEET)
+	rc.ships[0]["hull_pct"] = 90
+	main._refresh_readouts()
+	var sig_before: Array = main.fleet_view._sig.duplicate(true)
+	rc.ships[0]["hull_pct"] = 45
+	main._refresh_readouts()
+	if main.fleet_view._sig == sig_before:
+		bad.append("FleetPanelView._changed() missed in-place hull_pct mutation")
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

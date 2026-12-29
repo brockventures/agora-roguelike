@@ -58,10 +58,10 @@ func clear_sig() -> void:
 
 
 func _changed(key: String, value: Variant) -> bool:
-	var s: String = var_to_str(value)
-	if _sig.get(key, "") == s:
+	var h: int = hash(value)
+	if _sig.has(key) and int(_sig[key]) == h:
 		return false
-	_sig[key] = s
+	_sig[key] = h
 	return true
 
 
@@ -140,7 +140,9 @@ func layout_header(tab_names: Array, active_tab: int) -> void:
 		var w: float = maxf(_kit.natural_width(cl, cl.text), _kit.natural_width(cv, cv.text)) + 32.0
 		nat.append(w)
 		total += w
-	var wl: float = _kit.text_width(wordmark_label, wordmark_label.text)
+	var wl_nat: float = _kit.natural_width(wordmark_label, wordmark_label.text)
+	var wl_min: float = _kit.narrowest_width(wordmark_label, wordmark_label.text)
+	var wl: float = wl_nat
 	var lh: float = HudKit.line_height(wordmark_label)
 	var lb: Label = hdr["lb"]
 	var rb: Label = hdr["rb"]
@@ -148,40 +150,88 @@ func layout_header(tab_names: Array, active_tab: int) -> void:
 	rb.text = InputRemap.prompt_label(M0Loop.ACT_TAB_NEXT)
 	var tab_h: float = 40.0
 	var padw: float = HudKit.text_width(lb, lb.text) + 12.0
-	var tabs_w: float = 2.0 * (padw + 2.0) + 14.0
+	var tabs_list: Array = hdr["tabs"]
+	var tabs_text_sum: float = 0.0
 	for i in M0Loop.TAB_NAMES.size():
-		var tl: Label = (hdr["tabs"] as Array)[i]["label"]
-		tabs_w += HudKit.text_width(tl, tab_names[i]) + 28.0 + 2.0
+		var tl: Label = tabs_list[i]["label"]
+		tabs_text_sum += HudKit.text_width(tl, tab_names[i]) + 2.0
+	var tab_pad_side: float = 28.0
+	var tabs_w: float = 2.0 * (padw + 2.0) + 14.0 + tabs_text_sum + float(M0Loop.TAB_NAMES.size()) * tab_pad_side
 	var view: Control = hdr["view"]
 	var view_glyph: String = InputRemap.prompt_label(InputRemap.ACT_SETTINGS)
 	_kit.set_pad_glyph(view, view_glyph, tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
-	var show_mark: bool = true
-	var show_view: bool = true
-	var view_compact: bool = false
-	var start: float = 20.0 + wl + 20.0 + 3.0 + 12.0
+	var view_full_w: float = view.size.x
 	var min_chips: float = 0.0
 	for k in chips.size():
 		var cl_m: Label = chips[k]["label"]
 		var cv_m: Label = chips[k]["value"]
 		min_chips += maxf(_kit.narrowest_width(cl_m, cl_m.text), _kit.narrowest_width(cv_m, cv_m.text)) + 16.0
-	# Preserve the functional (VIEW) Menu prompt ahead of the decorative wordmark.
-	if start + tabs_w + 16.0 + view.size.x + 16.0 + total > 1276.0:
-		show_mark = false
-		start = 20.0
-	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
-		view_compact = true
-		_kit.set_pad_glyph(view, view_glyph, "", HudTheme.BONE_DIM)
-	if start + tabs_w + 16.0 + view.size.x + 16.0 + min_chips > 1276.0:
-		show_view = false
+	var wm_x: float = 20.0
+	var wm_gap: float = 20.0
+	var rule_gap: float = 12.0
+	var view_gap_l: float = 16.0
+	var view_gap_r: float = 16.0
+	var show_mark: bool = true
+	var show_view: bool = true
+	var view_compact: bool = false
+	var start: float = wm_x + wl + wm_gap + 3.0 + rule_gap
+	if start + tabs_w + view_gap_l + view_full_w + view_gap_r + total > 1276.0:
+		# First narrow the wordmark down to MIN_WDTH and trim slack padding so SHORT THE SUN
+		# stays visible at 130% text scale before falling back to hiding the wordmark.
+		wm_x = 12.0
+		wm_gap = 10.0
+		rule_gap = 8.0
+		tab_pad_side = 16.0
+		view_gap_l = 8.0
+		view_gap_r = 8.0
+		var compact_tabs_w: float = 2.0 * (padw + 2.0) + tabs_text_sum + float(M0Loop.TAB_NAMES.size()) * tab_pad_side
+		var wl_budget_full: float = 1276.0 - (wm_x + wm_gap + 3.0 + rule_gap + compact_tabs_w + view_gap_l + view_full_w + view_gap_r + min_chips)
+		if wl_budget_full >= wl_min - 0.01:
+			tabs_w = compact_tabs_w
+			wl = minf(wl_nat, wl_budget_full)
+			_kit.fit_text(wordmark_label, wordmark_label.text, wl)
+			wordmark_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+			wl = _kit.text_width(wordmark_label, wordmark_label.text)
+			start = wm_x + wl + wm_gap + 3.0 + rule_gap
+		else:
+			_kit.set_pad_glyph(view, view_glyph, "", HudTheme.BONE_DIM)
+			var view_compact_w: float = view.size.x
+			var wl_budget_compact: float = 1276.0 - (wm_x + wm_gap + 3.0 + rule_gap + compact_tabs_w + view_gap_l + view_compact_w + view_gap_r + min_chips)
+			if wl_budget_compact >= wl_min - 0.01:
+				tabs_w = compact_tabs_w
+				view_compact = true
+				wl = minf(wl_nat, wl_budget_compact)
+				_kit.fit_text(wordmark_label, wordmark_label.text, wl)
+				wordmark_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+				wl = _kit.text_width(wordmark_label, wordmark_label.text)
+				start = wm_x + wl + wm_gap + 3.0 + rule_gap
+			else:
+				# Preserve the functional (VIEW) Menu prompt ahead of the decorative wordmark.
+				show_mark = false
+				wm_x = 20.0
+				wm_gap = 20.0
+				rule_gap = 12.0
+				tab_pad_side = 28.0
+				view_gap_l = 16.0
+				view_gap_r = 16.0
+				start = 20.0
+				_kit.set_pad_glyph(view, view_glyph, tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
+				if start + tabs_w + view_gap_l + view.size.x + view_gap_r + min_chips > 1276.0:
+					view_compact = true
+					_kit.set_pad_glyph(view, view_glyph, "", HudTheme.BONE_DIM)
+				if start + tabs_w + view_gap_l + view.size.x + view_gap_r + min_chips > 1276.0:
+					show_view = false
+	else:
+		_kit.natural_width(wordmark_label, wordmark_label.text)
 	if not view_compact:
 		_kit.set_pad_glyph(view, view_glyph, tr("HUD_PROMPT_MENU"), HudTheme.BONE_DIM)
 	wordmark_label.visible = show_mark
 	(hdr["rule"] as CanvasItem).visible = show_mark
 	view.visible = show_view
-	wordmark_label.position = Vector2(20.0, 4.0 + (56.0 - lh) * 0.5)
+	wordmark_label.position = Vector2(wm_x, 4.0 + (56.0 - lh) * 0.5)
 	wordmark_label.size = Vector2(wl + 2.0, lh)
 	var rule: HudKit.Plate = hdr["rule"]
-	rule.position = Vector2(20.0 + wl + 20.0, 4.0)
+	rule.position = Vector2(wm_x + wl + wm_gap, 4.0)
 	var x: float = start
 	lb.position = Vector2(x, 64.0 - tab_h + 3.0)
 	lb.size = Vector2(padw, tab_h - 10.0)
@@ -191,7 +241,7 @@ func layout_header(tab_names: Array, active_tab: int) -> void:
 		var t: Dictionary = tabs[i]
 		var l: Label = t["label"]
 		l.text = tab_names[i]
-		var w: float = HudKit.text_width(l, l.text) + 28.0
+		var w: float = HudKit.text_width(l, l.text) + tab_pad_side
 		var selected: bool = i == active_tab
 		var plate: HudKit.Plate = t["plate"]
 		var patch: HudKit.Plate = t["patch"]
@@ -209,9 +259,9 @@ func layout_header(tab_names: Array, active_tab: int) -> void:
 		x += w + 2.0
 	rb.position = Vector2(x, 64.0 - tab_h + 3.0)
 	rb.size = Vector2(padw, tab_h - 10.0)
-	x += padw + 16.0
+	x += padw + view_gap_l
 	view.position = Vector2(x, 4.0 + (56.0 - view.size.y) * 0.5)
-	var free_from: float = x + (view.size.x if show_view else 0.0) + 16.0
+	var free_from: float = x + (view.size.x if show_view else 0.0) + view_gap_r
 	# Chips fill from the right edge. When they would meet the tabs they give up padding first
 	# (16 px a side down to 8), then narrow on the width axis, each by its own slack: a cell never
 	# gets less than its text needs at the narrowest width axis, so no cell wraps or clips.
@@ -485,13 +535,13 @@ static func toast_kind_style(kind: String) -> Array:
 	return ["TOAST_FILLED", HudTheme.OCHRE, HudTheme.INK]
 
 
-func refresh_toasts(modal_has_focus: bool, text_scale: float, reduced_motion: bool) -> void:
+func refresh_toasts(modal_has_focus: bool, text_scale: float, reduced_motion: bool, anchor_top: float = TOAST_TOP) -> void:
 	var live: Array = toasts.toasts
 	var sig: Array = [Loc.current(), text_scale]
 	for t in live:
 		sig.append([t["kind"], t["text"]])
 	var relayout: bool = _changed("toasts", sig)
-	var y: float = TOAST_TOP
+	var y: float = anchor_top
 	for i in toast_rows.size():
 		var r: Dictionary = toast_rows[i]
 		var host: Control = r["host"]
@@ -539,6 +589,9 @@ func refresh_toasts(modal_has_focus: bool, text_scale: float, reduced_motion: bo
 			host.size = frame.size + HudTheme.SHADOW_OFFSET
 			frame.queue_redraw()
 			body.queue_redraw()
+		if anchor_top > TOAST_TOP and y + host.size.y > HudLayout.VIEWPORT.y - 8.0:
+			host.visible = false
+			continue
 		host.position = Vector2(TOAST_RIGHT - frame.size.x - HudTheme.SHADOW_OFFSET.x, y)
 		# The design's stepped pop (filled, notice) and shake (rejected) while the toast is young.
 		host.pivot_offset = frame.size * 0.5

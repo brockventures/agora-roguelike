@@ -64,10 +64,10 @@ func mark_dirty() -> void:
 
 
 func _changed(key: String, value: Variant) -> bool:
-	var s: String = var_to_str(value)
-	if _sig.get(key, "") == s:
+	var h: int = hash(value)
+	if _sig.has(key) and int(_sig[key]) == h:
 		return false
-	_sig[key] = s
+	_sig[key] = h
 	return true
 
 
@@ -190,11 +190,21 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	for r in bids:
 		makers.append(maker_chip(r, loop))
 	var maker_name: String = Loc.maker_name(loop.market.maker_for(hud.active_station), loop.market.world)
-	if not _changed("ladder", [lad_data, buying, f.ladder_index, on_ladder, makers, hud.active_station, hud.active_commodity, maker_name, Palette.current(), Loc.current(), InputRemap.active_mode]):
+	var lad_sig: Array = [float(lad_data["spread"]), asks.size(), bids.size(), buying, f.ladder_index, on_ladder, hud.active_station, hud.active_commodity, maker_name, Palette.current(), Loc.current(), InputRemap.active_mode, text_scale]
+	for r in asks:
+		lad_sig.append(float(r["price"]))
+		lad_sig.append(int(r["quantity"]))
+		lad_sig.append(str(r.get("maker", "")))
+	for r in bids:
+		lad_sig.append(float(r["price"]))
+		lad_sig.append(int(r["quantity"]))
+		lad_sig.append(str(r.get("maker", "")))
+	if not _changed("ladder", lad_sig):
 		return
 	var rows: Array = ladder["rows"]
 	var title: Label = ladder["title"]
 	var hint: Label = ladder["hint"]
+	var tight: bool = text_scale > 1.0
 	var inner_w: float = sidebar_panel.size.x - 2.0 * HudLayout.BORDER
 	var x0: float = HudLayout.BORDER
 	# Title row.
@@ -202,13 +212,14 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	hint.text = tr("HUD_LADDER_HINT") if InputRemap.active_mode == InputRemap.InputMode.GAMEPAD else ("‹ %s ›" % InputRemap.prompt_label("commodity"))
 	var hw: float = _kit.natural_width(hint, hint.text)
 	var tw: float = _kit.fit_text(title, title_text, inner_w - 2.0 * HudLayout.PAD - hw - LADDER_TITLE_GAP)
-	var title_h: float = maxf(36.0, HudKit.line_height(title) + 12.0)
+	var title_pad_v: float = 2.0 if tight else 12.0
+	var title_h: float = maxf(26.0 if tight else 36.0, HudKit.line_height(title) + title_pad_v)
 	title.position = Vector2(x0 + HudLayout.PAD, x0 + (title_h - HudKit.line_height(title)) * 0.5)
 	title.size = Vector2(tw + 2.0, HudKit.line_height(title))
 	if title.autowrap_mode != TextServer.AUTOWRAP_OFF:
 		var tbox: float = inner_w - 2.0 * HudLayout.PAD - hw - LADDER_TITLE_GAP
 		var twh: float = HudKit.wrapped_height(title, title_text, tbox)
-		title_h = maxf(title_h, twh + 12.0)
+		title_h = maxf(title_h, twh + title_pad_v)
 		title.position = Vector2(x0 + HudLayout.PAD, x0 + (title_h - twh) * 0.5)
 		title.size = Vector2(tbox, twh)
 	var hh: float = HudKit.line_height(hint)
@@ -219,12 +230,16 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	rt.size = Vector2(inner_w, 2.0)
 	# Row geometry from the text scale: how many levels fit each side of the spread.
 	var first: Label = rows[0]["price"]
-	var row_h: float = maxf(28.0, HudKit.line_height(first) + 8.0)
+	var min_row_lh: float = HudKit.line_height(first)
+	var row_h: float = maxf(24.0, min_row_lh + 4.0) if tight else maxf(28.0, min_row_lh + 8.0)
+	var row_gap: float = 1.0 if tight else 2.0
 	var spread_l: Label = ladder["spread"]
-	var rule_h: float = maxf(22.0, HudKit.line_height(spread_l) + 6.0)
-	var y0: float = x0 + title_h + 2.0 + 6.0
-	var avail: float = sidebar_panel.size.y - HudLayout.BORDER - 6.0 - y0 - rule_h
-	var k: int = clampi(int(floor(avail / (2.0 * (row_h + 2.0)))), 1, GamepadFocus.MAX_LADDER_DEPTH)
+	var rule_h: float = maxf(18.0, HudKit.line_height(spread_l) + 1.0) if tight else maxf(22.0, HudKit.line_height(spread_l) + 6.0)
+	var y0: float = x0 + title_h + 2.0 + (1.0 if tight else 6.0)
+	var avail: float = sidebar_panel.size.y - HudLayout.BORDER - (1.0 if tight else 6.0) - y0 - rule_h
+	if tight and int(floor(avail / (2.0 * (row_h + row_gap)))) < 3:
+		row_h = maxf(min_row_lh, floorf(avail / 6.0) - row_gap)
+	var k: int = clampi(int(floor(avail / (2.0 * (row_h + row_gap)))), 1, GamepadFocus.MAX_LADDER_DEPTH)
 	# The window follows the cursor on the active side; the other side shows top of book.
 	var off_a: int = maxi(0, mini(f.ladder_index - k + 1, asks.size() - k)) if buying else 0
 	var off_b: int = 0 if buying else maxi(0, mini(f.ladder_index - k + 1, bids.size() - k))
@@ -250,7 +265,7 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	var maxq: float = 1.0
 	for r in asks + bids:
 		maxq = maxf(maxq, float(r["quantity"]))
-	var spread_y: float = y0 + float(k) * (row_h + 2.0)
+	var spread_y: float = y0 + float(k) * (row_h + row_gap)
 	for i in rows.size():
 		var is_ask: bool = i < GamepadFocus.MAX_LADDER_DEPTH
 		var slot: int = i if is_ask else i - GamepadFocus.MAX_LADDER_DEPTH
@@ -264,12 +279,12 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 			if slot < k and off_a + depth < asks.size() and depth < shown_a:
 				absolute = off_a + depth
 				data = asks[absolute]
-			y = y0 + float(slot) * (row_h + 2.0)
+			y = y0 + float(slot) * (row_h + row_gap)
 		else:
 			if slot < k and off_b + slot < bids.size() and slot < shown_b:
 				absolute = off_b + slot
 				data = bids[absolute]
-			y = spread_y + rule_h + float(slot) * (row_h + 2.0)
+			y = spread_y + rule_h + float(slot) * (row_h + row_gap)
 		var show: bool = not data.is_empty()
 		for key in ["marker", "tag", "price", "bar", "qty", "maker"]:
 			(row[key] as CanvasItem).visible = show
@@ -294,8 +309,9 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 		pr.size = Vector2(w_price, row_h)
 		x += w_price + gap
 		var bar: HudKit.Plate = row["bar"]
-		bar.position = Vector2(x, y + (row_h - 14.0) * 0.5)
-		bar.size = Vector2(w_bar, 14.0)
+		var bar_h: float = minf(14.0, row_h - 4.0)
+		bar.position = Vector2(x, y + (row_h - bar_h) * 0.5)
+		bar.size = Vector2(w_bar, bar_h)
 		bar.fill = depth_bar_track(col)
 		bar.bar_frac = float(data["quantity"]) / maxq
 		bar.bar_color = col
