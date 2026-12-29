@@ -326,6 +326,32 @@
 						}
 					}
 				}
+				"left_grip_2"
+				{
+					"activators"
+					{
+						"Full_Press"
+						{
+							"bindings"
+							{
+								"binding"		"game_action InGame m0_escort"
+							}
+						}
+					}
+				}
+				"right_grip_2"
+				{
+					"activators"
+					{
+						"Full_Press"
+						{
+							"bindings"
+							{
+								"binding"		"game_action InGame m0_tribute"
+							}
+						}
+					}
+				}
 				"back"
 				{
 					"activators"
@@ -383,6 +409,27 @@
 				}
 			}
 		}
+		"group"
+		{
+			"id"		"7"
+			"mode"		"single_button"
+			"inputs"
+			{
+				"click"
+				{
+					"activators"
+					{
+						"Full_Press"
+						{
+							"bindings"
+							{
+								"binding"		"game_action InGame m0_distress_tow"
+							}
+						}
+					}
+				}
+			}
+		}
 	"preset"
 	{
 		"id"		"0"
@@ -396,6 +443,7 @@
 			"4"		"switch active"
 			"5"		"left_trigger active"
 			"6"		"right_trigger active"
+			"7"		"left_trackpad active"
 		}
 	}
 	"settings"

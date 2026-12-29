@@ -561,6 +561,20 @@ func test_a_missed_contract_raises_heat() -> String:
 	var res: Dictionary = AresHeavy._miss(w, ARES, {"commodity": "ORE", "qty": 40, "unit_px": 20}, rc, 9)
 	if w.heat_of(ARES) != 4 or not bool(res.has("penalty")):
 		return "heat %d after a missed contract" % w.heat_of(ARES)
+	# Decoy Transponders T2 (heat_gain_bps=7000): +4 becomes +2.
+	rc.upgrades = Upgrades.new()
+	rc.upgrades.record_purchase(Upgrades.ID_TRANSPONDERS, 0)
+	rc.upgrades.record_purchase(Upgrades.ID_TRANSPONDERS, 26)
+	var prev_h: int = w.heat_of(ARES)
+	AresHeavy._miss(w, ARES, {"commodity": "ORE", "qty": 40, "unit_px": 20}, rc, 10)
+	if w.heat_of(ARES) != prev_h + 2:
+		return "missed contract with T2 transponders expected +%d -> %d, got %d" % [2, prev_h + 2, w.heat_of(ARES)]
+	# Barons.sponsor_bounty passes rc: T2 reduces bounty_sponsored (3 * 7000 / 10000 = 2).
+	rc.cr = 10000
+	var sol_before: int = w.heat_of(SOL)
+	var sp: Dictionary = w.sponsor_bounty(rc, KESSLER)
+	if not bool(sp["ok"]) or w.heat_of(SOL) != sol_before + 2:
+		return "sponsor_bounty with T2 transponders expected +%d on %s, got %s (heat %d->%d)" % [2, SOL, str(sp), sol_before, w.heat_of(SOL)]
 	return "ok"
 
 

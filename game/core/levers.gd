@@ -266,7 +266,7 @@ static func advance(w: Barons, id: String, round_num: int, rc: RunController) ->
 	if s.holder == "":
 		events.append_array(_credit_maturity(w, id, round_num, rc))
 		events.append_array(_corner_step(w, id, rc))
-		events.append_array(_margin_step(w, id))
+		events.append_array(_margin_step(w, id, rc))
 	else:
 		s.scratch.erase("corner")
 		s.scratch.erase("corner_decay")
@@ -330,7 +330,7 @@ static func _corner_step(w: Barons, id: String, rc: RunController) -> Array:
 			"kind": "lever_corner", "baron": id, "commodity": c, "round": int(now[c]),
 			"from_stock": int(cc["from_stock"]), "cost": cost, "unpaid": cost - paid,
 		})
-		Heat.raise(w, id, int(Heat.settings(w)["corner_round"]))  # a corner round charged hurts it
+		Heat.raise(w, id, int(Heat.settings(w)["corner_round"]), rc)  # a corner round charged hurts it
 	var bkeys: Array = before.keys()
 	bkeys.sort()
 	for c in bkeys:
@@ -353,7 +353,7 @@ static func _corner_step(w: Barons, id: String, rc: RunController) -> Array:
 	return events
 
 
-static func _margin_step(w: Barons, id: String) -> Array:
+static func _margin_step(w: Barons, id: String, rc: RunController = null) -> Array:
 	var events: Array = []
 	var s: BaronState = _s(w, id)
 	if s.margin_debt_cr <= 0:
@@ -401,7 +401,7 @@ static func _margin_step(w: Barons, id: String) -> Array:
 		"kind": "lever_margin", "baron": id, "commodities": pressed, "units": sold_units,
 		"proceeds": proceeds, "fee": fee, "deficiency": deficiency,
 	})
-	Heat.raise(w, id, int(Heat.settings(w)["margin_call"]))  # the player's selling caused the call
+	Heat.raise(w, id, int(Heat.settings(w)["margin_call"]), rc)  # the player's selling caused the call
 	return events
 
 
@@ -450,7 +450,7 @@ static func _credit_maturity(w: Barons, id: String, round_num: int, rc: RunContr
 			Takeover.add_debt(w, id, due, PLAYER)
 		s.scratch.erase("credit")
 		events.append({"kind": "credit_default", "baron": id, "due": due})
-		Heat.raise(w, id, int(Heat.settings(w)["credit_default"]))
+		Heat.raise(w, id, int(Heat.settings(w)["credit_default"]), rc)
 	return events
 
 
@@ -506,7 +506,7 @@ static func open_credit(w: Barons, station: String, rc: RunController) -> Dictio
 	out["principal"] = principal
 	out["due"] = due
 	out["due_round"] = due_round
-	Heat.raise(w, id, int(Heat.settings(w)["credit_open"]))
+	Heat.raise(w, id, int(Heat.settings(w)["credit_open"]), rc)
 	out["events"] = [{"kind": "credit_open", "baron": id, "principal": principal, "due": due, "due_round": due_round, "rate_bps": rate_bps}]
 	return out
 

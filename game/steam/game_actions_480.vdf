@@ -27,6 +27,9 @@
 				"m0_credit"		"#Action_m0_credit"
 				"m0_project"		"#Action_m0_project"
 				"m0_accept_contract"		"#Action_m0_accept_contract"
+				"m0_escort"		"#Action_m0_escort"
+				"m0_tribute"		"#Action_m0_tribute"
+				"m0_distress_tow"		"#Action_m0_distress_tow"
 				"m0_settings"		"#Action_m0_settings"
 			}
 		}
@@ -56,6 +59,9 @@
 			"Action_m0_credit"		"Extend credit line"
 			"Action_m0_project"		"Deliver to the Rescue Project"
 			"Action_m0_accept_contract"		"Accept contract"
+			"Action_m0_escort"		"Toggle convoy escort"
+			"Action_m0_tribute"		"Pay Sol tribute"
+			"Action_m0_distress_tow"		"Request distress tow"
 			"Action_m0_settings"		"Settings"
 		}
 	}

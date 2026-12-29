@@ -334,6 +334,9 @@ SET_ACT_LOCALE,Cycle language
 SET_ACT_SHARES,Buy distressed shares
 SET_ACT_CREDIT,Extend credit line
 SET_ACT_ACCEPT_CONTRACT,Accept contract
+SET_ACT_ESCORT,Toggle convoy escort
+SET_ACT_TRIBUTE,Pay Sol tribute
+SET_ACT_DISTRESS_TOW,Request distress tow
 HUD_CHIP_CREDITS,CREDITS
 HUD_CHIP_DEBT,DEBT
 HUD_CHIP_SPEED,SPEED
@@ -732,7 +735,7 @@ UPG_THRUSTERS_T1,Turnaround Thrusters
 UPG_THRUSTERS_T2,High-Impulse Burn Loops
 UPG_THRUSTERS_T3,Overdrive Fusion Torch
 UPG_TRANSPONDERS_NAME,Decoy Transponders
-UPG_TRANSPONDERS_DESC,Masks ship transponders to evade corridor piracy and privateer raids.
+UPG_TRANSPONDERS_DESC,"Cuts piracy raid odds, transit tolls, and baron heat gain."
 UPG_TRANSPONDERS_T1,Baffle Plating
 UPG_TRANSPONDERS_T2,False-ID Beacons
 UPG_TRANSPONDERS_T3,Ghost-Signal Transponder Array

@@ -86,12 +86,16 @@ static func queued(w: Barons, id: String) -> Dictionary:
 
 
 ## Raises a baron's heat. Only a baron running itself has a grudge to hold: a held baron
-## (by the player or a rival) takes none. Returns the heat standing after.
-static func raise(w: Barons, id: String, n: int) -> int:
+## (by the player or a rival) takes none. Applies Decoy Transponders heat_gain_bps when
+## `rc` is provided. Returns the heat standing after.
+static func raise(w: Barons, id: String, n: int, rc: RunController = null) -> int:
 	var s: BaronState = w.state(id)
 	if s == null or n <= 0 or s.holder != "":
 		return level(w, id)
-	s.heat = mini(s.heat + n, 99)
+	var eff_n: int = n
+	if rc != null and rc.upgrades != null and rc.upgrades.has_any():
+		eff_n = rc.upgrades.apply_heat_gain(n)
+	s.heat = mini(s.heat + eff_n, 99)
 	return s.heat
 
 

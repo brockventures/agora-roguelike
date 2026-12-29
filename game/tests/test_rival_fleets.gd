@@ -886,3 +886,22 @@ func test_press_tips_include_destination_commodity_and_crisis_preview() -> Strin
 	if str(found["destination"]) == "" or str(found["commodity"]) == "":
 		return "expected non-empty destination and commodity with market passed: %s" % str(found)
 	return "ok"
+
+
+func test_try_bounty_skips_escorted_departure() -> String:
+	var c := _world(21, {"bounty_chance_bps": 10000, "react_chance_bps": 0, "decide_chance_bps": 0})
+	var rc: RunController = c["rc"]
+	var w: Barons = c["w"]
+	var m: StationMarket = c["m"]
+	m.unlock_station("ceres")
+	rc.cr = 50000
+	rc.cargo = {"MACHINERY": 80}
+	var events: Array = []
+	Rivals._try_bounty(w, rc, {"origin": "mars", "destination": "ceres", "rounds": 2, "escort": true}, Rivals.settings(w), 0, events)
+	if not events.is_empty() or not w.bounty_on_player(0).is_empty():
+		return "escorted departure must not trigger privateer bounty: events=%s bounty=%s" % [str(events), str(w.bounty_on_player(0))]
+	# Unescorted departure with the same setup still hires normally.
+	Rivals._try_bounty(w, rc, {"origin": "mars", "destination": "ceres", "rounds": 2, "escort": false}, Rivals.settings(w), 0, events)
+	if events.is_empty() or w.bounty_on_player(0).is_empty():
+		return "unescorted departure should still allow privateer bounty"
+	return "ok"

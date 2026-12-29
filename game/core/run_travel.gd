@@ -53,7 +53,7 @@ static func can_depart(rc: RunController, destination: String, mkt: StationMarke
 		out["toll"] = Transit.calculate_toll(rc.docked_at, dest, 0.0, rc.toll_discount_bps())
 		if lane != "":
 			out["toll"] = int(Corridors.smuggle_lane(rc.docked_at, dest, lane).get("toll_cr", 0))
-		if lane == "" and int(out["toll"]) > 0 and rc.customs_waiver_available():
+		if int(out["toll"]) > 0 and Commission.customs_waives_belt_toll(rc.profile, lane):
 			out["toll"] = 0
 			out["customs_waived"] = true
 		if rc.cr < int(out["toll"]):
@@ -113,8 +113,6 @@ static func depart(rc: RunController, destination: String, mkt: StationMarket = 
 				check["ok"] = false
 				check["reason"] = "WOULD_BANKRUPT"
 				return check
-	if bool(check.get("customs_waived", false)):
-		rc.customs_waiver_used = true
 	var dest: String = destination.to_lower().strip_edges()
 	var now: int = rc.sim_clock.total_ticks
 	var fuel_paid: int = 0

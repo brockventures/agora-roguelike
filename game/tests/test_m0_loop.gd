@@ -1863,3 +1863,90 @@ func test_fleet_2d_section_navigation_and_direct_shortcuts() -> String:
 		return "start_next_run did not reset Fleet 2D navigation state"
 	return "ok"
 
+
+func test_ceres_tow_grants_escape_fuel_and_exit_toll_reserve() -> String:
+	var dd := DoomsdayClock.new(108000, 0, 0, 0, 60)
+	var rc := RunController.new(null, 277, dd)
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	lp.dock_at("mars")
+	rc.cr = 50
+	rc.cargo = {}
+	lp.market.books[StationMarket.book_key("mars", "FUEL")].asks.clear()
+	var st: Dictionary = lp.distress_tow_state()
+	if not bool(st["eligible"]) or int(st["fee_cr"]) != 25 or int(st["fuel_units"]) != 12:
+		return "expected capped 25 CR fee and 12 FUEL at 50 CR: %s" % str(st)
+	if not lp.request_distress_tow():
+		return "distress tow at 50 CR failed: %s" % lp.last_tow_reason
+	if rc.docked_at != "ceres" or rc.cr != 25 or int(rc.cargo.get("FUEL", 0)) != 12:
+		return "post-tow state wrong: dock=%s cr=%d fuel=%d" % [rc.docked_at, rc.cr, int(rc.cargo.get("FUEL", 0))]
+	var dep: Dictionary = rc.can_depart("mars", lp.market)
+	if not bool(dep["ok"]):
+		return "towed ship cannot leave Ceres for Mars: %s" % str(dep)
+	return "ok"
+
+
+func test_escort_unaffordable_blocks_depart_and_syncs_route_card() -> String:
+	var main = load("res://scenes/main.tscn").instantiate()
+	var rc := RunController.new(null, 277, DoomsdayClock.new(108000, 0, 5, 100, 60))
+	rc.world = Barons.for_new_run()
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	var lp: M0Loop = main.loop
+	lp.dock_at("mars")
+	main.hud.set_station("ceres")
+	rc.cargo = {"MACHINERY": 80}
+	rc.cr = 10000
+	var plan: Dictionary = rc.can_depart("ceres", lp.market)
+	var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	var base_fee: int = Piracy.escort_fee("MACHINERY", 80)
+	rc.cr = reserve + maxi(1, base_fee - 10)
+	lp.escort_enabled = true
+	main._refresh_route_card()
+	var escort_lbl: Label = main._route_card["escort"]
+	var got_vis: bool = escort_lbl.visible
+	var got_text: String = escort_lbl.text
+	var want_text: String = main.tr("MAP_CARD_ESCORT_OFF") % [int(lp.escort_quote("ceres")["fee"]), int(round(Piracy.ESCORT_CUT * 100.0))]
+	if not got_vis or got_text != want_text:
+		main.free()
+		return "route card should show escort OFF when toggled ON but unaffordable: vis=%s got='%s' want='%s'" % [str(got_vis), got_text, want_text]
+	var left: bool = lp.depart_to_selected()
+	var cleared: bool = not lp.escort_enabled
+	var reason: String = lp.last_depart_reason
+	main.free()
+	if left or not cleared or reason != "INSUFFICIENT_CR":
+		return "unaffordable escort should block departure and clear flag: left=%s cleared=%s reason=%s" % [str(left), str(cleared), reason]
+	return "ok"
+
+
+func test_escort_tribute_and_tow_actions_are_remappable_and_clickable() -> String:
+	for act in [M0Loop.ACT_TOGGLE_ESCORT, M0Loop.ACT_TRIBUTE, M0Loop.ACT_DISTRESS_TOW]:
+		if not M0Loop.ALL_ACTIONS.has(act) or not InputMap.has_action(act):
+			return "missing action in ALL_ACTIONS / InputMap: %s" % act
+	var main = load("res://scenes/main.tscn").instantiate()
+	var dd := DoomsdayClock.new(108000, 0, 0, 0, 60)
+	var rc := RunController.new(null, 277, dd)
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	var lp: M0Loop = main.loop
+	lp.dock_at("mars")
+	rc.cr = 200
+	rc.cargo = {}
+	lp.market.books[StationMarket.book_key("mars", "FUEL")].asks.clear()
+	main._refresh_map_status()
+	var tow_rect: Rect2 = main.map_view._status_hint_rects.get("tow", Rect2())
+	if tow_rect.size == Vector2.ZERO:
+		main.free()
+		return "expected clickable tow hint rect in MapStatus"
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = main.tactical_map_panel.position + main.map_label.position + tow_rect.get_center()
+	var tow_ok: bool = main.handle_map_status_mouse_event(click) and rc.docked_at == "ceres"
+	main.free()
+	if not tow_ok:
+		return "clicking MAP_TOW_HINT did not trigger distress tow"
+	return "ok"
+

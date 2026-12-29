@@ -219,8 +219,8 @@ func rival_voyages() -> Array:
 # --- Heat and bounties (Epic 3 task 11, design doc 6.1 and 6.2): see Heat and Rivals ---
 
 ## Raises a baron's heat (Heat.raise). Returns the heat standing.
-func raise_heat(id: String, n: int) -> int:
-	return Heat.raise(self, id, n)
+func raise_heat(id: String, n: int, rc: RunController = null) -> int:
+	return Heat.raise(self, id, n, rc)
 
 
 func heat_of(id: String) -> int:
@@ -280,7 +280,7 @@ func sponsor_bounty(rc: RunController, fleet_id: String) -> Dictionary:
 	var id: String = baron_at(dock)
 	var h: int = 0
 	if id != "":
-		h = Heat.raise(self, id, int(Heat.settings(self)["bounty_sponsored"]))
+		h = Heat.raise(self, id, int(Heat.settings(self)["bounty_sponsored"]), rc)
 	return {"ok": true, "reason": "", "heat": h, "baron": id}
 
 

@@ -388,3 +388,26 @@ func test_midgame_unlocks_roi_repricing_and_transponder_mitigation() -> String:
 	if tr.apply_toll_discount(0) != 0 or tr.apply_heat_gain(0) != 0:
 		return "zero toll/heat must stay zero with transponders"
 	return "ok"
+
+
+func test_transponders_wire_into_run_controller_toll_and_heat_raise() -> String:
+	var rc := RunController.new(null, 277)
+	rc.world = Barons.for_new_run()
+	rc.modifiers = {"toll_discount_bps": {"add": 2500, "mul_bps": 10000}}
+	if rc.toll_discount_bps() != 2500:
+		return "baseline toll_discount_bps expected 2500, got %d" % rc.toll_discount_bps()
+	rc.upgrades = Upgrades.new()
+	# Tier 1: toll_discount_bps=2000 -> 10000 - (7500 * 8000 / 10000) = 4000
+	rc.upgrades.record_purchase(Upgrades.ID_TRANSPONDERS, 0)
+	if rc.toll_discount_bps() != 4000:
+		return "T1 multiplicative toll_discount_bps expected 4000, got %d" % rc.toll_discount_bps()
+	# Tier 2: toll_discount_bps=4000 -> 10000 - (7500 * 6000 / 10000) = 5500
+	rc.upgrades.record_purchase(Upgrades.ID_TRANSPONDERS, 26)
+	if rc.toll_discount_bps() != 5500:
+		return "T2 multiplicative toll_discount_bps expected 5500, got %d" % rc.toll_discount_bps()
+	# Heat.raise(w, id, n, rc) applies heat_gain_bps (T2 = 7000 -> 4 * 7000 / 10000 = 2).
+	var bid: String = rc.world.ids()[0]
+	var after: int = Heat.raise(rc.world, bid, 4, rc)
+	if after != 2:
+		return "Heat.raise with T2 transponders expected 2, got %d" % after
+	return "ok"

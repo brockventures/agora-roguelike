@@ -764,9 +764,15 @@ func haircut_bps() -> int:
 func fuel_discount_bps() -> int:
 	return clampi(Parachutes.apply_stat(modifiers, "fuel_discount_bps", 0), 0, 10000)
 
-## Toll discount in bps, 0..10000 (#160): scales the belt toll and the docking toll.
+## Toll discount in bps, 0..10000 (#160, #277): scales the belt toll and the docking toll.
+## Combines perk/policy/regime modifiers with Decoy Transponders multiplicatively.
 func toll_discount_bps() -> int:
-	return clampi(Parachutes.apply_stat(modifiers, "toll_discount_bps", 0), 0, 10000)
+	var base: int = clampi(Parachutes.apply_stat(modifiers, "toll_discount_bps", 0), 0, Parachutes.BPS)
+	if upgrades != null and upgrades.has_any():
+		var upg_disc: int = upgrades.toll_discount_bps()
+		if upg_disc > 0:
+			base = clampi(Parachutes.BPS - (Parachutes.BPS - base) * (Parachutes.BPS - upg_disc) / Parachutes.BPS, 0, Parachutes.BPS)
+	return base
 
 ## Commission favours (#149): live knobs derived from the profile's consultants.
 func _apply_commission() -> void:

@@ -98,7 +98,7 @@ static func _fallback() -> Dictionary:
 				"id": ID_TRANSPONDERS,
 				"name": "Decoy Transponders",
 				"name_key": "UPG_TRANSPONDERS_NAME",
-				"desc": "Masks ship transponders to evade corridor piracy and privateer raids.",
+				"desc": "Cuts piracy raid odds, transit tolls, and baron heat gain.",
 				"desc_key": "UPG_TRANSPONDERS_DESC",
 				"prices": [1800, 4000, 7500],
 				"unlock_rounds": [0, 26, 56],

@@ -475,7 +475,7 @@ func handle_input(event: InputEvent) -> bool:
 	if card_panel != null and card_panel.visible and not _modal_has_focus() and _onb_hold == "" and loop != null and loop.tab == M0Loop.Tab.MAP and event is InputEventMouseButton and event.is_pressed():
 		if handle_card_mouse_event(event):
 			return true
-	if _onb_hold == "" and event is InputEventMouseButton and event.is_pressed() and handle_route_card_mouse_event(event):
+	if _onb_hold == "" and event is InputEventMouseButton and event.is_pressed() and (handle_route_card_mouse_event(event) or handle_map_status_mouse_event(event)):
 		return true
 	if event is InputEventMouseButton and event.is_pressed() and _handle_desktop_mouse_event(event):
 		return true
@@ -1870,6 +1870,10 @@ func _refresh_route_card() -> void:
 
 func handle_route_card_mouse_event(event: InputEvent) -> bool:
 	return map_view.handle_route_card_mouse_event(event, loop, is_inside_tree())
+
+
+func handle_map_status_mouse_event(event: InputEvent) -> bool:
+	return map_view.handle_map_status_mouse_event(event, loop, is_inside_tree())
 
 
 static func _risk_pct(bps: int) -> int:

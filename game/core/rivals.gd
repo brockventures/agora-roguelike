@@ -757,9 +757,11 @@ static func front_on(w: Barons, station: String, commodity: String) -> Dictionar
 ## Piracy.PRIV_COST, the desk allows one contract per sponsor and one per target, and
 ## the contract is the existing +0.15 raid odds for 20 rounds. Conditions: the hold is worth at
 ## least `bounty_min_value` less the heat the barons carry, the lane is a belt lane, the hold
-## is unescorted (there is no escort in play yet, so always), and the fleet holds PRIV_COST.
+## is unescorted, and the fleet holds PRIV_COST.
 ## Its chance is a fresh source seeded hash32("rival-bounty-<id>-<run_seed>-<round>").
 static func _try_bounty(w: Barons, rc: RunController, info: Dictionary, cfg: Dictionary, round_num: int, events: Array) -> void:
+	if bool(info.get("escort", false)):
+		return
 	var key: String = Transit.route_key(str(info.get("origin", "")), str(info.get("destination", "")))
 	if not (key in Transit.BELT_ROUTES):
 		return

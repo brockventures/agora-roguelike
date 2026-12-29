@@ -35,6 +35,7 @@ const SOL_LABEL_CLEARANCE_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 8.0
 var map_panel: Panel = null
 var map_label: Label = null
 var route_card: Dictionary = {}
+var _status_hint_rects: Dictionary = {}
 var _kit: HudKit = null
 var _sig: Dictionary = {}
 
@@ -128,8 +129,9 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	var dest: String = hud.active_station
 	var toll: int = int(plan["toll"])
 	var fuel_key: Array = [int(plan["fuel_units"]), int(plan["fuel_hold"]), int(plan["fuel_buy"]), int(plan["fuel_cr"]), int(plan["fuel_bps"]), str(plan["reason"])]
-	var escort_on: bool = loop != null and loop.escort_enabled
+	var escort_raw: bool = loop != null and loop.escort_enabled
 	var eq: Dictionary = loop.escort_quote(dest) if loop != null else {}
+	var escort_on: bool = escort_raw and bool(eq.get("affordable", false))
 	var insure_on: bool = loop != null and loop.insurance_enabled
 	var iq: Dictionary = loop.cargo_insurance_quote(dest) if loop != null else {}
 	var edge: Dictionary = hud.best_route_edge(dest, str(plan.get("lane", "")))
@@ -462,19 +464,54 @@ func route_card_rect_at(spot: Vector2) -> Rect2:
 
 
 func refresh_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> void:
-	var text: String = map_text(controller, loop, hud)
+	var built: Dictionary = _build_map_status(controller, loop, hud)
+	var text: String = str(built["text"])
 	if not _changed("map_status", [text, Loc.current()]):
 		return
 	map_label.text = text
 	var w: float = 460.0
 	map_label.position = Vector2(16.0, 8.0)
 	map_label.size = Vector2(w, HudKit.wrapped_height(map_label, text, w))
+	_status_hint_rects.clear()
+	var lines: Array = built["lines"]
+	var hint_rows: Dictionary = built["hints"]
+	for hint_id in hint_rows:
+		var idx: int = int(hint_rows[hint_id])
+		var y0: float = 0.0
+		if idx > 0:
+			var before_txt: String = "\n".join(PackedStringArray(lines.slice(0, idx)))
+			y0 = HudKit.wrapped_height(map_label, before_txt, w)
+		var through_txt: String = "\n".join(PackedStringArray(lines.slice(0, idx + 1)))
+		var y1: float = HudKit.wrapped_height(map_label, through_txt, w)
+		_status_hint_rects[str(hint_id)] = Rect2(0.0, y0, w, maxf(14.0, y1 - y0))
+
+
+## Handles clicking the MAP_TOW_HINT or MAP_TRIBUTE_HINT lines inside MapStatus.
+func handle_map_status_mouse_event(event: InputEvent, loop: M0Loop, in_tree: bool) -> bool:
+	if map_label == null or not map_label.visible or _status_hint_rects.is_empty() or loop == null or loop.tab != M0Loop.Tab.MAP or not (event is InputEventMouseButton):
+		return false
+	var mb := event as InputEventMouseButton
+	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	var local_pos: Vector2 = mb.position - map_label.position - (map_panel.position if map_panel != null else Vector2.ZERO)
+	if in_tree:
+		local_pos = map_label.get_global_transform_with_canvas().affine_inverse() * mb.position
+	if _status_hint_rects.has("tow") and (_status_hint_rects["tow"] as Rect2).grow(4.0).has_point(local_pos):
+		return loop.request_distress_tow()
+	if _status_hint_rects.has("tribute") and (_status_hint_rects["tribute"] as Rect2).grow(4.0).has_point(local_pos):
+		return bool(loop.pay_tribute().get("ok", false))
+	return false
 
 
 ## Map status text: where the ship is, and either the route the selection would
 ## take (docked) or the voyage's ETA (in transit), the refusal and the open contract.
 func map_text(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> String:
+	return str(_build_map_status(controller, loop, hud)["text"])
+
+
+func _build_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> Dictionary:
 	var out: PackedStringArray = []
+	var hints: Dictionary = {}
 	if controller.is_in_transit():
 		var info: Dictionary = controller.transit_info()
 		out.append(tr("MAP_TRANSIT") % [Loc.station(str(info["origin"])), Loc.station(str(info["destination"]))])
@@ -482,7 +519,7 @@ func map_text(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> Strin
 		var ob: Dictionary = loop.storm_delay_info() if loop != null else {}
 		if bool(ob.get("active", false)):
 			out.append(tr("MAP_OVERBURN_HINT") % [int(ob.get("fuel_units", 0)), int(ob.get("hull_pct", 0))])
-		return "\n".join(out)
+		return {"text": "\n".join(out), "lines": Array(out), "hints": hints}
 	out.append(tr("HUD_MAP_DOCKED") % Loc.station(controller.docked_at))
 	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
 	var dest_name: String = Loc.station(hud.active_station)
@@ -505,12 +542,14 @@ func map_text(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> Strin
 		out.append(tr("MAP_CONTRACT") % [int(open["qty"]), Loc.commodity(str(open["commodity"])), Loc.station(str(controller.world.def(str(open["baron"])).get("anchor", ""))), int(open["due_round"])])
 	var tow: Dictionary = loop.distress_tow_state()
 	if bool(tow.get("eligible", false)):
+		hints["tow"] = out.size()
 		out.append(tr("MAP_TOW_HINT") % [int(tow.get("fee_cr", 0)), int(tow.get("fuel_units", 0))])
 	if controller.doomsday != null and controller.doomsday.stage >= DoomsdayClock.Stage.UNSTABLE:
 		var trib: Dictionary = loop.tribute_state()
 		if bool(trib.get("ok", false)):
+			hints["tribute"] = out.size()
 			out.append(tr("MAP_TRIBUTE_HINT") % [int(trib.get("amount_cr", 0)), int(trib.get("ticks_gain", 0))])
-	return "\n".join(out)
+	return {"text": "\n".join(out), "lines": Array(out), "hints": hints}
 
 
 ## Maps a point of the map model's screen space (SolTacticalMap, circular orbits around

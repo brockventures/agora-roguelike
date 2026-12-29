@@ -50,14 +50,27 @@ func _belt_hop(rc: RunController) -> Dictionary:
 	res["cr_paid"] = before - rc.cr
 	return res
 
-func test_customs_waives_the_first_belt_toll_once() -> String:
+func test_customs_waives_belt_tolls_for_full_run_without_consuming_docking_waiver() -> String:
 	var rc := _rc(["customs"] as Array[String])
 	var first := _belt_hop(rc)
-	if not bool(first["ok"]) or int(first["cr_paid"]) != 0 or not rc.customs_waiver_used:
+	if not bool(first["ok"]) or int(first["cr_paid"]) != 0 or rc.customs_waiver_used:
 		return "first: ok %s paid %d used %s" % [str(first["ok"]), int(first["cr_paid"]), str(rc.customs_waiver_used)]
 	var second := _belt_hop(rc)
-	if not bool(second["ok"]) or int(second["cr_paid"]) != Transit.calculate_toll("earth", "ceres", 0.0, rc.toll_discount_bps()) or int(second["cr_paid"]) <= 0:
-		return "second should pay the normal toll, paid %d" % int(second["cr_paid"])
+	if not bool(second["ok"]) or int(second["cr_paid"]) != 0 or rc.customs_waiver_used:
+		return "second belt toll should stay waived without setting flag: ok %s paid %d used %s" % [str(second["ok"]), int(second["cr_paid"]), str(rc.customs_waiver_used)]
+	# Docking toll waiver remains available until an arrival consumes customs_waiver_used.
+	rc.world = Barons.for_new_run()
+	var station := "mars"
+	var due: int = rc.world.docking_toll_due(StationMarket.PLAYER_ID, station)
+	rc.transit = {"origin": "earth", "destination": station, "depart_tick": 0, "arrive_tick": 1, "rounds": 1, "toll": 0}
+	var cr0: int = rc.cr
+	rc._arrive()
+	if due <= 0 or rc.cr != cr0 or not rc.customs_waiver_used:
+		return "docking toll should still be waived once after belt hops: due %d cr %d->%d used %s" % [due, cr0, rc.cr, str(rc.customs_waiver_used)]
+	# Even after docking waiver is consumed, subsequent belt tolls remain waived.
+	var third := _belt_hop(rc)
+	if not bool(third["ok"]) or int(third["cr_paid"]) != 0:
+		return "third belt toll should stay waived after docking waiver used: %s" % str(third)
 	return "ok"
 
 func test_no_customs_favour_means_the_normal_belt_toll() -> String:

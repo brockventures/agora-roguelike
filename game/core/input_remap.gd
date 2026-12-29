@@ -51,7 +51,7 @@ const STICK_RELEASE: float = 0.25
 const JOY_NAMES: Dictionary = {
 	0: "A", 1: "B", 2: "X", 3: "Y", 4: "View", 5: "Guide", 6: "Start",
 	7: "L3", 8: "R3", 9: "LB", 10: "RB", 11: "D-up", 12: "D-down", 13: "D-left", 14: "D-right",
-	16: "Paddle 1", 17: "Paddle 2", 18: "Paddle 3", 19: "Paddle 4",
+	16: "Paddle 1", 17: "Paddle 2", 18: "Paddle 3", 19: "Paddle 4", 20: "Touchpad",
 }
 
 const AXIS_NAMES: Dictionary = {

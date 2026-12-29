@@ -85,7 +85,8 @@ const ACT_OVERBURN: String = "m0_overburn"
 const ACT_CLAIM_FENCED_LOT: String = "m0_claim_fenced"
 const TOW_MIN_CR: int = 50
 const TOW_MAX_CR: int = 499
-const TOW_FUEL_UNITS: int = 6
+const TOW_FUEL_UNITS: int = 12
+const TOW_EXIT_RESERVE_CR: int = 25
 const TOW_TARGET_STATION: String = "ceres"
 const TOW_COOLDOWN_ROUNDS: int = 5
 const TRIBUTE_STEP_CR: int = 500
@@ -134,7 +135,7 @@ const ALL_ACTIONS: Array[String] = [
 	ACT_TAB_PREV, ACT_TAB_NEXT, ACT_STATION_PREV, ACT_STATION_NEXT,
 	ACT_COMMODITY_PREV, ACT_COMMODITY_NEXT, ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT,
 	ACT_SUBMIT, ACT_CANCEL, ACT_CHAPTER_11, ACT_SPEED, ACT_PAUSE, ACT_LOCALE, ACT_SHARES, ACT_CREDIT,
-	ACT_PROJECT, ACT_ACCEPT_CONTRACT,
+	ACT_PROJECT, ACT_ACCEPT_CONTRACT, ACT_TOGGLE_ESCORT, ACT_TRIBUTE, ACT_DISTRESS_TOW,
 ]
 
 const SOVEREIGN_ACTIONS: Array[String] = [
@@ -1221,9 +1222,19 @@ func depart_to_selected() -> bool:
 		var plan: Dictionary = controller.can_depart(hud.active_station, market, hud.active_lane)
 		var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
 		var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
-		if bool(eq.get("eligible", false)) and fee > 0 and controller.cr >= reserve + fee and head >= reserve + fee:
-			_pending_depart_escort = true
-			_pending_depart_escort_fee = fee
+		if bool(eq.get("eligible", false)):
+			if bool(eq.get("affordable", false)) and fee > 0 and controller.cr >= reserve + fee and head >= reserve + fee:
+				_pending_depart_escort = true
+				_pending_depart_escort_fee = fee
+			else:
+				escort_enabled = false
+				last_depart_reason = "INSUFFICIENT_CR"
+				last_depart_check = {"ok": false, "reason": "INSUFFICIENT_CR", "escort_fee": fee, "required_cr": reserve + fee}
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
+				return false
+		else:
+			escort_enabled = false
 	var res: Dictionary = controller.depart(hud.active_station, market, hud.active_lane, insurance_enabled)
 	_pending_depart_escort = false
 	_pending_depart_escort_fee = 0
@@ -2564,7 +2575,7 @@ func distress_tow_state() -> Dictionary:
 		"stranded": false,
 		"docked_at": controller.docked_at if controller != null else "",
 		"target": TOW_TARGET_STATION,
-		"fee_cr": TOW_MIN_CR,
+		"fee_cr": mini(TOW_MIN_CR, maxi(0, controller.cr - TOW_EXIT_RESERVE_CR)) if controller != null else TOW_MIN_CR,
 		"fuel_units": 0,
 		"cooldown_round": distress_tow_last_round + TOW_COOLDOWN_ROUNDS,
 	}
@@ -2613,7 +2624,7 @@ func request_distress_tow() -> bool:
 			hud.post_headline_tr("HL_DISTRESS_TOW_REFUSED", [last_tow_reason.to_lower().replace("_", " ")], "TRANSIT", "WARNING")
 		_bump()
 		return false
-	var fee: int = mini(TOW_MIN_CR, maxi(0, controller.cr))
+	var fee: int = int(st.get("fee_cr", mini(TOW_MIN_CR, maxi(0, controller.cr - TOW_EXIT_RESERVE_CR))))
 	var fuel_add: int = int(st.get("fuel_units", 0))
 	controller.cr -= fee
 	if fuel_add > 0:
@@ -2764,12 +2775,6 @@ func handle_input(event: InputEvent) -> bool:
 	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and not event.is_echo():
 		if event is InputEventAction and event.is_pressed():
 			var act_name: String = str((event as InputEventAction).action)
-			if act_name == ACT_TOGGLE_ESCORT and tab == Tab.MAP:
-				return dispatch_action(ACT_TOGGLE_ESCORT)
-			if act_name == ACT_TRIBUTE:
-				return dispatch_action(ACT_TRIBUTE)
-			if act_name == ACT_DISTRESS_TOW:
-				return dispatch_action(ACT_DISTRESS_TOW)
 			if SHORT_DESK_ACTIONS.has(act_name) or BARON_COUNTER_ACTIONS.has(act_name):
 				return dispatch_action(act_name)
 			if HULL_ACTIONS.has(act_name) and tab == Tab.FLEET:
@@ -2777,8 +2782,6 @@ func handle_input(event: InputEvent) -> bool:
 		if event is InputEventKey and event.is_pressed():
 			var ekey := event as InputEventKey
 			var code: int = ekey.physical_keycode if ekey.physical_keycode != 0 else ekey.keycode
-			if code == KEY_V and tab == Tab.MAP:
-				return dispatch_action(ACT_TOGGLE_ESCORT)
 			if code == KEY_I and tab == Tab.MAP:
 				return dispatch_action(ACT_TOGGLE_INSURANCE)
 			if code == KEY_O and bool(storm_delay_info().get("active", false)):
@@ -2797,13 +2800,11 @@ func handle_input(event: InputEvent) -> bool:
 				return dispatch_action(ACT_COVER_SHORT)
 			if code == KEY_K and not fenced_lots_available().is_empty():
 				return dispatch_action(ACT_CLAIM_FENCED_LOT)
-			if code == KEY_T:
-				return dispatch_action(ACT_TRIBUTE)
-			if code == KEY_U:
-				return dispatch_action(ACT_DISTRESS_TOW)
 	var handled: bool = false
 	for action in ALL_ACTIONS:
 		if not event.is_action(action):
+			continue
+		if action == ACT_TOGGLE_ESCORT and tab != Tab.MAP and overlay_state == OVERLAY_NONE:
 			continue
 		if event is InputEventJoypadMotion:
 			var step: String = InputRemap.step_stick_action(event as InputEventJoypadMotion, action, _held)
