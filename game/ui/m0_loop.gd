@@ -70,7 +70,7 @@ const ACT_SOVEREIGN_DISMISS: String = "sovereign_dismiss"
 ## Credit Desk & Contract actions on the Fleet tab.
 const ACT_BORROW_CR: String = "fleet_borrow_cr"
 const ACT_SERVICE_DEBT: String = "fleet_service_debt"
-const ACT_ACCEPT_CONTRACT: String = "fleet_accept_contract"
+const ACT_ACCEPT_CONTRACT: String = "m0_accept_contract"
 const DEBT_STEP_CR: int = 5000
 ## Economy safety nets & pre-departure actions (#228, #233, #250, #252).
 const ACT_TOGGLE_ESCORT: String = "m0_escort"
@@ -133,7 +133,7 @@ const ALL_ACTIONS: Array[String] = [
 	ACT_TAB_PREV, ACT_TAB_NEXT, ACT_STATION_PREV, ACT_STATION_NEXT,
 	ACT_COMMODITY_PREV, ACT_COMMODITY_NEXT, ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT,
 	ACT_SUBMIT, ACT_CANCEL, ACT_CHAPTER_11, ACT_SPEED, ACT_PAUSE, ACT_LOCALE, ACT_SHARES, ACT_CREDIT,
-	ACT_PROJECT,
+	ACT_PROJECT, ACT_ACCEPT_CONTRACT,
 ]
 
 const SOVEREIGN_ACTIONS: Array[String] = [
@@ -287,6 +287,8 @@ func bind_hud(p_hud: OrbitalHUD) -> void:
 	_attach_crisis_deck()
 	_attach_world()
 	_sync_overlay_from_controller()
+	if hud.gamepad_focus != null:
+		hud.gamepad_focus.set_zone(GamepadFocus.Zone.ORDER_BOOK if tab == Tab.MARKET else GamepadFocus.Zone.TACTICAL_MAP)
 
 
 ## Rebinds after the HUD's controller changed (MainScene.initialize_systems).
@@ -1059,6 +1061,8 @@ func dock_at(station: String) -> void:
 		market.unlock_station(s)
 	if hud != null and Transit.STATIONS.has(s):
 		hud.set_station(s)
+		if hud.gamepad_focus != null:
+			hud.gamepad_focus.set_zone(GamepadFocus.Zone.ORDER_BOOK if tab == Tab.MARKET else GamepadFocus.Zone.TACTICAL_MAP)
 
 
 ## Points the HUD at where a loaded run actually is: the dock, or the voyage's
@@ -2486,6 +2490,8 @@ func accept_station_contract(contract_id: String = "") -> bool:
 		return false
 	if controller == null or controller.contracts == null or controller.is_run_over() or controller.pending_bankruptcy:
 		last_contract_reason = "RUN_OVER"
+		if hud != null:
+			hud.post_headline_tr("HL_CONTRACT_REFUSED", [last_contract_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
 		_bump()
 		return false
 	var target_id: String = contract_id.strip_edges()
@@ -2494,6 +2500,8 @@ func accept_station_contract(contract_id: String = "") -> bool:
 		var offers: Array[Dictionary] = FleetView.station_offers_of(controller, st)
 		if offers.is_empty():
 			last_contract_reason = "NO_OFFER"
+			if hud != null:
+				hud.post_headline_tr("HL_CONTRACT_REFUSED", [last_contract_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
 			_bump()
 			return false
 		target_id = str(offers[0].get("id", ""))
@@ -2501,6 +2509,8 @@ func accept_station_contract(contract_id: String = "") -> bool:
 	var ok: bool = bool(res.get("ok", false))
 	last_contract_reason = "" if ok else str(res.get("reason", ""))
 	if not ok:
+		if hud != null:
+			hud.post_headline_tr("HL_CONTRACT_REFUSED", [last_contract_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
 		_bump()
 		return false
 	if hud != null:
@@ -2591,19 +2601,6 @@ func handle_input(event: InputEvent) -> bool:
 				return dispatch_action(ACT_TRIBUTE)
 			if code == KEY_U:
 				return dispatch_action(ACT_DISTRESS_TOW)
-	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and tab == Tab.FLEET and not event.is_echo():
-		if event is InputEventAction and (event as InputEventAction).action == ACT_ACCEPT_CONTRACT and event.is_pressed():
-			return dispatch_action(ACT_ACCEPT_CONTRACT)
-		if InputMap.has_action(ACT_ACCEPT_CONTRACT) and event.is_action_pressed(ACT_ACCEPT_CONTRACT):
-			return dispatch_action(ACT_ACCEPT_CONTRACT)
-		if event is InputEventKey and event.is_pressed():
-			var ke := event as InputEventKey
-			if ke.physical_keycode == KEY_C or ke.keycode == KEY_C:
-				return dispatch_action(ACT_ACCEPT_CONTRACT)
-		if event is InputEventJoypadButton and event.is_pressed():
-			var jb := event as InputEventJoypadButton
-			if jb.button_index == JOY_BUTTON_PADDLE2:
-				return dispatch_action(ACT_ACCEPT_CONTRACT)
 	var handled: bool = false
 	for action in ALL_ACTIONS:
 		if not event.is_action(action):

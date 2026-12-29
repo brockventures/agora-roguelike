@@ -166,6 +166,8 @@ var resolution_focus_bar: ColorRect:
 	set(v):
 		modal_ctrl.resolution_focus_bar = v
 var focus_frames: Dictionary = {}
+## Cached panel-local hit rects for desktop mouse interaction.
+var _hit_rects: Dictionary = {}
 
 ## Fixed seed for tests and replays: start_new_run() with no argument uses it, so
 ## headless callers stay deterministic. A real new game does NOT: _ready() asks
@@ -356,11 +358,6 @@ func handle_input(event: InputEvent) -> bool:
 	if resolution_modal != null and resolution_modal.visible and event is InputEventMouseButton and event.is_pressed():
 		if handle_resolution_mouse_event(event):
 			return true
-	if fleet_panel != null and fleet_panel.visible and not _modal_has_focus() and _onb_hold == "" and event is InputEventMouseButton and event.is_pressed():
-		if handle_fleet_mouse_event(event):
-			return true
-	if event is InputEventMouseButton and event.is_pressed() and handle_route_card_mouse_event(event):
-		return true
 	if _onb_hold != "":
 		_onb_update()  # a modal or Start since the last frame has already ended the hold
 		if _onb_hold != "" and event.is_action_pressed(M0Loop.ACT_SUBMIT) and not event.is_echo():
@@ -368,7 +365,247 @@ func handle_input(event: InputEvent) -> bool:
 			# cannot submit an order or depart.
 			_onb_hold = ""
 			return true
+		if _onb_hold != "" and event is InputEventMouseButton and event.is_pressed():
+			var mb_onb := event as InputEventMouseButton
+			if mb_onb.button_index == MOUSE_BUTTON_LEFT and card_panel != null and card_panel.visible:
+				if Rect2(Vector2.ZERO, card_panel.size).has_point(_panel_local_pos(card_panel, mb_onb.position)):
+					_onb_hold = ""
+					return true
+	if fleet_panel != null and fleet_panel.visible and not _modal_has_focus() and _onb_hold == "" and event is InputEventMouseButton and event.is_pressed():
+		if handle_fleet_mouse_event(event):
+			return true
+	if _onb_hold == "" and event is InputEventMouseButton and event.is_pressed() and handle_route_card_mouse_event(event):
+		return true
+	if event is InputEventMouseButton and event.is_pressed() and _handle_desktop_mouse_event(event):
+		return true
 	return loop != null and loop.handle_input(event)
+
+
+func _panel_local_pos(panel: Control, event_pos: Vector2) -> Vector2:
+	if panel == null:
+		return event_pos
+	if is_inside_tree():
+		return panel.get_global_transform_with_canvas().affine_inverse() * event_pos
+	return event_pos - panel.position
+
+
+func _map_model_point(panel_pos: Vector2) -> Vector2:
+	var origin_local: Vector2 = HudLayout.MAP_ORIGIN - HudLayout.MAP_RECT.position
+	var d: Vector2 = panel_pos - origin_local
+	return SolTacticalMap.MAP_CENTER + Vector2(d.x / HudLayout.MAP_STRETCH.x, d.y / HudLayout.MAP_STRETCH.y)
+
+
+func _cache_desktop_hit_rects() -> void:
+	_hit_rects.clear()
+	if chrome_view != null and not chrome_view.hdr.is_empty():
+		var tab_rects: Array = []
+		var tabs: Array = chrome_view.hdr.get("tabs", []) as Array
+		for t in tabs:
+			var plate: HudKit.Plate = t.get("plate") as HudKit.Plate
+			var lbl: Label = t.get("label") as Label
+			if plate != null and plate.visible and plate.size != Vector2.ZERO:
+				tab_rects.append(Rect2(plate.position, plate.size))
+			elif lbl != null and lbl.visible:
+				tab_rects.append(Rect2(lbl.position.x, lbl.position.y - 3.0, lbl.size.x, lbl.size.y + 10.0))
+			else:
+				tab_rects.append(Rect2())
+		_hit_rects["header_tabs"] = tab_rects
+		var view_ctrl: Control = chrome_view.hdr.get("view") as Control
+		if view_ctrl != null and view_ctrl.visible:
+			_hit_rects["header_view"] = Rect2(view_ctrl.position, view_ctrl.size)
+	if market_modal != null and not _board.is_empty():
+		var board_rows: Array = []
+		var bx0: float = HudLayout.BORDER + HudLayout.PAD
+		var bw: float = market_modal.size.x - 2.0 * bx0
+		var rows: Array = _board.get("rows", []) as Array
+		for i in mini(rows.size(), Transit.COMMODITIES.size()):
+			var mk: Label = (rows[i] as Dictionary).get("marker") as Label
+			if mk != null and mk.visible and mk.size.y > 0.0:
+				board_rows.append({"commodity": str(Transit.COMMODITIES[i]), "rect": Rect2(bx0, mk.position.y, bw, mk.size.y)})
+		_hit_rects["board_rows"] = board_rows
+	if sidebar_panel != null and not _ladder.is_empty() and hud != null and hud.gamepad_focus != null:
+		var f: GamepadFocus = hud.gamepad_focus
+		var buying: bool = f.active_side == GamepadFocus.OrderSide.BUY
+		var shape: Array = _ladder.get("shape", [0, 0]) as Array
+		var asks_n: int = int(shape[0]) if shape.size() > 0 else 0
+		var bids_n: int = int(shape[1]) if shape.size() > 1 else 0
+		var k: int = int(_ladder.get("layout_rows", GamepadFocus.MAX_LADDER_DEPTH))
+		var off_a: int = maxi(0, mini(f.ladder_index - k + 1, asks_n - k)) if buying else 0
+		var off_b: int = 0 if buying else maxi(0, mini(f.ladder_index - k + 1, bids_n - k))
+		var lx0: float = HudLayout.BORDER + 4.0
+		var lw: float = sidebar_panel.size.x - 2.0 * HudLayout.BORDER - 8.0
+		var ladder_rows: Array = []
+		var lrows: Array = _ladder.get("rows", []) as Array
+		for i in lrows.size():
+			var mk: Label = (lrows[i] as Dictionary).get("marker") as Label
+			if mk == null or not mk.visible or mk.size.y <= 0.0:
+				continue
+			var is_ask: bool = i < GamepadFocus.MAX_LADDER_DEPTH
+			var slot: int = i if is_ask else i - GamepadFocus.MAX_LADDER_DEPTH
+			var abs_idx: int = (off_a + (k - 1 - slot)) if is_ask else (off_b + slot)
+			var side: int = int(GamepadFocus.OrderSide.BUY) if is_ask else int(GamepadFocus.OrderSide.SELL)
+			ladder_rows.append({"side": side, "index": abs_idx, "rect": Rect2(lx0, mk.position.y, lw, mk.size.y)})
+		_hit_rects["ladder_rows"] = ladder_rows
+	if not _ticket.is_empty():
+		var lt: Control = _ticket.get("lt") as Control
+		var rt: Control = _ticket.get("rt") as Control
+		var buy_p: HudKit.Plate = _ticket.get("buy") as HudKit.Plate
+		var sell_p: HudKit.Plate = _ticket.get("sell") as HudKit.Plate
+		var qty_v: Label = _ticket.get("qty_v") as Label
+		if lt != null and lt.visible:
+			_hit_rects["ticket_lt"] = Rect2(lt.position, lt.size)
+		if rt != null and rt.visible:
+			_hit_rects["ticket_rt"] = Rect2(rt.position, rt.size)
+		if buy_p != null and buy_p.visible:
+			_hit_rects["ticket_buy"] = Rect2(buy_p.position, buy_p.size)
+		if sell_p != null and sell_p.visible:
+			_hit_rects["ticket_sell"] = Rect2(sell_p.position, sell_p.size)
+		if qty_v != null and qty_v.visible and qty_v.size.x > 0.0:
+			var half_w: float = qty_v.size.x * 0.5
+			_hit_rects["ticket_qty_dec"] = Rect2(qty_v.position, Vector2(half_w, qty_v.size.y))
+			_hit_rects["ticket_qty_inc"] = Rect2(Vector2(qty_v.position.x + half_w, qty_v.position.y), Vector2(qty_v.size.x - half_w, qty_v.size.y))
+		var pr_hits: Array = []
+		var pr_data: Array = prompts()
+		var pr_nodes: Array = _ticket.get("prompts", []) as Array
+		for i in mini(pr_nodes.size(), pr_data.size()):
+			var host: Control = pr_nodes[i] as Control
+			if host != null and host.visible:
+				var pad_btn: String = str(pr_data[i][0])
+				var act: String = M0Loop.ACT_SPEED if pad_btn == Loc.t("HUD_PAD_Y") else _action_for_pad_glyph(pad_btn)
+				if act != "":
+					pr_hits.append({"rect": Rect2(host.position, host.size), "action": act})
+		_hit_rects["ticket_prompts"] = pr_hits
+
+
+func _handle_desktop_mouse_event(event: InputEvent) -> bool:
+	if not (event is InputEventMouseButton) or _modal_has_focus() or _onb_hold != "":
+		return false
+	var mb := event as InputEventMouseButton
+	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return false
+	if loop == null or hud == null or chrome_view == null:
+		return false
+	_cache_desktop_hit_rects()
+	# (a) Header tabs & VIEW menu
+	if header_panel != null and header_panel.visible:
+		var h_local: Vector2 = _panel_local_pos(header_panel, mb.position)
+		if Rect2(Vector2.ZERO, header_panel.size).has_point(h_local):
+			var tab_rects: Array = _hit_rects.get("header_tabs", []) as Array
+			for i in tab_rects.size():
+				var tr_rect: Rect2 = tab_rects[i] as Rect2
+				if tr_rect.size != Vector2.ZERO and tr_rect.has_point(h_local):
+					loop.set_tab(i as M0Loop.Tab)
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+			var view_rect: Rect2 = _hit_rects.get("header_view", Rect2()) as Rect2
+			if view_rect.size != Vector2.ZERO and view_rect.has_point(h_local) and settings_menu != null:
+				loop._held.clear()
+				if hud.gamepad_focus != null:
+					hud.gamepad_focus.end_qty_hold()
+				settings_menu.open()
+				return true
+	# (c) BoardPanel commodity rows
+	if market_modal != null and market_modal.visible:
+		var b_local: Vector2 = _panel_local_pos(market_modal, mb.position)
+		if Rect2(Vector2.ZERO, market_modal.size).has_point(b_local):
+			var board_rows: Array = _hit_rects.get("board_rows", []) as Array
+			for entry in board_rows:
+				if (entry["rect"] as Rect2).has_point(b_local):
+					hud.set_commodity(str(entry["commodity"]))
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+	# (b) Tactical Map station clicks
+	if tactical_map_panel != null and tactical_map_panel.visible and tactical_map != null \
+			and (market_modal == null or not market_modal.visible) \
+			and (fleet_panel == null or not fleet_panel.visible):
+		var m_local: Vector2 = _panel_local_pos(tactical_map_panel, mb.position)
+		var on_ticker: bool = ticker_panel != null and ticker_panel.visible and Rect2(Vector2.ZERO, ticker_panel.size).has_point(_panel_local_pos(ticker_panel, mb.position))
+		if not on_ticker and Rect2(Vector2.ZERO, tactical_map_panel.size).has_point(m_local):
+			var hit_st: String = tactical_map.hit_test_station(_map_model_point(m_local), 30.0)
+			if hit_st != "":
+				hud.set_station(hit_st)
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+				_mark_ui_dirty()
+				return true
+	# (d) Order Ladder rows -> snap GamepadFocus side & ladder_index
+	if sidebar_panel != null and sidebar_panel.visible and hud.gamepad_focus != null:
+		var l_local: Vector2 = _panel_local_pos(sidebar_panel, mb.position)
+		if Rect2(Vector2.ZERO, sidebar_panel.size).has_point(l_local):
+			var ladder_rows: Array = _hit_rects.get("ladder_rows", []) as Array
+			for entry in ladder_rows:
+				if (entry["rect"] as Rect2).has_point(l_local):
+					hud.gamepad_focus.set_order_side(int(entry["side"]) as GamepadFocus.OrderSide)
+					hud.gamepad_focus.snap_depth_level(int(entry["index"]))
+					if loop.tab == M0Loop.Tab.MARKET:
+						hud.gamepad_focus.set_zone(GamepadFocus.Zone.ORDER_BOOK)
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+	# (e) TicketPanel LT/RT, BUY/SELL, qty < >, footer prompt pills
+	if ticket_panel != null and ticket_panel.visible and hud.gamepad_focus != null:
+		var t_local: Vector2 = _panel_local_pos(ticket_panel, mb.position)
+		if Rect2(Vector2.ZERO, ticket_panel.size).has_point(t_local):
+			var lt_rect: Rect2 = _hit_rects.get("ticket_lt", Rect2()) as Rect2
+			if lt_rect.size != Vector2.ZERO and lt_rect.has_point(t_local):
+				hud.cycle_station(-1)
+				hud.gamepad_focus.clamp_quantity()
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+				_mark_ui_dirty()
+				return true
+			var rt_rect: Rect2 = _hit_rects.get("ticket_rt", Rect2()) as Rect2
+			if rt_rect.size != Vector2.ZERO and rt_rect.has_point(t_local):
+				hud.cycle_station(1)
+				hud.gamepad_focus.clamp_quantity()
+				if hud.tactile_audio != null:
+					hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+				_mark_ui_dirty()
+				return true
+			var can_edit_order: bool = loop.tab != M0Loop.Tab.FLEET and (controller == null or not controller.is_in_transit())
+			if can_edit_order:
+				var buy_rect: Rect2 = _hit_rects.get("ticket_buy", Rect2()) as Rect2
+				if buy_rect.size != Vector2.ZERO and buy_rect.has_point(t_local):
+					hud.gamepad_focus.set_order_side(GamepadFocus.OrderSide.BUY)
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+				var sell_rect: Rect2 = _hit_rects.get("ticket_sell", Rect2()) as Rect2
+				if sell_rect.size != Vector2.ZERO and sell_rect.has_point(t_local):
+					hud.gamepad_focus.set_order_side(GamepadFocus.OrderSide.SELL)
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+				var q_dec: Rect2 = _hit_rects.get("ticket_qty_dec", Rect2()) as Rect2
+				if q_dec.size != Vector2.ZERO and q_dec.has_point(t_local):
+					hud.gamepad_focus.adjust_quantity(-1)
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+				var q_inc: Rect2 = _hit_rects.get("ticket_qty_inc", Rect2()) as Rect2
+				if q_inc.size != Vector2.ZERO and q_inc.has_point(t_local):
+					hud.gamepad_focus.adjust_quantity(1)
+					if hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+					_mark_ui_dirty()
+					return true
+			var prompt_hits: Array = _hit_rects.get("ticket_prompts", []) as Array
+			for entry in prompt_hits:
+				if (entry["rect"] as Rect2).has_point(t_local):
+					var act: String = str(entry["action"])
+					if act != "":
+						loop.dispatch_action(act)
+						_mark_ui_dirty()
+						return true
+	return false
 
 
 ## Seed for a brand-new game's first run: AGORA_RUN_SEED when set to an integer,
@@ -1669,6 +1906,44 @@ func _ticket_fast_key() -> Array:
 
 func _refresh_ticket() -> void:
 	trading_deck_view.refresh_ticket(controller, hud, loop, _onb_hold, settings.text_scale)
+	_apply_ticket_dim()
+
+
+func _apply_ticket_dim() -> void:
+	if _ticket.is_empty() or loop == null or controller == null or hud == null or hud.gamepad_focus == null:
+		return
+	var dimmed: bool = loop.tab == M0Loop.Tab.FLEET or controller.is_in_transit()
+	var buying: bool = hud.gamepad_focus.active_side == GamepadFocus.OrderSide.BUY
+	var buy_cell: HudKit.Plate = _ticket.get("buy") as HudKit.Plate
+	var sell_cell: HudKit.Plate = _ticket.get("sell") as HudKit.Plate
+	var buy_l: Label = _ticket.get("buy_l") as Label
+	var sell_l: Label = _ticket.get("sell_l") as Label
+	var qty_l: Label = _ticket.get("qty_l") as Label
+	var qty_v: Label = _ticket.get("qty_v") as Label
+	var active_cell: HudKit.Plate = buy_cell if buying else sell_cell
+	var idle_cell: HudKit.Plate = sell_cell if buying else buy_cell
+	var active_lbl: Label = buy_l if buying else sell_l
+	var idle_lbl: Label = sell_l if buying else buy_l
+	var want_fill: Color = HudTheme.SLATE if dimmed else HudTheme.OCHRE
+	var want_border: float = 1.0 if dimmed else 2.0
+	var want_active_fg: Color = HudTheme.BONE_DIM if dimmed else HudTheme.INK
+	if active_cell != null and (active_cell.fill != want_fill or active_cell.border != want_border):
+		active_cell.fill = want_fill
+		active_cell.border = want_border
+		active_cell.queue_redraw()
+	if idle_cell != null and (idle_cell.fill != HudTheme.INK or idle_cell.border != 0.0):
+		idle_cell.fill = HudTheme.INK
+		idle_cell.border = 0.0
+		idle_cell.queue_redraw()
+	if active_lbl != null:
+		active_lbl.add_theme_color_override("font_color", want_active_fg)
+	if idle_lbl != null:
+		idle_lbl.add_theme_color_override("font_color", HudTheme.BONE_DIM)
+	var qty_alpha: float = 0.45 if dimmed else 1.0
+	if qty_l != null and not is_equal_approx(qty_l.modulate.a, qty_alpha):
+		qty_l.modulate.a = qty_alpha
+	if qty_v != null and not is_equal_approx(qty_v.modulate.a, qty_alpha):
+		qty_v.modulate.a = qty_alpha
 
 
 # --- Card: delegated to TradingDeckView (#229, #261) ---
@@ -1836,6 +2111,7 @@ func handle_fleet_mouse_event(event: InputEvent) -> bool:
 	if is_inside_tree():
 		local_pos = fleet_panel.get_global_transform_with_canvas().affine_inverse() * mb.position
 	if fleet_view.handle_mouse_event(local_pos, loop):
+		_mark_ui_dirty()
 		return true
 	# Accept station delivery contract offers by clicking an offer row in FleetPanel (#217, #259).
 	if loop != null and loop.tab == M0Loop.Tab.FLEET and controller != null:
@@ -2295,6 +2571,7 @@ func _refresh_readouts(from_process: bool = false) -> void:
 	_apply_focus_boil()
 	_update_scrollers()
 	_refresh_map_layout()
+	_cache_desktop_hit_rects()
 
 
 ## One sidebar line for the accepted contract ("" when none).

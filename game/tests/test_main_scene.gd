@@ -979,3 +979,157 @@ func test_trading_deck_view_and_modal_controller_delegation() -> String:
 	if not labels_ok or sidebar_txt.strip_edges().is_empty():
 		return "text_labels/label_shown/panel_text delegation check failed"
 	return "ok"
+
+
+func _left_click(pos: Vector2) -> InputEventMouseButton:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = true
+	ev.position = pos
+	return ev
+
+
+func test_desktop_mouse_clickability_and_ticket_dimming() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.cr = 50000
+	rc.cargo = {"ORE": 5}
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main._refresh_readouts()
+
+	# 1. Run 1 starts on Tab.MAP with Zone.TACTICAL_MAP (no rust focus frame on ladder).
+	if main.loop.tab != M0Loop.Tab.MAP or main.hud.gamepad_focus.current_zone != GamepadFocus.Zone.TACTICAL_MAP:
+		main.free()
+		return "Run 1 must start on Tab.MAP with Zone.TACTICAL_MAP"
+	if (main.focus_frames[GamepadFocus.Zone.ORDER_BOOK] as Panel).visible:
+		main.free()
+		return "Order Ladder focus frame must not be visible on Run 1 Tab.MAP"
+
+	# 2. (b) Tactical Map station click (Earth disc mapped via _map_point).
+	var earth_panel_pos: Vector2 = main._map_point(main.tactical_map.get_station_screen_pos("earth"))
+	if not main.handle_input(_left_click(main.tactical_map_panel.position + earth_panel_pos)):
+		main.free()
+		return "clicking Earth on tactical map was not consumed"
+	if main.hud.active_station != "earth":
+		main.free()
+		return "clicking Earth did not select earth (got %s)" % main.hud.active_station
+
+	# 3. (a) Header tabs -> loop.set_tab(), VIEW -> settings_menu.open().
+	var tab_rects: Array = main._hit_rects["header_tabs"]
+	if not main.handle_input(_left_click(main.header_panel.position + (tab_rects[M0Loop.Tab.MARKET] as Rect2).get_center())):
+		main.free()
+		return "clicking MARKET header tab was not consumed"
+	if main.loop.tab != M0Loop.Tab.MARKET:
+		main.free()
+		return "clicking MARKET tab did not switch to Tab.MARKET"
+	main._refresh_readouts()
+
+	# 4. (c) BoardPanel commodity row click -> hud.set_commodity().
+	var board_rows: Array = main._hit_rects["board_rows"]
+	var target_com: String = str(board_rows[0]["commodity"])
+	if target_com == main.hud.active_commodity and board_rows.size() > 1:
+		target_com = str(board_rows[1]["commodity"])
+	var pick_rect: Rect2 = board_rows[0]["rect"] if str(board_rows[0]["commodity"]) == target_com else board_rows[1]["rect"]
+	if not main.handle_input(_left_click(main.market_modal.position + pick_rect.get_center())) or main.hud.active_commodity != target_com:
+		main.free()
+		return "clicking BoardPanel row did not select commodity %s (got %s)" % [target_com, main.hud.active_commodity]
+	main._refresh_readouts()
+
+	# 5. (d) Order Ladder row click -> snaps GamepadFocus side & ladder_index.
+	var ladder_rows: Array = main._hit_rects["ladder_rows"]
+	var bid_entry: Dictionary = {}
+	for entry in ladder_rows:
+		if int(entry["side"]) == int(GamepadFocus.OrderSide.SELL):
+			bid_entry = entry
+			break
+	if bid_entry.is_empty():
+		main.free()
+		return "no visible SELL row in Order Ladder"
+	if not main.handle_input(_left_click(main.sidebar_panel.position + (bid_entry["rect"] as Rect2).get_center())):
+		main.free()
+		return "clicking Order Ladder SELL row was not consumed"
+	if main.hud.gamepad_focus.active_side != GamepadFocus.OrderSide.SELL or main.hud.gamepad_focus.ladder_index != int(bid_entry["index"]):
+		main.free()
+		return "Order Ladder click did not snap side/index"
+	main._refresh_readouts()
+
+	# 6. (e) TicketPanel LT/RT, BUY/SELL, qty < >, footer prompt pills + full brightness on MARKET.
+	var buy_plate: HudKit.Plate = main._ticket["buy"]
+	var sell_plate: HudKit.Plate = main._ticket["sell"]
+	var qty_l: Label = main._ticket["qty_l"]
+	if sell_plate.fill != HudTheme.OCHRE or not is_equal_approx(qty_l.modulate.a, 1.0):
+		main.free()
+		return "OrderTicket active fill/qty must be undimmed on docked Tab.MARKET"
+	var st_before: String = main.hud.active_station
+	main.handle_input(_left_click(main.ticket_panel.position + (main._hit_rects["ticket_rt"] as Rect2).get_center()))
+	if main.hud.active_station == st_before:
+		main.free()
+		return "TicketPanel RT click did not cycle station"
+	main.handle_input(_left_click(main.ticket_panel.position + (main._hit_rects["ticket_lt"] as Rect2).get_center()))
+	if main.hud.active_station != st_before:
+		main.free()
+		return "TicketPanel LT click did not cycle station back"
+	main.handle_input(_left_click(main.ticket_panel.position + (main._hit_rects["ticket_buy"] as Rect2).get_center()))
+	if main.hud.gamepad_focus.active_side != GamepadFocus.OrderSide.BUY:
+		main.free()
+		return "TicketPanel BUY segment click did not set BUY"
+	main.hud.gamepad_focus.set_quantity(2)
+	main._refresh_readouts()
+	main.handle_input(_left_click(main.ticket_panel.position + (main._hit_rects["ticket_qty_inc"] as Rect2).get_center()))
+	if main.hud.gamepad_focus.order_qty != 3:
+		main.free()
+		return "TicketPanel qty right half did not increment (got %d)" % main.hud.gamepad_focus.order_qty
+	main.handle_input(_left_click(main.ticket_panel.position + (main._hit_rects["ticket_qty_dec"] as Rect2).get_center()))
+	if main.hud.gamepad_focus.order_qty != 2:
+		main.free()
+		return "TicketPanel qty left half did not decrement (got %d)" % main.hud.gamepad_focus.order_qty
+	# Footer Y prompt pill cycles speed.
+	var spd_before: int = rc.sim_clock.speed
+	var y_hit: Rect2 = Rect2()
+	for entry in main._hit_rects["ticket_prompts"]:
+		if str(entry["action"]) == M0Loop.ACT_SPEED:
+			y_hit = entry["rect"]
+			break
+	if y_hit.size == Vector2.ZERO or not main.handle_input(_left_click(main.ticket_panel.position + y_hit.get_center())) or rc.sim_clock.speed == spd_before:
+		main.free()
+		return "TicketPanel Y prompt pill did not cycle speed"
+
+	# 7. OrderTicket dimming on Tab.FLEET and in transit.
+	var tab_rects2: Array = main._hit_rects["header_tabs"]
+	main.handle_input(_left_click(main.header_panel.position + (tab_rects2[M0Loop.Tab.FLEET] as Rect2).get_center()))
+	main._refresh_readouts()
+	if main.loop.tab != M0Loop.Tab.FLEET or buy_plate.fill != HudTheme.SLATE or qty_l.modulate.a >= 0.9:
+		main.free()
+		return "OrderTicket must dim BUY/SELL fill and QTY label on Tab.FLEET"
+	# In transit dimming on Tab.MAP.
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	rc.depart("ceres", main.loop.market)
+	main._refresh_readouts()
+	if buy_plate.fill != HudTheme.SLATE or qty_l.modulate.a >= 0.9:
+		main.free()
+		return "OrderTicket must dim BUY/SELL fill and QTY label while in transit"
+
+	# 8. (g) _onb_hold click on card_panel dismisses hold; off-card does not.
+	main._onb_hold = "tabs"
+	main.handle_input(_left_click(main.header_panel.position + Vector2(10.0, 10.0)))
+	if main._onb_hold != "tabs":
+		main.free()
+		return "off-card click must not dismiss _onb_hold"
+	if not main.handle_input(_left_click(main.card_panel.position + main.card_panel.size * 0.5)) or main._onb_hold != "":
+		main.free()
+		return "clicking card_panel must dismiss _onb_hold"
+
+	# 9. (a) Header VIEW menu click opens settings_menu.
+	main._refresh_readouts()
+	var view_rect: Rect2 = main._hit_rects.get("header_view", Rect2())
+	if view_rect.size != Vector2.ZERO:
+		if not main.handle_input(_left_click(main.header_panel.position + view_rect.get_center())) or not main.settings_menu.is_open:
+			main.free()
+			return "clicking VIEW menu in header did not open settings_menu"
+
+	main.free()
+	return "ok"

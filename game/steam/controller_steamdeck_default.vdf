@@ -313,6 +313,19 @@
 						}
 					}
 				}
+				"right_grip"
+				{
+					"activators"
+					{
+						"Full_Press"
+						{
+							"bindings"
+							{
+								"binding"		"game_action InGame m0_accept_contract"
+							}
+						}
+					}
+				}
 				"back"
 				{
 					"activators"

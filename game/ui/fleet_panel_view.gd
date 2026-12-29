@@ -24,6 +24,7 @@ var panel: Panel = null
 var nodes: Dictionary = {}
 var _kit: HudKit = null
 var _sig: String = ""
+var _hull_first: int = 0
 
 
 func build(parent: Control, kit: HudKit) -> Panel:
@@ -111,6 +112,7 @@ func build(parent: Control, kit: HudKit) -> Panel:
 		})
 	nodes["rows"] = rows
 	nodes["c_title"] = kit.label(p, "FleetContracts", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
+	nodes["c_badge"] = kit.label(p, "FleetContractBind", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK, HORIZONTAL_ALIGNMENT_RIGHT)
 	var c_rows: Array = []
 	for i in CONTRACT_ROWS:
 		var cl: Label = kit.label(p, "FleetContract%d" % i, HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR)
@@ -134,6 +136,18 @@ func build(parent: Control, kit: HudKit) -> Panel:
 	nodes["foot"] = kit.label(p, "FleetCargo", HudTheme.ROLE_HINT, 14, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT)
 	panel.visible = false
 	return panel
+
+
+static func contract_binding_badge() -> String:
+	var entry: Dictionary = InputRemap.capture().get(M0Loop.ACT_ACCEPT_CONTRACT, {})
+	var parts: PackedStringArray = []
+	var joy: Array = entry.get(InputRemap.SLOT_JOY, [])
+	var keys: Array = entry.get(InputRemap.SLOT_KEY, [])
+	if not joy.is_empty():
+		parts.append(InputRemap.code_label(InputRemap.SLOT_JOY, int(joy[0])))
+	if not keys.is_empty():
+		parts.append(InputRemap.code_label(InputRemap.SLOT_KEY, int(keys[0])))
+	return " / ".join(parts)
 
 
 static func meter_color(pct: int, base: Color) -> Color:
@@ -190,7 +204,8 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float) -> void:
 		sd_sel_sig = [sd_p.get("id", ""), sd_p.get("commodity", ""), sd_p.get("qty", 0), sd_p.get("entry_price", 0), sd_p.get("unrealized_pnl_cr", 0)]
 	var short_sig: Array = [sd.get("open_count", 0), sd.get("unrealized_pnl_cr", 0), sd.get("remaining_units", 0), sd.get("can_open", false), sd.get("can_cover", false), sd.get("commodity", ""), sd_sel_sig]
 	var hull_sig: Array = [hs.get("cursor", 0), hs.get("selected_hull", ""), hs.get("active_hull", ""), hs.get("severance_points", 0), hs.get("focused_hull", {})]
-	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, cd, fence_lots, ob_info, regime_info, mandate_info, short_sig, hull_sig, Palette.current(), Loc.current(), _kit.text_scale]):
+	var contract_badge: String = contract_binding_badge() if not station_offers.is_empty() else ""
+	if not _changed([rc.ships, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, cd, fence_lots, ob_info, regime_info, mandate_info, short_sig, hull_sig, Palette.current(), Loc.current(), _kit.text_scale]):
 		return
 
 	var p: Panel = panel
@@ -303,6 +318,7 @@ static func role_label(role: String) -> String:
 func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, cursor: int, x0: float, top: float, lw: float, tight: bool) -> float:
 	var ly: float = top
 	var first: int = FleetView.window_start(cursor, rc.ships.size(), FLEET_ROWS)
+	_hull_first = first
 	var hulls: Array = nodes["hulls"]
 	for k in hulls.size():
 		var r: Dictionary = hulls[k]
@@ -732,6 +748,24 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 		if bool(focused.get("unlocked", true)):
 			return loop.handle_action(M0Loop.ACT_SELECT_HULL)
 		return loop.handle_action(M0Loop.ACT_UNLOCK_HULL)
+	var hulls: Array = nodes.get("hulls", []) as Array
+	for k in hulls.size():
+		var hr: Dictionary = hulls[k]
+		var hbg: HudKit.Plate = hr.get("bg") as HudKit.Plate
+		var hnm: Label = hr.get("name") as Label
+		if hbg != null and hnm != null and hnm.visible and Rect2(hbg.position, hbg.size).has_point(local_pos):
+			var ship_count: int = loop.controller.ships.size() if loop.controller != null else 0
+			loop.fleet_cursor = FleetView.step_cursor(_hull_first + k, 0, ship_count)
+			return true
+	var u_rows: Array = nodes.get("u_rows", []) as Array
+	for i in u_rows.size():
+		var ur: Dictionary = u_rows[i]
+		var ubg: HudKit.Plate = ur.get("bg") as HudKit.Plate
+		if ubg != null and ubg.visible and Rect2(ubg.position, ubg.size).has_point(local_pos):
+			if loop.upgrade_cursor == i:
+				return loop.dispatch_action(M0Loop.ACT_SUBMIT)
+			loop.upgrade_cursor = i
+			return true
 	return false
 
 
@@ -960,10 +994,24 @@ func _layout_drydock_and_contracts(
 		c_lines.append({"text": tr("FLEET_CONTRACT_OFFER") % [int(o.get("qty", 0)), Loc.commodity(str(o.get("commodity", ""))), Loc.station(str(o.get("destination", ""))), int(o.get("rounds_remaining", 0))], "color": HudTheme.RUST_DARK if can_accept else HudTheme.SLATE})
 	uy += (0.0 if tight else 3.0)
 	var ct: Label = nodes["c_title"]
-	_kit.fit_text(ct, tr("FLEET_CONTRACTS"), uw)
-	ct.position = Vector2(ux0, uy)
-	ct.size = Vector2(uw, HudKit.line_height(ct))
-	uy += HudKit.line_height(ct) + (0.0 if tight else 1.0)
+	var cb: Label = nodes["c_badge"]
+	var badge: String = contract_binding_badge() if not station_offers.is_empty() else ""
+	var ct_h: float = HudKit.line_height(ct)
+	cb.visible = badge != ""
+	if cb.visible:
+		var cb_w: float = minf(uw * 0.45, _kit.natural_width(cb, badge) + 4.0)
+		_kit.fit_text(cb, badge, cb_w)
+		var ct_w: float = maxf(60.0, uw - cb_w - 8.0)
+		_kit.fit_text(ct, tr("FLEET_CONTRACTS"), ct_w)
+		ct.position = Vector2(ux0, uy)
+		ct.size = Vector2(ct_w, ct_h)
+		cb.position = Vector2(ux0 + uw - cb_w, uy)
+		cb.size = Vector2(cb_w, ct_h)
+	else:
+		_kit.fit_text(ct, tr("FLEET_CONTRACTS"), uw)
+		ct.position = Vector2(ux0, uy)
+		ct.size = Vector2(uw, ct_h)
+	uy += ct_h + (0.0 if tight else 1.0)
 	var c_rows: Array = nodes["c_rows"]
 	for i in c_rows.size():
 		var cl: Label = c_rows[i]

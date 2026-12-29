@@ -57,7 +57,7 @@ var _hud_ref: WeakRef = null
 var hud: OrbitalHUD:
 	get:
 		return _hud_ref.get_ref() as OrbitalHUD if _hud_ref != null else null
-var current_zone: Zone = Zone.ORDER_BOOK
+var current_zone: Zone = Zone.TACTICAL_MAP
 var active_side: OrderSide = OrderSide.BUY
 var ladder_index: int = 0  ## 0 is top of book (best bid / best ask), 4 is deepest level
 var order_qty: int = DEFAULT_ORDER_QTY

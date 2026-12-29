@@ -244,6 +244,15 @@ func test_actions_map_to_focus_submit_and_cancel() -> String:
 	lp.dispatch_action(M0Loop.ACT_CANCEL)
 	if lp.tab_name() != "MAP" or f.current_zone != GamepadFocus.Zone.TACTICAL_MAP:
 		return "B should return to MAP with map focus"
+	# bind_hud and dock_at keep current_zone aligned with tab.
+	f.set_zone(GamepadFocus.Zone.ORDER_BOOK)
+	lp.bind_hud(hud)
+	if f.current_zone != GamepadFocus.Zone.TACTICAL_MAP:
+		return "bind_hud on Tab.MAP must align current_zone to TACTICAL_MAP"
+	f.set_zone(GamepadFocus.Zone.ORDER_BOOK)
+	lp.dock_at("mars")
+	if f.current_zone != GamepadFocus.Zone.TACTICAL_MAP:
+		return "dock_at on Tab.MAP must align current_zone to TACTICAL_MAP"
 	# A submits from the Market tab.
 	lp.set_tab(M0Loop.Tab.MARKET)
 	f.set_quantity(1)
@@ -859,11 +868,43 @@ func test_accept_contract_keyboard_gamepad_bindings_on_fleet_tab() -> String:
 	var ev_act := InputEventAction.new()
 	ev_act.action = M0Loop.ACT_ACCEPT_CONTRACT
 	ev_act.pressed = true
+	if M0Loop.ACT_ACCEPT_CONTRACT != "m0_accept_contract" or not M0Loop.ALL_ACTIONS.has(M0Loop.ACT_ACCEPT_CONTRACT) or not InputMap.has_action(M0Loop.ACT_ACCEPT_CONTRACT):
+		main.free()
+		return "m0_accept_contract must be registered in M0Loop.ALL_ACTIONS and InputMap"
 	var ok_act: bool = lp.handle_input(ev_act) and rc.contracts.active.size() == 1
+	# Refusal posts HL_CONTRACT_REFUSED headline.
+	rc.contracts.available.clear()
+	var refused: bool = not lp.accept_station_contract()
+	var saw_refused: bool = false
+	for h in main.hud.get_recent_headlines(6):
+		if str(h.get("key", "")) == "HL_CONTRACT_REFUSED":
+			saw_refused = true
+	# Remapping m0_accept_contract redirects input away from hardcoded KEY_C.
+	var def_b: Dictionary = InputRemap.defaults()
+	var k_f9 := InputEventKey.new()
+	k_f9.physical_keycode = KEY_F9
+	var rebound: Dictionary = InputRemap.rebind(def_b, M0Loop.ACT_ACCEPT_CONTRACT, k_f9)
+	var ok_rebind: bool = bool(rebound.get("ok", false))
+	if ok_rebind:
+		InputRemap.apply(rebound["bindings"])
+	var key_f9 := InputEventKey.new()
+	key_f9.physical_keycode = KEY_F9
+	key_f9.pressed = true
+	rc.contracts.active.clear()
+	rc.contracts.post_offer({"id": "remap_ctr", "origin": "mars", "destination": "ceres", "commodity": "ORE", "qty": 1, "reward_cr": 400, "deadline_round": 12}, 0)
+	var old_key_inert: bool = not lp.handle_input(key_c)
+	var new_key_works: bool = lp.handle_input(key_f9) and rc.contracts.active.size() == 1
+	InputRemap.apply(def_b)
 	main.free()
 	if not ok_emit:
 		return "expected 2 ACT_ACCEPT_CONTRACT emissions, got %s" % str(emitted)
-	return "ok" if ok_act else "InputEventAction(ACT_ACCEPT_CONTRACT) did not accept contract on Tab.FLEET"
+	if not ok_act:
+		return "InputEventAction(ACT_ACCEPT_CONTRACT) did not accept contract on Tab.FLEET"
+	if not refused or not saw_refused:
+		return "accept_station_contract refusal did not post HL_CONTRACT_REFUSED"
+	if not ok_rebind or not old_key_inert or not new_key_works:
+		return "m0_accept_contract did not respect InputRemap (rebind=%s old_inert=%s new_ok=%s)" % [str(ok_rebind), str(old_key_inert), str(new_key_works)]
+	return "ok"
 
 
 func test_adopt_policy_routes_threshold_takeover_event_and_refreshes_mods() -> String:

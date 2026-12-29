@@ -6,8 +6,8 @@ func test_init_defaults() -> String:
 	var focus := hud.gamepad_focus
 	if focus == null:
 		return "gamepad_focus not instantiated on OrbitalHUD"
-	if focus.current_zone != GamepadFocus.Zone.ORDER_BOOK:
-		return "initial zone should be ORDER_BOOK"
+	if focus.current_zone != GamepadFocus.Zone.TACTICAL_MAP:
+		return "initial zone should be TACTICAL_MAP"
 	if focus.active_side != GamepadFocus.OrderSide.BUY:
 		return "initial side should be BUY"
 	if focus.ladder_index != 0:

@@ -246,7 +246,7 @@ func test_fleet_panel_renders_drydock_upgrades_and_contracts_in_bounds() -> Stri
 	lp.upgrade_cursor = 1
 	scene._refresh_readouts()
 	var t: Array = _texts(scene.fleet_panel)
-	for want in ["DRYDOCK · L/R · A FIT", "CONTRACTS", "T0/3"]:
+	for want in ["DRYDOCK · D-PAD ←→ · A FIT", "CONTRACTS", "T0/3"]:
 		if not t.has(want):
 			scene.free()
 			return "missing '%s' in %s" % [want, str(t)]
@@ -655,4 +655,75 @@ func test_fleet_panel_short_desk_hull_selector_and_baron_counterplay_ui() -> Str
 	scene.free()
 	if bottom > ticker_top:
 		return "FleetPanel bottom %.1f overlaps ticker %.1f" % [bottom, ticker_top]
+	return "ok"
+
+
+func test_fleet_panel_contract_binding_badge_and_hull_drydock_clicks() -> String:
+	var scene := _scene(_fleet_of(3))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 50000
+	rc.docked_at = "mars"
+	rc.attach_contracts()
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+
+	var c_badge: Label = scene._fleet["c_badge"]
+	if c_badge.visible:
+		scene.free()
+		return "c_badge must be hidden when no station offer exists"
+
+	rc.contracts.post_offer({"id": "badge_ctr", "origin": "mars", "destination": "earth", "commodity": "ORE", "qty": 2, "reward_cr": 600, "deadline_round": 12}, 0)
+	scene._refresh_readouts()
+	var want_badge: String = FleetPanelView.contract_binding_badge()
+	if not c_badge.visible or c_badge.text != want_badge or not want_badge.contains("C"):
+		scene.free()
+		return "c_badge mismatch with offer present: vis=%s text='%s' want='%s'" % [str(c_badge.visible), c_badge.text, want_badge]
+
+	# Rebind m0_accept_contract -> live badge updates.
+	var def_b: Dictionary = InputRemap.defaults()
+	var k_f9 := InputEventKey.new()
+	k_f9.physical_keycode = KEY_F9
+	var rb: Dictionary = InputRemap.rebind(def_b, M0Loop.ACT_ACCEPT_CONTRACT, k_f9)
+	InputRemap.apply(rb["bindings"])
+	scene._refresh_readouts()
+	var rebound_text: String = c_badge.text
+	InputRemap.apply(def_b)
+	if not rebound_text.contains("F9"):
+		scene.free()
+		return "c_badge did not reflect live InputRemap rebind: '%s'" % rebound_text
+
+	# Click unselected hull row 2 (bg.visible == false) -> selects fleet_cursor = 2.
+	var hulls: Array = scene._fleet["hulls"]
+	var h2_bg: HudKit.Plate = hulls[2]["bg"]
+	var click_h2 := InputEventMouseButton.new()
+	click_h2.button_index = MOUSE_BUTTON_LEFT
+	click_h2.pressed = true
+	click_h2.position = scene.fleet_panel.position + h2_bg.position + h2_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_h2) or lp.fleet_cursor != 2:
+		scene.free()
+		return "clicking unselected hull row 2 failed: cursor=%d" % lp.fleet_cursor
+
+	# Click drydock row 1 once -> selects upgrade_cursor = 1 without buying.
+	var u_rows: Array = scene._fleet["u_rows"]
+	var u1_bg: HudKit.Plate = u_rows[1]["bg"]
+	var upg1_id: String = Upgrades.ids()[1]
+	var tier_before: int = int(rc.upgrades.tiers.get(upg1_id, 0)) if rc.upgrades != null else 0
+	var click_u1 := InputEventMouseButton.new()
+	click_u1.button_index = MOUSE_BUTTON_LEFT
+	click_u1.pressed = true
+	click_u1.position = scene.fleet_panel.position + u1_bg.position + u1_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_u1) or lp.upgrade_cursor != 1:
+		scene.free()
+		return "clicking drydock row 1 did not select upgrade_cursor=1 (got %d)" % lp.upgrade_cursor
+	var tier_after_sel: int = int(rc.upgrades.tiers.get(upg1_id, 0)) if rc.upgrades != null else 0
+	if tier_after_sel != tier_before:
+		scene.free()
+		return "first click on unselected drydock row should only select, not buy"
+	# Click drydock row 1 a second time -> fits upgrade!
+	if not scene.handle_fleet_mouse_event(click_u1) or (int(rc.upgrades.tiers.get(upg1_id, 0)) if rc.upgrades != null else 0) != tier_before + 1:
+		scene.free()
+		return "second click on selected drydock row did not fit upgrade: %s" % lp.last_upgrade_reason
+
+	scene.free()
 	return "ok"

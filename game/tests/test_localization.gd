@@ -484,6 +484,9 @@ func test_salvage_and_would_bankrupt_copy_present() -> String:
 		"SALVAGE_ACT_IGNORE": "IGNORE BEACON",
 		"SALVAGE_BRANCH_SAFE": "SAFE PASS",
 		"SALVAGE_TAG_SAFE": "0 CR",
+		"SET_ACT_ACCEPT_CONTRACT": "Accept contract",
+		"HL_CONTRACT_REFUSED": "Contract refused: %s",
+		"FLEET_DRYDOCK": "DRYDOCK · D-PAD ←→ · A FIT",
 	}
 	Loc.set_locale(Loc.LOCALE_EN)
 	for k in want_exact:
