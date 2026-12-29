@@ -9,6 +9,9 @@ const TPR: int = 30
 
 func _rc(cr: int = 100000) -> RunController:
 	var rc := RunController.new(null, 21, null, {}, TPR)
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
 	rc.cr = cr
 	return rc
 
@@ -503,4 +506,50 @@ func test_partial_deposit_when_total_fee_exceeds_cr_and_solvency_stepdown() -> S
 	var dep_n: int = int((step_res["units"] as Dictionary).get("MACHINERY", 0))
 	if dep_n <= 0 or dep_n >= 5:
 		return "expected stepped-down partial qty in (0, 5), got %d (%s)" % [dep_n, str(step_res)]
+	return "ok"
+
+
+func test_deposit_and_finish_rescue_require_monopoly_and_freeze_keep_bps() -> String:
+	var rc := _rc(1000000)
+	if not rc.open_rescue():
+		return "failed to open rescue"
+	# Complete phase 1 so keep_bps drops to 6000.
+	var p1_site: String = str(rc.rescue.current()["site"])
+	for c in rc.rescue.remaining():
+		rc.cargo = {c: int(rc.rescue.remaining()[c])}
+		var dr: Dictionary = rc.rescue.deposit(rc, p1_site, 1)
+		if not bool(dr["ok"]):
+			return "phase 1 deposit failed: %s" % str(dr)
+	if rc.rescue.keep_bps != 6000:
+		return "expected keep_bps 6000 after phase 1, got %d" % rc.rescue.keep_bps
+	# Lose monopoly via Chapter 11: deposit must return NO_MONOPOLY and keep_bps must reset to 10000.
+	rc.doomsday.add_principal(2000000)
+	rc.pending_bankruptcy = true
+	if rc.file_bankruptcy().is_empty():
+		return "Chapter 11 filing did not run"
+	if rc.has_monopoly():
+		return "expected monopoly forfeited after Chapter 11"
+	if rc.rescue.keep_bps != RescueProject.FULL_SPEED_BPS:
+		return "expected keep_bps frozen at 10000 without monopoly, got %d" % rc.rescue.keep_bps
+	rc.cr = 100000
+	var p2_site: String = str(rc.rescue.current()["site"])
+	rc.cargo = {"FUEL": 10}
+	var blocked: Dictionary = rc.rescue.deposit(rc, p2_site, 5)
+	if bool(blocked["ok"]) or str(blocked["reason"]) != RescueProject.R_NO_MONOPOLY:
+		return "expected NO_MONOPOLY refusal after Ch.11, got %s" % str(blocked)
+	# Even a completed project must refuse finish_rescue() while monopoly is not held.
+	var saved_phase: int = rc.rescue.phase
+	rc.rescue.phase = rc.rescue.phase_count()
+	if rc.finish_rescue() != 0 or rc.is_rescued():
+		return "finish_rescue() must return 0 without monopoly"
+	rc.rescue.phase = saved_phase
+	# Reclaim monopoly: keep_bps restores to 6000 and deposit works again.
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.check_monopoly()
+	if rc.rescue.keep_bps != 6000:
+		return "expected keep_bps restored to 6000 after reclaiming monopoly, got %d" % rc.rescue.keep_bps
+	var unblocked: Dictionary = rc.rescue.deposit(rc, p2_site, 6)
+	if not bool(unblocked["ok"]):
+		return "expected deposit to succeed after reclaiming monopoly, got %s" % str(unblocked)
 	return "ok"

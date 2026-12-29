@@ -107,13 +107,13 @@ const ALIGNMENT_WINDOWS: Array[Dictionary] = [
 ]
 
 ## Engine tier upgrades: (minimum trip length in rounds, rounds cut).
-## Tier 1: -1 round on 3+ round trips.
-## Tier 2: fuel efficiency tier (-40% fuel burn, see ENGINE_FUEL_CUTS).
-## Tier 3: -1 round on 2+ round trips (Overdrive Fusion Torch).
+## Tier 1: -1 round on 3+ round trips, -15% fuel burn.
+## Tier 2: fuel efficiency tier (-35% fuel burn, see ENGINE_FUEL_CUTS).
+## Tier 3: -1 round on 2+ round trips, -55% fuel burn (Overdrive Fusion Torch).
 const ENGINE_CUTS: Array = [[3, 1], [0, 0], [2, 1]]
 
 ## Engine tier fuel burn cuts (tier 0, 1, 2, 3).
-const ENGINE_FUEL_CUTS: Array[float] = [0.0, 0.0, 0.40, 0.55]
+const ENGINE_FUEL_CUTS: Array[float] = [0.0, 0.15, 0.35, 0.55]
 
 ## Normalize commodity name/alias to canonical symbol.
 static func normalize_commodity(name: String) -> String:
@@ -344,6 +344,26 @@ static func calculate_toll(origin: String, destination: String, corp_opex_discou
 		toll = toll * (10000 - mini(toll_discount_bps, 10000)) / 10000
 	return toll
 
+## Calculates settled cargo decay upon arrival at destination from fractional elapsed rounds.
+static func calculate_arrival_decay_elapsed(
+	commodity: String,
+	cargo_qty: int,
+	elapsed_rounds: float,
+	origin: String,
+	destination: String,
+	perishable_override: Variant = null
+) -> int:
+	if cargo_qty <= 0 or elapsed_rounds <= 0.0:
+		return 0
+	var k := route_key(origin, destination)
+	if not (k in BELT_ROUTES):
+		return 0
+	var is_perish: bool = bool(perishable_override) if perishable_override != null else is_perishable(commodity)
+	if not is_perish:
+		return 0
+	var raw_decay: int = int(floor(float(cargo_qty) * BELT_CARGO_DECAY_RATE * elapsed_rounds))
+	return mini(cargo_qty, raw_decay)
+
 ## Calculates settled cargo decay upon arrival at destination.
 ## Matches agora/referee.py:2115: min(c_qty, math.floor(c_qty * decay_rate * transit_rounds)).
 static func calculate_arrival_decay(
@@ -354,16 +374,7 @@ static func calculate_arrival_decay(
 	destination: String,
 	perishable_override: Variant = null
 ) -> int:
-	if cargo_qty <= 0 or transit_rounds <= 0:
-		return 0
-	var k := route_key(origin, destination)
-	if not (k in BELT_ROUTES):
-		return 0
-	var is_perish: bool = bool(perishable_override) if perishable_override != null else is_perishable(commodity)
-	if not is_perish:
-		return 0
-	var raw_decay: int = int(floor(float(cargo_qty) * BELT_CARGO_DECAY_RATE * float(transit_rounds)))
-	return mini(cargo_qty, raw_decay)
+	return calculate_arrival_decay_elapsed(commodity, cargo_qty, float(transit_rounds), origin, destination, perishable_override)
 
 ## Calculates live projected cargo decay mid-transit for fleet status queries.
 ## Matches agora/referee.py:1432: min(cargo_qty, int(round(cargo_qty * decay_rate * elapsed_rounds)))

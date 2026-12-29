@@ -214,17 +214,17 @@ func test_py_round_half_to_even() -> String:
 
 func test_fuel_burn_rounding_and_refinery_loop() -> String:
 	# Sol Direct corridor (Earth-Ceres, round 6) with engines tier 2
-	# Route base fuel = 10 (int(18 * 0.6)). Engines tier 2 cut = 40%.
-	# 10 * 0.6 = 6.0 -> 6 FUEL
+	# Route base fuel = 10 (int(18 * 0.6)). Engines tier 2 cut = 35%.
+	# 10 * 0.65 = 6.5 -> py_round(6.5) = 6 FUEL (banker's rounding half-to-even)
 	var fuel_sol_direct = Transit.calculate_fuel_burn("earth", "ceres", 6, 2, false, 0.0)
 	if fuel_sol_direct != 6:
 		return "Sol Direct corridor with engines tier 2 expected 6 fuel, got %d" % fuel_sol_direct
 
 	# With refinery_loop: extra 20% cut before rounding
-	# 10 * 0.6 * 0.8 = 4.8 -> round(4.8) = 5 FUEL
+	# 10 * 0.65 * 0.8 = 5.2 -> round(5.2) = 5 FUEL
 	var fuel_refinery = Transit.calculate_fuel_burn("earth", "ceres", 6, 2, true, 0.0)
 	if fuel_refinery != 5:
-		return "Sol Direct corridor with refinery_loop expected 5 fuel (4.8 -> 5), got %d" % fuel_refinery
+		return "Sol Direct corridor with refinery_loop expected 5 fuel (5.2 -> 5), got %d" % fuel_refinery
 
 	# With 10% corporate discount on top of refinery:
 	# int(5 * 0.90) = 4 FUEL
@@ -232,10 +232,12 @@ func test_fuel_burn_rounding_and_refinery_loop() -> String:
 	if fuel_corp != 4:
 		return "Sol Direct corridor with corp discount expected 4 fuel, got %d" % fuel_corp
 
-	# Half-to-even rounding check on unaligned earth->ceres (base 18):
-	# Tier 2: 18 * 0.6 = 10.8 -> 11 FUEL. Tier 3: 18 * 0.45 = 8.1 -> 8 FUEL.
-	if Transit.calculate_fuel_burn("earth", "ceres", 0, 2, false, 0.0) != 11:
-		return "unaligned earth->ceres tier 2 expected 11 fuel (18*0.6=10.8 -> 11)"
+	# Progressive cuts check on unaligned earth->ceres (base 18):
+	# Tier 1: 18 * 0.85 = 15.3 -> 15 FUEL. Tier 2: 18 * 0.65 = 11.7 -> 12 FUEL. Tier 3: 18 * 0.45 = 8.1 -> 8 FUEL.
+	if Transit.calculate_fuel_burn("earth", "ceres", 0, 1, false, 0.0) != 15:
+		return "unaligned earth->ceres tier 1 expected 15 fuel (18*0.85=15.3 -> 15)"
+	if Transit.calculate_fuel_burn("earth", "ceres", 0, 2, false, 0.0) != 12:
+		return "unaligned earth->ceres tier 2 expected 12 fuel (18*0.65=11.7 -> 12)"
 	if Transit.calculate_fuel_burn("earth", "ceres", 0, 3, false, 0.0) != 8:
 		return "unaligned earth->ceres tier 3 expected 8 fuel (18*0.45=8.1 -> 8)"
 	return "ok"
@@ -248,25 +250,26 @@ func test_speed_multipliers_and_engine_upgrades() -> String:
 	if t0_rounds != 3 or t0_fuel != 18:
 		return "tier 0 should be 3 rounds, 18 fuel; got %d, %d" % [t0_rounds, t0_fuel]
 
-	# Tier 1: 3+ round trips cut 1 round -> 2 rounds
+	# Tier 1: 3+ round trips cut 1 round -> 2 rounds, and 15% fuel cut (18 * 0.85 = 15.3 -> 15 fuel)
 	var t1_rounds = Transit.calculate_trip_rounds("earth", "ceres", 0, 1)
-	if t1_rounds != 2:
-		return "tier 1 should cut 3 rounds to 2, got %d" % t1_rounds
+	var t1_fuel = Transit.calculate_fuel_burn("earth", "ceres", 0, 1)
+	if t1_rounds != 2 or t1_fuel != 15:
+		return "tier 1 should be 2 rounds and 15 fuel (15%% cut), got %d rounds, %d fuel" % [t1_rounds, t1_fuel]
 
 	# Tier 1 on 2-round trip (Earth -> Mars): no cut (requires 3+ rounds)
 	var t1_em_rounds = Transit.calculate_trip_rounds("earth", "mars", 0, 1)
 	if t1_em_rounds != 2:
 		return "tier 1 on 2-round trip should stay 2 rounds, got %d" % t1_em_rounds
 
-	# Tier 2: 40% fuel cut on all trips (18 * 0.6 = 10.8 -> 11 fuel)
+	# Tier 2: 35% fuel cut on all trips (18 * 0.65 = 11.7 -> 12 fuel)
 	var t2_fuel = Transit.calculate_fuel_burn("earth", "ceres", 0, 2)
-	if t2_fuel != 11:
-		return "tier 2 should cut 18 fuel to 11, got %d" % t2_fuel
+	if t2_fuel != 12:
+		return "tier 2 should cut 18 fuel to 12, got %d" % t2_fuel
 
-	# Corporate fuel discount on top of engine tier (11 * 0.90 = 9.9 -> int is 9)
+	# Corporate fuel discount on top of engine tier (12 * 0.90 = 10.8 -> int is 10)
 	var corp_fuel = Transit.calculate_fuel_burn("earth", "ceres", 0, 2, false, 0.10)
-	if corp_fuel != 9:
-		return "corp fuel discount should be 9, got %d" % corp_fuel
+	if corp_fuel != 10:
+		return "corp fuel discount should be 10, got %d" % corp_fuel
 
 	# Tier 3 (Overdrive Fusion Torch): cuts 1 additional round on 2+ round trips and 55% fuel cut.
 	var t3_ec_rounds = Transit.calculate_trip_rounds("earth", "ceres", 0, 3)
@@ -392,4 +395,38 @@ func test_run_controller_arrival_food_decay_bulkheads_and_lethal_guard() -> Stri
 		return "lethal guard failed to clamp FOOD decay: food=%d insolvent=%s" % [int(rc_tight.cargo.get("FOOD", 0)), str(rc_tight.assess()["insolvent"])]
 	if tight_info.is_empty() or not bool(tight_info[0].get("decay_clamped", false)):
 		return "expected decay_clamped=true on zero headroom arrival: %s" % str(tight_info)
+	return "ok"
+
+func test_arrival_food_decay_uses_elapsed_ticks_not_rounded_rounds() -> String:
+	# Thrusters T1 on earth->ceres (900 tpr): raw 2r = 1800 ticks * 0.85 = 1530 ticks (1.7 rounds, not ceili 2).
+	# 100 FOOD * 0.05 * 1.7 = 8.5 -> floor 8 (previously 10 with ceili-rounded transit["rounds"] = 2).
+	var rc := RunController.new(null, 265, DoomsdayClock.new(108000, 0, 0, 0), {}, 900)
+	rc.cr = 10000
+	rc.docked_at = "earth"
+	rc.cargo = {"FOOD": 100}
+	rc.upgrades = Upgrades.new()
+	rc.upgrades.record_purchase(Upgrades.ID_THRUSTERS, 10)
+	if not bool(rc.depart("ceres")["ok"]):
+		return "T1 depart earth->ceres failed"
+	if int(rc.transit["rounds"]) != 2 or int(rc.transit["arrive_tick"]) - int(rc.transit["depart_tick"]) != 1530:
+		return "unexpected T1 transit timing: %s" % str(rc.transit)
+	rc._arrive()
+	if int(rc.cargo.get("FOOD", 0)) != 92:
+		return "expected 92 FOOD (8 decayed over 1.7 elapsed rounds), got %d" % int(rc.cargo.get("FOOD", 0))
+
+	# Thrusters T3 on earth->ceres (900 tpr): raw 1r = 900 ticks * 0.55 = 495 ticks (0.55 rounds, not ceili 1).
+	# 100 FOOD * 0.05 * 0.55 = 2.75 -> floor 2 (previously 5 with ceili-rounded transit["rounds"] = 1).
+	var rc3 := RunController.new(null, 266, DoomsdayClock.new(108000, 0, 0, 0), {}, 900)
+	rc3.cr = 10000
+	rc3.docked_at = "earth"
+	rc3.cargo = {"FOOD": 100}
+	rc3.upgrades = Upgrades.new()
+	rc3.upgrades.record_purchase(Upgrades.ID_THRUSTERS, 10)
+	rc3.upgrades.record_purchase(Upgrades.ID_THRUSTERS, 45)
+	rc3.upgrades.record_purchase(Upgrades.ID_THRUSTERS, 85)
+	if not bool(rc3.depart("ceres")["ok"]):
+		return "T3 depart earth->ceres failed"
+	rc3._arrive()
+	if int(rc3.cargo.get("FOOD", 0)) != 98:
+		return "expected 98 FOOD (2 decayed over 0.55 elapsed rounds), got %d" % int(rc3.cargo.get("FOOD", 0))
 	return "ok"

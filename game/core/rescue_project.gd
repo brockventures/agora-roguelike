@@ -25,6 +25,7 @@ const DEFAULT_PATH: String = "res://data/rescue.json"
 const FULL_SPEED_BPS: int = 10000
 
 const R_NOT_OPEN: String = "NOT_OPEN"
+const R_NO_MONOPOLY: String = "NO_MONOPOLY"
 const R_WRONG_SITE: String = "WRONG_SITE"
 const R_NO_CARGO: String = "NO_CARGO"
 const R_NO_CR: String = "NO_CR"
@@ -33,6 +34,7 @@ const R_WOULD_BANKRUPT: String = "WOULD_BANKRUPT"
 ## The player-facing words for a refused delivery: the CSV key per deposit reason.
 const REASON_KEYS: Dictionary = {
 	"NOT_OPEN": "RESCUE_REASON_NOT_OPEN",
+	"NO_MONOPOLY": "RESCUE_REASON_NO_MONOPOLY",
 	"WRONG_SITE": "RESCUE_REASON_WRONG_SITE",
 	"NO_CARGO": "RESCUE_REASON_NO_CARGO",
 	"NO_CR": "RESCUE_REASON_NO_CR",
@@ -163,6 +165,15 @@ func fee_left() -> int:
 	return maxi(0, int(current().get("cr", 0)) - fee_paid)
 
 
+## The Stabiliser Field keep_bps earned by the most recently finished phase (FULL_SPEED_BPS when none).
+func earned_keep_bps() -> int:
+	if phase <= 0:
+		return FULL_SPEED_BPS
+	var idx: int = mini(phase - 1, phase_count() - 1)
+	var ph = phases()[idx]
+	return clampi(int(ph.get("keep_bps", FULL_SPEED_BPS)), 0, FULL_SPEED_BPS) if ph is Dictionary else FULL_SPEED_BPS
+
+
 ## The Stabiliser Field (design 5.1): does absolute sim tick `total` count against the
 ## doomsday clock? A pure integer Bresenham count of `keep_bps`, no accumulator to save.
 ## 10000 counts every tick; 0 counts none.
@@ -234,6 +245,8 @@ func hold_carries_project_goods(rc: RunController) -> bool:
 func preview(rc: RunController, site: String) -> Dictionary:
 	if not is_open():
 		return {"ok": false, "reason": R_NOT_OPEN, "units": {}, "fee": 0}
+	if rc == null or not rc.has_monopoly():
+		return {"ok": false, "reason": R_NO_MONOPOLY, "units": {}, "fee": 0}
 	var ph: Dictionary = current()
 	if site != str(ph.get("site", "")):
 		return {"ok": false, "reason": R_WRONG_SITE, "units": {}, "fee": 0}

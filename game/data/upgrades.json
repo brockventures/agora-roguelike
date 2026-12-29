@@ -63,7 +63,8 @@
         "UPG_THRUSTERS_T3"
       ],
       "transit_ticks_bps": [8500, 7000, 5500],
-      "engine_tier": [1, 2, 3]
+      "engine_tier": [1, 2, 3],
+      "fuel_cut_bps": [1500, 3500, 5500]
     },
     {
       "id": "transponders",

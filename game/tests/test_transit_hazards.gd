@@ -163,8 +163,9 @@ func test_spatial_fuel_burn_parity() -> String:
 		var corp_discount: float = float(fc["corp_fuel_discount"])
 		var r_key := "%s:%s" % [orig, dest]
 		var exp_fuel: int = int(fc["expected_fuel"])
-		if ROGUELIKE_CERES_BASE_FUEL.has(r_key):
-			var new_base: int = int(ROGUELIKE_CERES_BASE_FUEL[r_key])
+		if ROGUELIKE_CERES_BASE_FUEL.has(r_key) or engine_tier in [1, 2]:
+			# Roguelike overrides (#228/#250/#252/#265): Ceres base fuel and progressive ENGINE_FUEL_CUTS [0.0, 0.15, 0.35, 0.55].
+			var new_base: int = int(ROGUELIKE_CERES_BASE_FUEL[r_key]) if ROGUELIKE_CERES_BASE_FUEL.has(r_key) else int(Transit.ROUTES[r_key]["fuel"])
 			var rt_fuel: int = new_base
 			var win_info = Transit.get_active_window_for_route(orig, dest, r_num)
 			if win_info != null and bool(win_info.get("is_active", false)):

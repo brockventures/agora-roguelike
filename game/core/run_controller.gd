@@ -273,7 +273,8 @@ func transit_info() -> Dictionary:
 func _arrive() -> void:
 	var info: Dictionary = transit_info()
 	var origin_st: String = str(transit["origin"])
-	var trip_rounds: int = maxi(0, int(transit.get("rounds", 0))) + maxi(0, int(transit.get("delay_rounds", 0)))
+	var elapsed_ticks: int = maxi(0, int(transit.get("arrive_tick", 0)) - int(transit.get("depart_tick", 0)))
+	var trip_rounds: float = float(elapsed_ticks) / float(maxi(1, ticks_per_round))
 	docked_at = str(transit["destination"])
 	# Docking toll (Epic 3 task 3): an anchoring baron charges outsiders on
 	# arrival, capped at the CR held, to SYSTEM. No world, no toll.
@@ -294,8 +295,8 @@ func _arrive() -> void:
 	# Solvent corps are clamped by lethal_headroom() so spoilage alone never forces Ch.11;
 	# already-insolvent corps (including Deferred Audit grace ticks) take full spoilage.
 	var food_qty: int = maxi(0, int(cargo.get("FOOD", 0)))
-	if food_qty > 0 and trip_rounds > 0:
-		var raw_decay: int = Transit.calculate_arrival_decay("FOOD", food_qty, trip_rounds, origin_st, docked_at)
+	if food_qty > 0 and trip_rounds > 0.0:
+		var raw_decay: int = Transit.calculate_arrival_decay_elapsed("FOOD", food_qty, trip_rounds, origin_st, docked_at)
 		var want_decay: int = upgrades.apply_hazard_loss(raw_decay) if (upgrades != null and upgrades.has_any()) else raw_decay
 		if want_decay > 0:
 			var already_insolvent: bool = bool(assess()["insolvent"])
@@ -653,19 +654,24 @@ func interest_rate_bps() -> int:
 func borrow_limit_cr() -> int:
 	if doomsday == null or is_run_over() or pending_bankruptcy:
 		return 0
+	if sovereign != null and sovereign.is_active():
+		return 0
 	return maxi(5000, net_worth() * 2)
 
 ## Remaining liquid CR borrowing headroom before hitting the LTV cap (0 when insolvent or over).
 func borrow_headroom_cr() -> int:
 	if doomsday == null or is_run_over() or pending_bankruptcy:
 		return 0
+	if sovereign != null and sovereign.is_active():
+		return 0
 	if bool(assess()["insolvent"]):
 		return 0
 	return maxi(0, borrow_limit_cr() - doomsday.principal_debt)
 
 ## Borrow liquid CR against the corporation's doomsday debt principal (#137, #252).
-## Capped at LTV: max_principal = maxi(5000, net_worth() * 2), and refuses when insolvent
-## or when the post-borrow balance sheet would trigger Chapter 11 (WOULD_BANKRUPT).
+## Capped at LTV: max_principal = maxi(5000, net_worth() * 2), and refuses when insolvent,
+## while a Sovereign Takeover decree is active, or when the post-borrow balance sheet would
+## trigger Chapter 11 (WOULD_BANKRUPT).
 ## Returns {ok, reason, amount, cr, total_debt}.
 func borrow_cr(amount: int) -> Dictionary:
 	var total_debt: int = doomsday.get_total_debt() if doomsday != null else 0
@@ -678,6 +684,9 @@ func borrow_cr(amount: int) -> Dictionary:
 	}
 	if is_run_over() or pending_bankruptcy:
 		res["reason"] = "RUN_OVER"
+		return res
+	if sovereign != null and sovereign.is_active():
+		res["reason"] = "SOVEREIGN_DECREE"
 		return res
 	if doomsday == null:
 		res["reason"] = "NO_CLOCK"
@@ -950,9 +959,9 @@ func check_monopoly() -> bool:
 	if _monopoly_signalled or not has_monopoly():
 		return false
 	_monopoly_signalled = true
-	if rescue != null and rescue.is_open():
+	if rescue != null:
 		sync_rent_bonus()
-		if sovereign_enabled and sovereign == null:
+		if rescue.is_open() and sovereign_enabled and sovereign == null:
 			_trigger_sovereign_decree()
 	monopoly_achieved.emit()
 	return true
@@ -999,6 +1008,11 @@ func world_mods() -> Array:
 ## filing forfeits the holdings, so the bonus ends with them; a finished project has none.
 ## Call after anything that changes the project or the holdings; RunSave.restore calls it.
 func sync_rent_bonus() -> void:
+	if rescue != null and world != null:
+		if has_monopoly():
+			rescue.keep_bps = rescue.earned_keep_bps()
+		else:
+			rescue.keep_bps = RescueProject.FULL_SPEED_BPS
 	if world == null:
 		return
 	var active_monopoly: bool = rescue != null and has_monopoly()
@@ -1008,9 +1022,9 @@ func sync_rent_bonus() -> void:
 
 ## The deposit that finished the last phase calls this (task 3 wires it): pause the sim, bank
 ## the corp once with reason "rescued" (normal Severance plus the rescue bonus), and signal.
-## Returns the Severance awarded, 0 when there is nothing to finish or the run already ended.
+## Returns the Severance awarded, 0 when there is nothing to finish, monopoly was lost, or the run already ended.
 func finish_rescue() -> int:
-	if rescue == null or not rescue.is_complete() or is_run_over():
+	if rescue == null or not rescue.is_complete() or not has_monopoly() or is_run_over():
 		return 0
 	sim_clock.pause()
 	var award: int = end_run("rescued")
@@ -1077,7 +1091,12 @@ func _bank_corp(reason: String, lost: Dictionary, filings: int, p_next_seed: int
 		_barons_scored.sort()
 	barons_broken_award = newly_broken
 	var corp_ticks: int = maxi(0, sim_clock.total_ticks - _corp_start_tick)
-	rounds_survived_award = int(corp_ticks / ticks_per_round) if ticks_per_round > 0 else 0
+	var eff_ticks: int = corp_ticks
+	if doomsday != null:
+		var doomsday_elapsed: int = maxi(0, doomsday.total_ticks - doomsday.ticks_remaining)
+		if rescue != null or doomsday_elapsed > 0:
+			eff_ticks = mini(corp_ticks, doomsday_elapsed)
+	rounds_survived_award = mini(DoomsdayClock.DEFAULT_RUN_ROUNDS, int(eff_ticks / ticks_per_round)) if ticks_per_round > 0 else 0
 	# The Rescue Project (#32): a win (or sovereign buyout, #33) adds the rescue bonus and a Skeleton;
 	# a collapse with phases built adds the per-phase consolation. A filing or manual end pays neither.
 	rescue_severance_award = 0
@@ -1476,7 +1495,7 @@ func adopt_policy(id: String) -> bool:
 					policy_takeover.emit(ev)
 					took_any = true
 			if took_any and rescue != null and has_monopoly():
-				world.rent_bonus_bps = rescue.rent_bonus_bps()
+				sync_rent_bonus()
 	policy_adopted.emit(id)
 	return true
 
@@ -1515,7 +1534,8 @@ func file_bankruptcy() -> Dictionary:
 	insolvent_ticks = 0
 	audit_units_traded = 0
 	sovereign_severance_award = 0
-	sovereign = null
+	if rescue == null:
+		sovereign = null
 	customs_waiver_used = false
 	treasury_waiver_used = false
 	if not _modifiers_explicit:
@@ -1763,7 +1783,8 @@ static func _sanitise_modifiers(raw) -> Dictionary:
 func _on_sub_ticked(total: int) -> void:
 	# The Stabiliser Field (#32 design 5.1): a finished phase lets only some ticks count against
 	# the clock. No project means every tick counts, so a run without one is untouched.
-	if rescue == null or rescue.counts_tick(total):
+	var field_active: bool = rescue != null and (world == null or has_monopoly())
+	if not field_active or rescue.counts_tick(total):
 		doomsday.step_ticks(1)
 	if sovereign != null and sovereign.is_active():
 		if sovereign.step_tick():

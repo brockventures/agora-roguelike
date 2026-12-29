@@ -601,11 +601,11 @@ func test_debt_choke_evaluates_total_debt_and_relieves_burn_proportionally() -> 
 
 func test_privatize_would_bankrupt_guard_blocks_borrowed_buyout() -> String:
 	var rc := _make_monopoly_rc(30000, 0)
-	rc.open_rescue()
-	var cost: int = rc.sovereign.get_privatize_cost(false)
+	var cost: int = SovereignTakeover.load_default().get_privatize_cost(false)
 	var b: Dictionary = rc.borrow_cr(cost - rc.cr)
 	if not bool(b.get("ok", false)) or rc.cr < cost:
 		return "setup borrow failed: %s cr=%d cost=%d" % [str(b), rc.cr, cost]
+	rc.open_rescue()
 	if rc.resolve_sovereign_privatize():
 		return "resolve_sovereign_privatize must refuse when borrowed-CR spend leaves corp insolvent"
 	if rc.cr != cost or not rc.sovereign.is_active() or rc.is_sovereign_buyout():
@@ -613,33 +613,46 @@ func test_privatize_would_bankrupt_guard_blocks_borrowed_buyout() -> String:
 	return "ok"
 
 
-func test_sovereign_retriggers_on_monopoly_retake_while_rescue_open() -> String:
+func test_borrow_blocked_during_sovereign_decree_and_prevents_debt_choke_printer() -> String:
+	var rc := _make_monopoly_rc(30000, 0)
+	rc.open_rescue()
+	var nw_before: int = rc.net_worth()
+	if rc.borrow_limit_cr() != 0 or rc.borrow_headroom_cr() != 0:
+		return "borrow_limit_cr/headroom must be 0 during active sovereign decree"
+	var b: Dictionary = rc.borrow_cr(35000)
+	if bool(b.get("ok", true)) or str(b.get("reason", "")) != "SOVEREIGN_DECREE":
+		return "borrow_cr during active sovereign decree must return SOVEREIGN_DECREE, got %s" % str(b)
+	if rc.cr != 30000 or rc.doomsday.get_total_debt() != 0:
+		return "refused borrow_cr mutated state: cr=%d debt=%d" % [rc.cr, rc.doomsday.get_total_debt()]
+	if rc.can_sovereign_debt_choke() or rc.resolve_sovereign_debt_choke():
+		return "debt choke must not succeed after blocked borrow"
+	if rc.net_worth() > nw_before:
+		return "net_worth increased via borrow+debt_choke: %d -> %d" % [nw_before, rc.net_worth()]
+	return "ok"
+
+
+func test_sovereign_preserves_across_chapter11_when_rescue_open() -> String:
 	var rc := _make_monopoly_rc(100000, 0)
 	var decree_count: Array[int] = [0]
 	rc.sovereign_decree_issued.connect(func(_d): decree_count[0] += 1)
 	if not rc.open_rescue() or rc.sovereign == null or decree_count[0] != 1:
 		return "initial open_rescue failed to trigger sovereign"
-	# File Chapter 11: sovereign clears on Corp #2 while rescue stays open.
+	rc.sovereign.ticks_remaining = 500
+	# File Chapter 11: sovereign MUST persist while rescue is active so Ch.11 cannot skip the boss.
 	rc.doomsday.add_principal(500000)
 	rc.pending_bankruptcy = true
 	if rc.file_bankruptcy().is_empty():
 		return "expected Chapter 11 filing to run"
-	if rc.sovereign != null or rc.rescue == null or not rc.rescue.is_open():
-		return "after Ch.11 expected sovereign=null and rescue open"
-	# Re-take monopoly on Corp #2 via synergy_review threshold drop: check_monopoly() must still fire and re-trigger sovereign.
-	rc.attach_policies()
-	var ids: Array = rc.world.ids()
-	for i in range(ids.size() - 1):
-		Takeover.take(rc.world, str(ids[i]), Takeover.PLAYER, rc)
-	var last_id: String = str(ids[ids.size() - 1])
-	rc.world.state(last_id).shares[Takeover.PLAYER] = 485
-	rc.policies.on_round(20)
-	if not rc.adopt_policy("synergy_review"):
-		return "adopt_policy synergy_review failed on Corp #2 retake"
-	if not rc.has_monopoly():
-		return "expected synergy_review to complete monopoly on Corp #2"
-	if not rc.check_monopoly():
-		return "expected check_monopoly() to fire after policy-triggered monopoly retake"
-	if rc.sovereign == null or not rc.sovereign.is_active() or decree_count[0] != 2:
-		return "sovereign did not re-trigger on monopoly retake: sov=%s count=%d" % [str(rc.sovereign), decree_count[0]]
+	if rc.sovereign == null or not rc.sovereign.is_active():
+		return "after Ch.11 with rescue open expected active sovereign preserved, got %s" % str(rc.sovereign)
+	if rc.sovereign.ticks_remaining != 500:
+		return "expected sovereign ticks_remaining preserved at 500, got %d" % rc.sovereign.ticks_remaining
+	if rc.rescue == null or not rc.rescue.is_open():
+		return "expected rescue to stay open across Ch.11"
+	# Re-taking monopoly on Corp #2 must not issue a duplicate decree.
+	for id in rc.world.ids():
+		Takeover.take(rc.world, str(id), Takeover.PLAYER, rc)
+	rc.check_monopoly()
+	if decree_count[0] != 1:
+		return "expected no duplicate decree when reclaiming monopoly with preserved sovereign, got %d" % decree_count[0]
 	return "ok"

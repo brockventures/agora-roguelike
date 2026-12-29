@@ -253,7 +253,8 @@ func test_bankruptcy_awards_severance_per_baron_once_per_run() -> String:
 	return "ok"
 
 
-func test_file_bankruptcy_clears_active_sovereign_takeover() -> String:
+func test_file_bankruptcy_preserves_active_sovereign_when_rescue_open() -> String:
+	# 1. With rescue open, filing Chapter 11 must NOT skip the Sovereign boss and must reset keep_bps to 10000.
 	var rc := RunController.new(null, 123, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
 	rc.attach_sovereign()
 	rc.world = Barons.for_new_run()
@@ -261,21 +262,67 @@ func test_file_bankruptcy_clears_active_sovereign_takeover() -> String:
 		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
 	if not rc.open_rescue() or rc.sovereign == null or not rc.sovereign.is_active():
 		return "failed to activate sovereign takeover before bankruptcy"
-	rc.sovereign.ticks_remaining = 1
+	# Finish phase 1 so keep_bps drops to 6000 before filing.
+	rc.cr = 100000
+	var p1_site: String = str(rc.rescue.current()["site"])
+	for c in rc.rescue.remaining():
+		rc.cargo = {c: int(rc.rescue.remaining()[c])}
+		rc.rescue.deposit(rc, p1_site, 1)
+	if rc.rescue.keep_bps == RescueProject.FULL_SPEED_BPS:
+		return "expected keep_bps slowed below 10000 after phase 1"
+	rc.sovereign.ticks_remaining = 5
 	rc.doomsday.add_principal(500000)
 	rc.pending_bankruptcy = true
 	var rep: Dictionary = rc.file_bankruptcy()
 	if rep.is_empty():
 		return "filing did not run"
-	if rc.sovereign != null:
-		return "active SovereignTakeover leaked onto Corp #2 after Chapter 11"
+	if rc.sovereign == null or not rc.sovereign.is_active():
+		return "Chapter 11 illegally skipped active SovereignTakeover while rescue was open"
+	if rc.rescue.keep_bps != RescueProject.FULL_SPEED_BPS:
+		return "expected rescue.keep_bps reset to 10000 after losing monopoly via Ch.11, got %d" % rc.rescue.keep_bps
 	if not rc.sovereign_enabled:
 		return "sovereign_enabled should stay true on Corp #2"
-	# Advancing ticks on Corp #2 must not nationalize it from Corp #1's decree.
+	# Advancing past remaining decree ticks must still nationalize Corp #2.
 	rc.sim_clock.resume()
-	rc.sim_clock.step(0.1)
-	if rc.is_nationalized() or rc.is_run_over():
-		return "Corp #2 was nationalized after Chapter 11 cleared sovereign"
+	rc.sim_clock.step(0.2)
+	if not rc.is_nationalized() or not rc.is_run_over():
+		return "preserved sovereign decree did not nationalize Corp #2 when countdown hit 0"
+
+	# 2. Without rescue (standalone sovereign), filing Chapter 11 still clears sovereign.
+	var rc_no_rescue := RunController.new(null, 124, DoomsdayClock.new(360000, 0, 0, 0), {}, 10)
+	rc_no_rescue.attach_sovereign()
+	rc_no_rescue.sovereign = SovereignTakeover.load_default()
+	rc_no_rescue.sovereign.start(0)
+	rc_no_rescue.doomsday.add_principal(500000)
+	rc_no_rescue.pending_bankruptcy = true
+	if rc_no_rescue.file_bankruptcy().is_empty():
+		return "standalone filing did not run"
+	if rc_no_rescue.sovereign != null:
+		return "sovereign without rescue leaked onto Corp #2 after Chapter 11"
+	return "ok"
+
+
+func test_rounds_survived_award_bounded_by_doomsday_elapsed_and_cap() -> String:
+	# 1. With rescue active and doomsday halted/slowed, idling sim_clock must not inflate rounds_survived_award.
+	var rc := RunController.new(null, 265, DoomsdayClock.new(108000, 0, 0, 0), {}, 900)
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.open_rescue()
+	# Simulate 20 rounds of doomsday elapsed, then 200 rounds of halted sim_clock idling.
+	rc.doomsday.ticks_remaining = rc.doomsday.total_ticks - 20 * 900
+	rc.sim_clock.total_ticks = 220 * 900
+	rc.end_run("manual")
+	if rc.rounds_survived_award != 20:
+		return "expected rounds_survived_award bounded by doomsday elapsed (20), got %d" % rc.rounds_survived_award
+
+	# 2. Even without rescue, rounds_survived_award is capped at DEFAULT_RUN_ROUNDS (120).
+	var rc_cap := RunController.new(null, 266, DoomsdayClock.new(200000, 0, 0, 0), {}, 900)
+	rc_cap.doomsday.ticks_remaining = rc_cap.doomsday.total_ticks - 180 * 900
+	rc_cap.sim_clock.total_ticks = 180 * 900
+	rc_cap.end_run("manual")
+	if rc_cap.rounds_survived_award != DoomsdayClock.DEFAULT_RUN_ROUNDS:
+		return "expected rounds_survived_award capped at %d, got %d" % [DoomsdayClock.DEFAULT_RUN_ROUNDS, rc_cap.rounds_survived_award]
 	return "ok"
 
 
