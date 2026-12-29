@@ -133,18 +133,106 @@ func can_bribe(cr: int, has_regulatory_perk: bool) -> bool:
 	return is_active() and cr >= get_bribe_cost(has_regulatory_perk)
 
 
+func get_debt_choke_required_debt(has_debt_leverage: bool) -> int:
+	return debt_choke_leverage_debt if has_debt_leverage else debt_choke_required_debt
+
+
 func get_debt_choke_cost(has_debt_leverage: bool) -> int:
 	if has_debt_leverage:
 		return debt_choke_cost_cr * (10000 - debt_choke_discount_bps) / 10000
 	return debt_choke_cost_cr
 
 
-func can_debt_choke(cr: int, debt_cr: int, has_debt_leverage: bool) -> bool:
+## Evaluates sovereign debt-choke eligibility against total corporate debt
+## (principal + accrued burn + accrued interest, or a pre-summed total passed in `debt_cr`).
+func can_debt_choke(cr: int, debt_cr: int, has_debt_leverage: bool, accrued_burn: int = 0, accrued_interest: int = 0) -> bool:
 	if not is_active():
 		return false
-	var req_debt: int = debt_choke_leverage_debt if has_debt_leverage else debt_choke_required_debt
+	var total_debt: int = maxi(0, debt_cr) + maxi(0, accrued_burn) + maxi(0, accrued_interest)
+	var req_debt: int = get_debt_choke_required_debt(has_debt_leverage)
 	var req_cr: int = get_debt_choke_cost(has_debt_leverage)
-	return debt_cr >= req_debt and cr >= req_cr
+	return total_debt >= req_debt and cr >= req_cr
+
+
+## Convenience overload that reads total debt directly from a DoomsdayClock.
+func can_debt_choke_clock(cr: int, doomsday: DoomsdayClock, has_debt_leverage: bool) -> bool:
+	var total_debt: int = doomsday.get_total_debt() if doomsday != null else 0
+	return can_debt_choke(cr, total_debt, has_debt_leverage)
+
+
+## Distributes sovereign debt-choke relief (up to `debt_choke_required_debt`) proportionally
+## across principal, accrued burn, and accrued interest using exact integer arithmetic so
+## burn-heavy or mixed balance sheets are never softlocked behind a principal-only split.
+func compute_debt_relief(principal_debt: int, accrued_burn: int = 0, accrued_interest: int = 0) -> Dictionary:
+	var p: int = maxi(0, principal_debt)
+	var b: int = maxi(0, accrued_burn)
+	var i: int = maxi(0, accrued_interest)
+	var total: int = DoomsdayClock._sat_add(DoomsdayClock._sat_add(p, b), i)
+	var relief: int = mini(total, maxi(0, debt_choke_required_debt))
+	if total <= 0 or relief <= 0:
+		return {
+			"total_relief": 0,
+			"principal_relief": 0,
+			"burn_relief": 0,
+			"interest_relief": 0,
+			"remaining_principal": p,
+			"remaining_burn": b,
+			"remaining_interest": i,
+			"remaining_total": total,
+		}
+	if relief >= total:
+		return {
+			"total_relief": total,
+			"principal_relief": p,
+			"burn_relief": b,
+			"interest_relief": i,
+			"remaining_principal": 0,
+			"remaining_burn": 0,
+			"remaining_interest": 0,
+			"remaining_total": 0,
+		}
+	var i_rel: int = _proportional_share(i, relief, total)
+	var b_rel: int = _proportional_share(b, relief, total)
+	var p_rel: int = _proportional_share(p, relief, total)
+	var rem: int = relief - (i_rel + b_rel + p_rel)
+	# Distribute any 1-2 CR truncation remainder in debt-service priority order:
+	# accrued_interest -> accrued_burn -> principal_debt.
+	if rem > 0 and i > i_rel:
+		var add_i: int = mini(rem, i - i_rel)
+		i_rel += add_i
+		rem -= add_i
+	if rem > 0 and b > b_rel:
+		var add_b: int = mini(rem, b - b_rel)
+		b_rel += add_b
+		rem -= add_b
+	if rem > 0 and p > p_rel:
+		var add_p: int = mini(rem, p - p_rel)
+		p_rel += add_p
+		rem -= add_p
+	var rem_p: int = p - p_rel
+	var rem_b: int = b - b_rel
+	var rem_i: int = i - i_rel
+	return {
+		"total_relief": p_rel + b_rel + i_rel,
+		"principal_relief": p_rel,
+		"burn_relief": b_rel,
+		"interest_relief": i_rel,
+		"remaining_principal": rem_p,
+		"remaining_burn": rem_b,
+		"remaining_interest": rem_i,
+		"remaining_total": rem_p + rem_b + rem_i,
+	}
+
+
+static func _proportional_share(part: int, relief: int, total: int) -> int:
+	if part <= 0 or relief <= 0 or total <= 0:
+		return 0
+	var q: int = part / total
+	var r: int = part % total
+	var scale_limit: int = 9223372036854775807 / maxi(1, relief)
+	if r <= scale_limit:
+		return mini(part, q * relief + (r * relief) / total)
+	return mini(part, int(float(part) * (float(relief) / float(total))))
 
 
 func get_privatize_cost(has_buyout_perk: bool) -> int:

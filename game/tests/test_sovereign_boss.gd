@@ -517,18 +517,83 @@ func test_debt_choke_leverage_preserves_relief_and_borrow_ltv_cap() -> String:
 	if rc.doomsday._compounding_base != 5000:
 		return "expected _compounding_base updated to 5000, got %d" % rc.doomsday._compounding_base
 
-	# 2. borrow_cr() LTV cap: max_principal = maxi(5000, net_worth() * 2).
+	# 2. borrow_cr() LTV cap: max_principal = maxi(5000, net_worth() * 2) with structured result.
 	var rc_low := RunController.new(null, SEED, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
 	rc_low.cr = 1000
-	var b_low: int = rc_low.borrow_cr(50000)
-	if b_low != 5000 or rc_low.doomsday.principal_debt != 5000 or rc_low.cr != 6000:
-		return "expected low-NW borrow capped at 5000 floor, got b=%d debt=%d cr=%d" % [b_low, rc_low.doomsday.principal_debt, rc_low.cr]
-	if rc_low.borrow_cr(1000) != 0:
-		return "expected additional borrow refused at LTV ceiling"
+	var b_low: Dictionary = rc_low.borrow_cr(50000)
+	if not bool(b_low.get("ok", false)) or int(b_low.get("amount", 0)) != 5000 or rc_low.doomsday.principal_debt != 5000 or rc_low.cr != 6000 or int(b_low.get("total_debt", 0)) != 5000:
+		return "expected low-NW borrow capped at 5000 floor, got %s debt=%d cr=%d" % [str(b_low), rc_low.doomsday.principal_debt, rc_low.cr]
+	var b_cap: Dictionary = rc_low.borrow_cr(1000)
+	if bool(b_cap.get("ok", false)) or int(b_cap.get("amount", 0)) != 0 or str(b_cap.get("reason", "")) != "LTV_LIMIT":
+		return "expected additional borrow refused at LTV ceiling, got %s" % str(b_cap)
 
 	var rc_hi := RunController.new(null, SEED, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
 	rc_hi.cr = 10000
-	var b_hi: int = rc_hi.borrow_cr(50000)
-	if b_hi != 20000 or rc_hi.doomsday.principal_debt != 20000 or rc_hi.cr != 30000:
-		return "expected 10k-NW borrow capped at 20000 (2x NW), got b=%d debt=%d cr=%d" % [b_hi, rc_hi.doomsday.principal_debt, rc_hi.cr]
+	var b_hi: Dictionary = rc_hi.borrow_cr(50000)
+	if not bool(b_hi.get("ok", false)) or int(b_hi.get("amount", 0)) != 20000 or rc_hi.doomsday.principal_debt != 20000 or rc_hi.cr != 30000 or int(b_hi.get("cr", 0)) != 30000:
+		return "expected 10k-NW borrow capped at 20000 (2x NW), got %s debt=%d cr=%d" % [str(b_hi), rc_hi.doomsday.principal_debt, rc_hi.cr]
+	return "ok"
+
+
+func test_debt_choke_evaluates_total_debt_and_relieves_burn_proportionally() -> String:
+	# 1. Pure burn debt (principal = 0, accrued_burn = 35,000) must satisfy Debt Choke (#252).
+	var rc_burn := _make_monopoly_rc(60000, 0)
+	rc_burn.open_rescue()
+	rc_burn.doomsday.accrued_burn = 35000
+	if not rc_burn.sovereign.can_debt_choke(rc_burn.cr, rc_burn.doomsday.principal_debt, false, rc_burn.doomsday.accrued_burn, rc_burn.doomsday.accrued_interest):
+		return "can_debt_choke(5-arg) must evaluate accrued_burn toward threshold"
+	if not rc_burn.sovereign.can_debt_choke_clock(rc_burn.cr, rc_burn.doomsday, false):
+		return "can_debt_choke_clock must evaluate total debt including burn"
+	if not rc_burn.can_sovereign_debt_choke():
+		return "can_sovereign_debt_choke must be true for 35k burn-only debt"
+	if not rc_burn.resolve_sovereign_debt_choke():
+		return "resolve_sovereign_debt_choke failed for 35k burn-only debt"
+	if rc_burn.cr != 35000 or rc_burn.doomsday.accrued_burn != 0 or rc_burn.doomsday.get_total_debt() != 0:
+		return "burn-only debt choke did not clear burn debt: cr=%d burn=%d total=%d" % [rc_burn.cr, rc_burn.doomsday.accrued_burn, rc_burn.doomsday.get_total_debt()]
+	if rc_burn.sovereign.status != SovereignTakeover.STATUS_DEBT_CHOKED:
+		return "expected STATUS_DEBT_CHOKED for burn-only choke, got %s" % rc_burn.sovereign.status
+
+	# 2. Mixed debt (principal 15k + burn 20k + interest 5k = 40k): principal alone is below 20k/35k,
+	#    but total debt meets 35k and relief (35k) applies proportionally across all three buckets.
+	var rc_mix := _make_monopoly_rc(60000, 15000)
+	rc_mix.open_rescue()
+	rc_mix.doomsday.accrued_burn = 20000
+	rc_mix.doomsday.accrued_interest = 5000
+	rc_mix.doomsday._compounding_base = 20000
+	if not rc_mix.can_sovereign_debt_choke():
+		return "mixed 40k total debt must be eligible for debt choke"
+	if not rc_mix.resolve_sovereign_debt_choke():
+		return "resolve_sovereign_debt_choke failed on mixed 40k debt"
+	# Proportional 35/40 = 87.5% relief: principal 15000->1875, burn 20000->2500, interest 5000->625.
+	if rc_mix.doomsday.principal_debt != 1875 or rc_mix.doomsday.accrued_burn != 2500 or rc_mix.doomsday.accrued_interest != 625:
+		return "unexpected proportional remaining buckets: p=%d b=%d i=%d" % [rc_mix.doomsday.principal_debt, rc_mix.doomsday.accrued_burn, rc_mix.doomsday.accrued_interest]
+	if rc_mix.doomsday.get_total_debt() != 5000:
+		return "expected 5000 total remaining debt after 35k relief, got %d" % rc_mix.doomsday.get_total_debt()
+	if rc_mix.doomsday.get_compounding_debt_base() != 2500:
+		return "expected _compounding_base clamped to 1875+625=2500, got %d" % rc_mix.doomsday.get_compounding_debt_base()
+
+	# 3. Leverage perk with mixed 20k debt (5k principal + 12k burn + 3k interest) clears all buckets.
+	var rc_lev := _make_monopoly_rc(40000, 5000)
+	rc_lev.open_rescue()
+	rc_lev.doomsday.accrued_burn = 12000
+	rc_lev.doomsday.accrued_interest = 3000
+	rc_lev.doomsday._compounding_base = 8000
+	if rc_lev.can_sovereign_debt_choke():
+		return "20k total debt without leverage perk should not qualify for 35k threshold"
+	rc_lev.profile.add_unlock("hostile_buyout_line")
+	if not rc_lev.can_sovereign_debt_choke():
+		return "20k mixed total debt with leverage perk must qualify"
+	if not rc_lev.resolve_sovereign_debt_choke():
+		return "resolve_sovereign_debt_choke failed for 20k leveraged mixed debt"
+	if rc_lev.doomsday.get_total_debt() != 0 or rc_lev.doomsday.get_compounding_debt_base() != 0:
+		return "expected full 20k debt cleared, got total=%d base=%d" % [rc_lev.doomsday.get_total_debt(), rc_lev.doomsday.get_compounding_debt_base()]
+
+	# 4. Burn-heavy WOULD_BANKRUPT guard: CR 25k, burn 40k -> cost 25k leaves CR 0 < remaining burn 5k.
+	var rc_bk := _make_monopoly_rc(25000, 0)
+	rc_bk.open_rescue()
+	rc_bk.doomsday.accrued_burn = 40000
+	if rc_bk.can_sovereign_debt_choke() or rc_bk.resolve_sovereign_debt_choke():
+		return "burn-heavy debt choke that leaves corp insolvent must be refused"
+	if rc_bk.cr != 25000 or rc_bk.doomsday.accrued_burn != 40000 or not rc_bk.sovereign.is_active():
+		return "refused burn-heavy debt choke mutated state"
 	return "ok"

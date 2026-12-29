@@ -519,30 +519,130 @@ func engine_upgrade_tier() -> int:
 func interest_rate_bps() -> int:
 	return doomsday.interest_rate_bps_per_minute
 
-## Borrow liquid CR against the corporation's doomsday debt principal (#137).
-## Capped at LTV: max_principal = maxi(5000, net_worth() * 2).
-## Adds the borrowed amount to liquid cr and doomsday principal debt.
-## Returns the actual amount borrowed.
-func borrow_cr(amount: int) -> int:
-	var borrow_amt := maxi(0, amount)
-	if borrow_amt == 0 or doomsday == null:
+## Maximum principal debt permitted under the 2x net-worth LTV cap (5,000 CR floor, #137, #252).
+func borrow_limit_cr() -> int:
+	if doomsday == null or is_run_over() or pending_bankruptcy:
 		return 0
+	return maxi(5000, net_worth() * 2)
+
+## Remaining liquid CR borrowing headroom before hitting the LTV cap (0 when insolvent or over).
+func borrow_headroom_cr() -> int:
+	if doomsday == null or is_run_over() or pending_bankruptcy:
+		return 0
+	if bool(assess()["insolvent"]):
+		return 0
+	return maxi(0, borrow_limit_cr() - doomsday.principal_debt)
+
+## Borrow liquid CR against the corporation's doomsday debt principal (#137, #252).
+## Capped at LTV: max_principal = maxi(5000, net_worth() * 2), and refuses when insolvent
+## or when the post-borrow balance sheet would trigger Chapter 11 (WOULD_BANKRUPT).
+## Returns {ok, reason, amount, cr, total_debt}.
+func borrow_cr(amount: int) -> Dictionary:
+	var total_debt: int = doomsday.get_total_debt() if doomsday != null else 0
+	var res: Dictionary = {
+		"ok": false,
+		"reason": "",
+		"amount": 0,
+		"cr": cr,
+		"total_debt": total_debt,
+	}
+	if is_run_over() or pending_bankruptcy:
+		res["reason"] = "RUN_OVER"
+		return res
+	if doomsday == null:
+		res["reason"] = "NO_CLOCK"
+		return res
+	if amount <= 0:
+		res["reason"] = "INVALID_AMOUNT"
+		return res
+	if bool(assess()["insolvent"]):
+		res["reason"] = "WOULD_BANKRUPT"
+		return res
 	var max_principal: int = maxi(5000, net_worth() * 2)
 	var headroom: int = maxi(0, max_principal - doomsday.principal_debt)
 	if headroom <= 0:
-		return 0
-	var added := doomsday.add_principal(mini(borrow_amt, headroom))
+		res["reason"] = "LTV_LIMIT"
+		return res
+	var grant: int = mini(amount, headroom)
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr + grant
+	snap["doomsday"] = {
+		"principal_debt": DoomsdayClock._sat_add(doomsday.principal_debt, grant),
+		"accrued_interest": doomsday.accrued_interest,
+		"accrued_burn": doomsday.accrued_burn,
+	}
+	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+		res["reason"] = "WOULD_BANKRUPT"
+		return res
+	var added: int = doomsday.add_principal(grant)
+	if added <= 0:
+		res["reason"] = "LTV_LIMIT"
+		return res
 	cr += added
-	return added
+	res["ok"] = true
+	res["amount"] = added
+	res["cr"] = cr
+	res["total_debt"] = doomsday.get_total_debt()
+	return res
 
-## Service doomsday debt from liquid CR (#137).
-## Pays off accrued interest first, then accrued burn, then principal debt.
-## Returns the actual amount of debt paid.
-func service_debt(amount: int) -> int:
-	var payable := clampi(amount, 0, cr)
-	var paid := doomsday.service_debt(payable)
+## Service doomsday debt from liquid CR (#137, #252).
+## Pays off accrued interest first, then accrued burn, then principal debt (clamped to cr and debt).
+## Returns {ok, reason, amount, cr, total_debt}.
+func service_debt(amount: int) -> Dictionary:
+	var total_debt: int = doomsday.get_total_debt() if doomsday != null else 0
+	var res: Dictionary = {
+		"ok": false,
+		"reason": "",
+		"amount": 0,
+		"cr": cr,
+		"total_debt": total_debt,
+	}
+	if is_run_over() or pending_bankruptcy:
+		res["reason"] = "RUN_OVER"
+		return res
+	if doomsday == null:
+		res["reason"] = "NO_CLOCK"
+		return res
+	if amount <= 0:
+		res["reason"] = "INVALID_AMOUNT"
+		return res
+	if total_debt <= 0:
+		res["reason"] = "NO_DEBT"
+		return res
+	if cr <= 0:
+		res["reason"] = "INSUFFICIENT_CR"
+		return res
+	var payable: int = clampi(amount, 0, mini(cr, total_debt))
+	if payable <= 0:
+		res["reason"] = "INSUFFICIENT_CR"
+		return res
+	var was_insolvent: bool = bool(assess()["insolvent"])
+	if not was_insolvent:
+		var rem: int = payable
+		var p_int: int = mini(rem, doomsday.accrued_interest)
+		rem -= p_int
+		var p_burn: int = mini(rem, doomsday.accrued_burn)
+		rem -= p_burn
+		var p_prin: int = mini(rem, doomsday.principal_debt)
+		var snap: Dictionary = snapshot()
+		snap["cr"] = cr - payable
+		snap["doomsday"] = {
+			"principal_debt": doomsday.principal_debt - p_prin,
+			"accrued_interest": doomsday.accrued_interest - p_int,
+			"accrued_burn": doomsday.accrued_burn - p_burn,
+		}
+		if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
+			res["reason"] = "WOULD_BANKRUPT"
+			return res
+	var paid: int = doomsday.service_debt(payable)
 	cr -= paid
-	return paid
+	reassess()
+	res["ok"] = paid > 0
+	res["reason"] = "" if paid > 0 else "NO_DEBT"
+	res["amount"] = paid
+	res["cr"] = cr
+	res["total_debt"] = doomsday.get_total_debt()
+	return res
 
 ## Unit cap per round while an antitrust audit is active, 0 = uncapped.
 func trade_cap_qty() -> int:
@@ -1422,25 +1522,55 @@ func resolve_sovereign_bribe() -> bool:
 	sovereign_resolved.emit(SovereignTakeover.STATUS_BRIBED, award)
 	return true
 
-func resolve_sovereign_debt_choke() -> bool:
-	var debt: int = doomsday.principal_debt if doomsday != null else 0
-	if sovereign == null or not sovereign.can_debt_choke(cr, debt, has_debt_leverage()):
+## Total corporate debt (principal + accrued burn + accrued interest) evaluated for Debt Choke (#252).
+func sovereign_debt_choke_debt() -> int:
+	return doomsday.get_total_debt() if doomsday != null else 0
+
+## True when sovereign Debt Choke is eligible on total corporate debt and will not cause Chapter 11.
+func can_sovereign_debt_choke() -> bool:
+	if is_run_over() or pending_bankruptcy or sovereign == null:
+		return false
+	var total_debt: int = sovereign_debt_choke_debt()
+	if not sovereign.can_debt_choke(cr, total_debt, has_debt_leverage()):
 		return false
 	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
-	var debt_relief: int = mini(debt, sovereign.debt_choke_required_debt)
 	var snap: Dictionary = snapshot()
 	snap["cr"] = cr - cost
-	if doomsday != null and debt_relief > 0:
+	if doomsday != null:
+		var relief_plan: Dictionary = sovereign.compute_debt_relief(doomsday.principal_debt, doomsday.accrued_burn, doomsday.accrued_interest)
+		if int(relief_plan.get("total_relief", 0)) > 0:
+			snap["doomsday"] = {
+				"principal_debt": int(relief_plan["remaining_principal"]),
+				"accrued_interest": int(relief_plan["remaining_interest"]),
+				"accrued_burn": int(relief_plan["remaining_burn"]),
+			}
+	return not bool(Chapter11.assess(snap, haircut_bps())["insolvent"])
+
+func resolve_sovereign_debt_choke() -> bool:
+	if is_run_over() or pending_bankruptcy or sovereign == null:
+		return false
+	var total_debt: int = sovereign_debt_choke_debt()
+	if not sovereign.can_debt_choke(cr, total_debt, has_debt_leverage()):
+		return false
+	var cost: int = sovereign.get_debt_choke_cost(has_debt_leverage())
+	var relief_plan: Dictionary = {}
+	if doomsday != null:
+		relief_plan = sovereign.compute_debt_relief(doomsday.principal_debt, doomsday.accrued_burn, doomsday.accrued_interest)
+	var snap: Dictionary = snapshot()
+	snap["cr"] = cr - cost
+	if doomsday != null and int(relief_plan.get("total_relief", 0)) > 0:
 		snap["doomsday"] = {
-			"principal_debt": maxi(0, doomsday.principal_debt - debt_relief),
-			"accrued_interest": doomsday.accrued_interest,
-			"accrued_burn": doomsday.accrued_burn,
+			"principal_debt": int(relief_plan["remaining_principal"]),
+			"accrued_interest": int(relief_plan["remaining_interest"]),
+			"accrued_burn": int(relief_plan["remaining_burn"]),
 		}
 	if bool(Chapter11.assess(snap, haircut_bps())["insolvent"]):
 		return false
 	cr -= cost
-	if doomsday != null and debt_relief > 0:
-		doomsday.principal_debt = maxi(0, doomsday.principal_debt - debt_relief)
+	if doomsday != null and int(relief_plan.get("total_relief", 0)) > 0:
+		doomsday.principal_debt = int(relief_plan["remaining_principal"])
+		doomsday.accrued_burn = int(relief_plan["remaining_burn"])
+		doomsday.accrued_interest = int(relief_plan["remaining_interest"])
 		doomsday._compounding_base = mini(doomsday._compounding_base, DoomsdayClock._sat_add(doomsday.principal_debt, doomsday.accrued_interest))
 	var award: int = sovereign.resolve(SovereignTakeover.STATUS_DEBT_CHOKED)
 	sovereign_severance_award = award

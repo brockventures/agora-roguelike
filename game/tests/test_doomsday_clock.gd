@@ -597,3 +597,25 @@ func test_default_clock_debt_accrues_only_from_burn() -> String:
 	if clock.get_total_debt() != clock.accrued_burn + clock.accrued_interest:
 		return "total debt must be burn plus interest"
 	return "ok"
+
+func test_run_controller_service_debt_clears_accrued_burn_and_preserves_clock_contract() -> String:
+	var clock := DoomsdayClock.new(36000, 0, 10, 100, 60)
+	var rc := RunController.new(null, 7, clock)
+	rc.cr = 2000
+	# Accrue 60 seconds of pure operational burn (600 CR), zero principal.
+	clock.step_ticks(3600)
+	if clock.principal_debt != 0 or clock.accrued_burn != 600 or clock.get_total_debt() != 600:
+		return "expected 600 burn-only debt, got p=%d b=%d total=%d" % [clock.principal_debt, clock.accrued_burn, clock.get_total_debt()]
+
+	# Over-paying 1000 CR clamps cleanly to the 600 CR accrued burn.
+	var res: Dictionary = rc.service_debt(1000)
+	if not bool(res.get("ok", false)) or int(res.get("amount", 0)) != 600 or int(res.get("cr", 0)) != 1400 or int(res.get("total_debt", -1)) != 0:
+		return "unexpected burn-only service_debt result: %s" % str(res)
+	if clock.accrued_burn != 0 or clock.total_debt_serviced != 600:
+		return "clock burn/serviced mismatch: burn=%d serviced=%d" % [clock.accrued_burn, clock.total_debt_serviced]
+
+	# After clearing burn, RunController.service_debt returns NO_DEBT without touching CR.
+	var second: Dictionary = rc.service_debt(100)
+	if bool(second.get("ok", false)) or str(second.get("reason", "")) != "NO_DEBT" or rc.cr != 1400:
+		return "expected NO_DEBT after burn cleared, got %s cr=%d" % [str(second), rc.cr]
+	return "ok"
