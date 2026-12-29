@@ -460,7 +460,8 @@ func _setup_crt_pipeline() -> void:
 	if container != null and container.material is ShaderMaterial:
 		var mat := container.material as ShaderMaterial
 		if vector_orrery != null:
-			var uniforms: Dictionary = vector_orrery.get_crt_shader_uniforms()
+			var rm: bool = settings != null and settings.reduced_motion
+			var uniforms: Dictionary = vector_orrery.get_crt_shader_uniforms("", rm)
 			for key: String in uniforms:
 				var val: Variant = uniforms[key]
 				if key == "phosphor_tint" and val is Array and (val as Array).size() >= 4:
@@ -475,6 +476,9 @@ func set_crt_enabled(p_enabled: bool) -> void:
 	if container != null and container.material is ShaderMaterial:
 		var mat := container.material as ShaderMaterial
 		mat.set_shader_parameter("enabled", p_enabled)
+		if vector_orrery != null:
+			var rm: bool = settings != null and settings.reduced_motion
+			mat.set_shader_parameter("flicker_intensity", vector_orrery.get_crt_shader_uniforms("", rm)["flicker_intensity"])
 
 
 func set_crt_preset(preset_name: String) -> void:
@@ -673,7 +677,7 @@ var _wipe_primed: bool = false
 ## Whether the animations play. A scene driven by a script (the test runner and the shots
 ## tools run as SceneTree scripts, and may build Main before the loop exists) is settled: a
 ## capture or a test never meets a half-drawn frame. The game itself, run from the project's
-## main scene, plays. freeze_motion_at() and settle_motion() override either way.
+## main scene, plays. freeze_motion_at() overrides either way.
 func motion_live() -> bool:
 	if _motion_mode >= 0:
 		return _motion_mode == 1
@@ -692,13 +696,6 @@ func freeze_motion_at(t: float) -> void:
 	_motion_mode = 1
 	_motion_held = true
 	ui_time = maxf(0.0, t)
-
-
-## Settled: ring still, every ticker line whole, the clock stopped.
-func settle_motion() -> void:
-	_motion_mode = 0
-	_motion_held = false
-	ui_time = 0.0
 
 
 ## Lets UI time run again from `t` (a test of the live clock).
@@ -2730,7 +2727,6 @@ func _update_market_highlight() -> void:
 # --- Fleet tab: hull rows, hull / shield / hold meters, ETA chips (Epic 6 #122) ---
 
 const FLEET_ROWS: int = 3
-const FLEET_PANEL_W: float = 1232.0
 const FLEET_LIST_W: float = 340.0
 const FLEET_DETAIL_W: float = 408.0
 const FLEET_GAP: float = 16.0
@@ -2746,7 +2742,7 @@ var _fleet: Dictionary = {}
 var fleet_panel: Panel = null
 
 func _build_fleet() -> void:
-	fleet_panel = _make_panel("FleetPanel", Rect2(HudLayout.FLEET_RECT.position, Vector2(FLEET_PANEL_W, HudLayout.FLEET_RECT.size.y)), "SidebarPanel")
+	fleet_panel = _make_panel("FleetPanel", HudLayout.FLEET_RECT, "SidebarPanel")
 	hud_container.add_child(fleet_panel)
 	var p: Panel = fleet_panel
 	_fleet["eyebrow"] = kit.label(p, "FleetEyebrow", HudTheme.ROLE_LABEL, 12, HudTheme.RUST_DARK)
@@ -3222,7 +3218,6 @@ func _build_modals() -> void:
 			"tag": kit.label(resolution_modal, "PerkTag%d" % i, HudTheme.ROLE_READOUT, 16, HUD_TEXT_COLOR, HORIZONTAL_ALIGNMENT_RIGHT),
 		})
 	_res["perks"] = perks
-	var sleep: Dictionary = {}
 	sleep_modal = _make_panel("SleepBanner", HudLayout.BANNER_RECT, "BannerPanel")
 	hud_container.add_child(sleep_modal)
 	sleep_label = kit.label(sleep_modal, "SleepText", HudTheme.ROLE_TITLE, 22, HUD_TEXT_COLOR)

@@ -340,17 +340,6 @@ func current_crisis_dilemma() -> Dictionary:
 	return crisis_deck.dilemma_for(str(c.get("id", "")))
 
 
-## True when the player holds enough cargo to choose Relieve on the pending shortage dilemma.
-func can_relieve_current_crisis() -> bool:
-	var c: Dictionary = current_crisis()
-	var dil: Dictionary = current_crisis_dilemma()
-	if c.is_empty() or dil.is_empty() or controller == null:
-		return false
-	var com: String = str(c.get("commodity", ""))
-	var need: int = int(dil.get("relieve_qty", 5))
-	return int(controller.cargo.get(com, 0)) >= need
-
-
 ## D-pad: moves the cursor between Relieve (0) and Profiteer (1) on a shortage dilemma.
 func move_crisis_cursor(delta: int) -> bool:
 	if overlay_state != OVERLAY_CRISIS or current_crisis_dilemma().is_empty():
@@ -1015,11 +1004,6 @@ func rescue_first_site() -> String:
 	return _first_site
 
 
-## The player-facing name of a phase: its `RESCUE_PHASE_<ID>_NAME` row, else the data's own name.
-func rescue_phase_name(ph: Dictionary) -> String:
-	return Loc.rescue_phase_name(ph)
-
-
 ## The open phase's bill as the card prints it, "MACHINERY 40 / 100" a row, sorted by commodity.
 func rescue_need_rows() -> Array:
 	var out: Array = []
@@ -1056,7 +1040,7 @@ func rescue_lines(station: String) -> Array:
 		return out
 	var ph: Dictionary = rp.current()
 	var site: String = str(ph.get("site", ""))
-	out.append({"kind": "chip", "text": Loc.t("TAG_RESCUE_PHASE") % [rp.phase + 1, rp.phase_count(), rescue_phase_name(ph).to_upper(), Loc.station(site).to_upper()], "tone": "rescue"})
+	out.append({"kind": "chip", "text": Loc.t("TAG_RESCUE_PHASE") % [rp.phase + 1, rp.phase_count(), Loc.rescue_phase_name(ph).to_upper(), Loc.station(site).to_upper()], "tone": "rescue"})
 	for r in rescue_need_rows():
 		out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_NEED") % [Loc.commodity(str(r["commodity"])), int(r["have"]), int(r["need"])], "tone": "rescue"})
 	out.append({"kind": "line", "text": Loc.t("SIDE_RESCUE_FEE") % rp.fee_left(), "tone": "rescue"})
@@ -1674,7 +1658,6 @@ func move_fleet_cursor(delta: int) -> bool:
 ## Cursor over Upgrades.ids() on the Fleet tab's station drydock (#215). UI only: never saved.
 var upgrade_cursor: int = 0
 var last_upgrade_reason: String = ""
-var last_upgrade_check: Dictionary = {}
 
 
 ## The drydock upgrade id selected on the Fleet tab, clamped into Upgrades.ids().
@@ -1709,34 +1692,9 @@ func buy_selected_upgrade() -> bool:
 	if upg_id == "":
 		last_upgrade_reason = "UNKNOWN_UPGRADE"
 		return false
-	if controller.has_method("buy_upgrade"):
-		var res = (controller as Object).call("buy_upgrade", upg_id)
-		if res is Dictionary:
-			last_upgrade_check = res
-			last_upgrade_reason = "" if bool(res.get("ok", false)) else str(res.get("reason", ""))
-			return bool(res.get("ok", false))
-		return bool(res)
-	var check: Dictionary = FleetView.can_buy_upgrade(controller, upg_id)
-	last_upgrade_check = check
-	if not bool(check.get("ok", false)):
-		last_upgrade_reason = str(check.get("reason", ""))
-		return false
-	last_upgrade_reason = ""
-	if controller.upgrades == null:
-		controller.upgrades = Upgrades.new()
-	var rec: Dictionary = controller.upgrades.record_purchase(upg_id, controller.get_current_round())
-	if rec.is_empty():
-		return false
-	var price: int = int(rec["price"])
-	var cargo_delta: int = int(rec.get("cargo_delta", 0))
-	controller.cr -= price
-	if cargo_delta != 0:
-		controller.cargo_capacity = maxi(1, controller.cargo_capacity + cargo_delta)
-	if not controller.ships.is_empty() and controller.ships[0] is Dictionary:
-		controller.ships[0]["hull_value_cr"] = maxi(0, int(controller.ships[0].get("hull_value_cr", 0)) + price)
-	controller._track_peak(controller.assess())
-	controller.upgrade_purchased.emit(str(rec["id"]), int(rec["tier"]), price)
-	return true
+	var res: Dictionary = controller.buy_upgrade(upg_id)
+	last_upgrade_reason = "" if bool(res.get("ok", false)) else str(res.get("reason", ""))
+	return bool(res.get("ok", false))
 
 
 # --- Chapter 11 ---

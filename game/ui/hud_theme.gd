@@ -32,10 +32,6 @@ const OUTLINE_RING: float = 2.0
 const OUTLINE_RULE: int = 2
 ## Offset of the solid shadow shapes, px (down and right, never blurred).
 const SHADOW_OFFSET: Vector2 = Vector2(4.0, 4.0)
-## Focus = a 3 px ochre ring plus the ink drop shadow (--ag-focus-ring).
-const FOCUS_RING_WIDTH: int = 3
-const FOCUS_RING_COLOR := OCHRE
-const FOCUS_DROP_COLOR := INK
 ## Space scale, px, 4 px base (--ag-space-1 .. 7); panel gutter is 8, padding 12 to 16.
 const SPACE_1: int = 4
 const SPACE_2: int = 8
@@ -45,7 +41,6 @@ const SPACE_5: int = 24
 const SPACE_6: int = 32
 const SPACE_7: int = 48
 const SPACE_SCALE: Array[int] = [SPACE_1, SPACE_2, SPACE_3, SPACE_4, SPACE_5, SPACE_6, SPACE_7]
-const GUTTER: int = 8
 ## Frames are square; only nodes and pad glyphs are round.
 const RADIUS_FRAME: int = 0
 
@@ -79,16 +74,6 @@ const PANEL_VARIATIONS: Array[String] = ["HeaderPanel", "MapPanel", "SidebarPane
 ## Minimum contrast for graphical objects (WCAG 1.4.11) and for text (1.4.3).
 const MIN_GRAPHIC_CONTRAST: float = 3.0
 const MIN_TEXT_CONTRAST: float = 4.5
-
-## GalNet ticker line colours by severity, for text on the slate plate.
-static func ticker_color(severity: String) -> Color:
-	match severity.to_upper():
-		"CRITICAL":
-			return RUST_LIGHT
-		"WARNING":
-			return OCHRE
-	return BONE
-
 
 static var _cached: Theme = null
 static var _fonts: Dictionary = {}

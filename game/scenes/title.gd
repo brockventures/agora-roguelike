@@ -476,6 +476,18 @@ func _move_focus(dir: int) -> void:
 		menu_buttons[cursor].grab_focus()
 
 
+func _sync_settings_display() -> bool:
+	if _last_locale != Loc.current():
+		_last_locale = Loc.current()
+		_apply_title_text()
+	var scale_changed: bool = not is_equal_approx(_last_text_scale, settings.text_scale)
+	if scale_changed:
+		_last_text_scale = settings.text_scale
+		kit.apply_scale(settings.text_scale)
+		_apply_title_scale()
+	return scale_changed
+
+
 func _refresh_settings() -> void:
 	if _settings_panel == null:
 		return
@@ -483,26 +495,14 @@ func _refresh_settings() -> void:
 		_dim.visible = settings_menu.is_open
 	_settings_panel.visible = settings_menu.is_open
 	if settings_menu.is_open:
-		if _last_locale != Loc.current():
-			_last_locale = Loc.current()
-			_apply_title_text()
-		if not is_equal_approx(_last_text_scale, settings.text_scale):
-			_last_text_scale = settings.text_scale
-			kit.apply_scale(settings.text_scale)
-			_apply_title_scale()
+		_sync_settings_display()
 		_layout_settings_panel()
 		_settings_view.refresh()
 
 
 func _on_settings_changed() -> void:
 	settings.apply_all(not _locale_pinned_by_env())
-	if _last_locale != Loc.current():
-		_last_locale = Loc.current()
-		_apply_title_text()
-	if not is_equal_approx(_last_text_scale, settings.text_scale):
-		_last_text_scale = settings.text_scale
-		kit.apply_scale(settings.text_scale)
-		_apply_title_scale()
+	if _sync_settings_display():
 		_layout_settings_panel()
 	_apply_crt()
 	_sync_drift()

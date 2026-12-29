@@ -11,8 +11,6 @@ signal overlay_closed()
 signal station_changed(new_station: String)
 signal commodity_selected(commodity: String)
 
-const DEFAULT_OVERLAY_SIZE: Vector2 = Vector2(880.0, 560.0)
-
 var controller: RunController = null
 var is_visible: bool = false
 var active_station: String = "earth"

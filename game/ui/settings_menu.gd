@@ -130,11 +130,6 @@ func first_visible(max_rows: int = 99) -> int:
 	return clampi(cursor - shown / 2, 0, n - shown)
 
 
-## Line of text(max_rows) that holds the cursor row (title and a blank line come first).
-func cursor_line(max_rows: int = 99) -> int:
-	return 2 + cursor - first_visible(max_rows)
-
-
 ## The screen text. Only `max_rows` rows are shown, scrolled so the cursor stays
 ## in view (larger text scales leave room for fewer rows).
 func text(max_rows: int = 99) -> String:

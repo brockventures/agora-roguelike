@@ -78,9 +78,6 @@ func _init(p_tactical_map: SolTacticalMap = null, p_controller: RunController = 
 func bind_tactical_map(tm: SolTacticalMap) -> void:
 	tactical_map = tm
 
-func unbind_tactical_map() -> void:
-	tactical_map = null
-
 func bind_controller(rc: RunController) -> void:
 	controller = rc
 
