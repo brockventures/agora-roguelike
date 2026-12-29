@@ -1395,3 +1395,193 @@ func test_collapse_flow_matches_m0_loop() -> String:
 		return "dead rescue_need_rows wrapper should be removed from M0Loop"
 	return "ok"
 
+
+func test_short_desk_state_open_cover_and_cursor_safety() -> String:
+	var ctx := _loop(235)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	lp.dock_at("earth")
+	hud.set_commodity("ORE")
+	hud.gamepad_focus.set_quantity(10)
+
+	# Initial read-only query must not allocate controller.short_desk or trigger typed Array SCRIPT ERRORs.
+	var st0: Dictionary = lp.short_desk_state()
+	if rc.short_desk != null:
+		return "short_desk_state() must not mutate bare controller.short_desk"
+	if not bool(st0["docked"]) or not bool(st0["can_open"]) or int(st0["open_count"]) != 0:
+		return "unexpected initial short_desk_state: %s" % str(st0)
+	if int(st0["max_units"]) != ShortDesk.max_short_units(rc.cargo_capacity) or int(st0["remaining_units"]) != int(st0["max_units"]):
+		return "short_desk_state capacity mismatch: %s" % str(st0)
+	if not (st0["positions"] is Array) or not (st0["positions"] as Array).is_empty():
+		return "short_desk_state positions must be empty Array initially"
+
+	# Open via action dispatch on Market tab (KEY_J) and verify position math/state snapshot.
+	lp.set_tab(M0Loop.Tab.MARKET)
+	var cr0: int = rc.cr
+	var ev_j := InputEventKey.new()
+	ev_j.physical_keycode = KEY_J
+	ev_j.pressed = true
+	if not lp.handle_input(ev_j):
+		return "KEY_J failed to open short: %s" % lp.last_short_reason
+	if rc.short_desk == null or rc.cr >= cr0:
+		return "open_short did not initialize desk or deduct margin"
+	var st1: Dictionary = lp.short_desk_state()
+	var pos1: Array = st1["positions"]
+	if int(st1["open_count"]) != 1 or pos1.size() != 1:
+		return "expected 1 open short position: %s" % str(st1)
+	var p0: Dictionary = pos1[0]
+	var sid0: String = str(p0["id"])
+	if str(p0["commodity"]) != "ORE" or int(p0["qty"]) != 10 or int(p0["collateral_cr"]) != ShortDesk.initial_margin_for(10, int(p0["entry_price"])):
+		return "open short position snapshot mismatch: %s" % str(p0)
+	if int(p0["next_borrow_fee_cr"]) != ShortDesk.borrow_fee_for(10, int(p0["mark_price"])):
+		return "next_borrow_fee_cr mismatch: %s" % str(p0)
+	if int(st1["shorted_qty"]) != 10 or str(st1["selected_position_id"]) != sid0 or not bool(st1["can_cover"]):
+		return "short_desk_state post-open summary mismatch: %s" % str(st1)
+
+	# Open a second short and test cursor movement.
+	var op2: Dictionary = lp.open_short("FUEL", 5, 10)
+	if not bool(op2.get("ok", false)) or lp.short_cursor != 1:
+		return "second open_short failed or cursor did not advance: %s" % str(op2)
+	if not lp.move_short_cursor(-1) or lp.short_cursor != 0 or lp.move_short_cursor(-1):
+		return "move_short_cursor(-1) clamping failed"
+	if not lp.move_short_cursor(1) or lp.short_cursor != 1 or lp.move_short_cursor(1):
+		return "move_short_cursor(1) clamping failed"
+
+	# Overlay blocks short open/cover actions.
+	lp.overlay_state = M0Loop.OVERLAY_CHAPTER_11
+	if lp.dispatch_action(M0Loop.ACT_OPEN_SHORT) or lp.dispatch_action(M0Loop.ACT_COVER_SHORT):
+		return "overlay must block short desk actions"
+	lp.overlay_state = M0Loop.OVERLAY_NONE
+
+	# Cover at Ceres via KEY_Z (covers selected position at cursor 1 = FUEL).
+	lp.dock_at("ceres")
+	var ev_z := InputEventKey.new()
+	ev_z.physical_keycode = KEY_Z
+	ev_z.pressed = true
+	if not lp.handle_input(ev_z):
+		return "KEY_Z failed to cover selected short: %s" % lp.last_short_reason
+	var st2: Dictionary = lp.short_desk_state()
+	if int(st2["open_count"]) != 1 or str(st2["selected_position_id"]) != sid0 or int(st2["covered_count"]) != 1:
+		return "post-cover state mismatch: %s" % str(st2)
+
+	# Cover remaining position via ACT_COVER_SHORT.
+	if not lp.dispatch_action(M0Loop.ACT_COVER_SHORT):
+		return "ACT_COVER_SHORT failed for remaining position: %s" % lp.last_short_reason
+	var st3: Dictionary = lp.short_desk_state()
+	if int(st3["open_count"]) != 0 or bool(st3["can_cover"]) or int(st3["covered_count"]) != 2:
+		return "desk should be empty after covering both positions: %s" % str(st3)
+	if lp.dispatch_action(M0Loop.ACT_COVER_SHORT) or lp.last_short_reason != "NOT_FOUND":
+		return "covering with no open shorts must refuse with NOT_FOUND"
+
+	# start_next_run resets transient short cursor/reasons.
+	lp.open_short("ORE", 5, 30)
+	lp.short_cursor = 2
+	lp.last_short_reason = "STALE"
+	var next_rc: RunController = lp.start_next_run()
+	if next_rc == null or lp.short_cursor != 0 or lp.last_short_reason != "" or not lp.last_short_result.is_empty():
+		return "start_next_run did not reset transient short desk UI state"
+	return "ok"
+
+
+func test_hull_selector_unlock_persistence_and_hauler_default() -> String:
+	var ctx := _loop(236)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+
+	# Default hull must stay HAULER on fresh profile/controller and omit selected_hull from save dict.
+	var st0: Dictionary = lp.hull_selector_state()
+	if str(st0["default_hull"]) != "HAULER" or str(st0["selected_hull"]) != "HAULER" or str(st0["active_hull"]) != "HAULER":
+		return "fresh run must default to HAULER: %s" % str(st0)
+	if rc.profile.to_dict().has("selected_hull") or rc.profile.to_dict().has("unlocked_hulls"):
+		return "fresh default HAULER profile must omit hull keys from to_dict()"
+
+	# Hull actions are inert outside Tab.FLEET.
+	lp.set_tab(M0Loop.Tab.MAP)
+	if lp.dispatch_action(M0Loop.ACT_HULL_NEXT) or lp.dispatch_action(M0Loop.ACT_UNLOCK_HULL) or lp.dispatch_action(M0Loop.ACT_SELECT_HULL):
+		return "hull actions must stay inert outside Tab.FLEET"
+
+	lp.set_tab(M0Loop.Tab.FLEET)
+	# Move cursor to INTERCEPTOR (index 1).
+	if not lp.dispatch_action(M0Loop.ACT_HULL_NEXT) or lp.hull_select_cursor != 1:
+		return "ACT_HULL_NEXT did not move hull_select_cursor to 1"
+	# Locked hull cannot be selected, and insufficient Severance cannot unlock.
+	if lp.dispatch_action(M0Loop.ACT_SELECT_HULL) or lp.last_hull_reason != "LOCKED":
+		return "locked hull selection must fail with LOCKED, got %s" % lp.last_hull_reason
+	if lp.dispatch_action(M0Loop.ACT_UNLOCK_HULL) or lp.last_hull_reason != "INSUFFICIENT_SEVERANCE":
+		return "unlocking without Severance must fail with INSUFFICIENT_SEVERANCE, got %s" % lp.last_hull_reason
+
+	# Grant Severance, unlock INTERCEPTOR via KEY_Y, select via KEY_B.
+	var int_cost: int = int(RunController.hull_entry("INTERCEPTOR")["unlock_cost"])
+	rc.profile.severance_points = int_cost + 15
+	var ev_y := InputEventKey.new()
+	ev_y.physical_keycode = KEY_Y
+	ev_y.pressed = true
+	if not lp.handle_input(ev_y) or not rc.profile.has_hull("INTERCEPTOR") or rc.profile.severance_points != 15:
+		return "KEY_Y did not unlock INTERCEPTOR or deduct Severance: sp=%d reason=%s" % [rc.profile.severance_points, lp.last_hull_reason]
+	if lp.unlock_hull("INTERCEPTOR")["reason"] != "ALREADY_UNLOCKED":
+		return "re-unlocking INTERCEPTOR must refuse with ALREADY_UNLOCKED"
+
+	var ev_b := InputEventKey.new()
+	ev_b.physical_keycode = KEY_B
+	ev_b.pressed = true
+	if not lp.handle_input(ev_b) or rc.profile.selected_hull != "INTERCEPTOR":
+		return "KEY_B did not select unlocked INTERCEPTOR: sel=%s reason=%s" % [rc.profile.selected_hull, lp.last_hull_reason]
+	# Profile roundtrip persists unlocked & selected hull.
+	var prof_rt: MetaProfile = MetaProfile.from_dict(JSON.parse_string(JSON.stringify(rc.profile.to_dict())))
+	if not prof_rt.has_hull("INTERCEPTOR") or prof_rt.selected_hull != "INTERCEPTOR":
+		return "MetaProfile roundtrip lost hull unlock/selection: %s" % str(prof_rt.to_dict())
+
+	# start_next_run applies selected INTERCEPTOR hull and resets transient hull_select_cursor/reason.
+	lp.last_hull_reason = "STALE"
+	var rc_next: RunController = lp.start_next_run()
+	if rc_next == null or rc_next.hull_id != "INTERCEPTOR" or rc_next.cargo_capacity != int(RunController.hull_entry("INTERCEPTOR")["hold"]):
+		return "start_next_run did not apply selected INTERCEPTOR hull: hull=%s cap=%d" % [rc_next.hull_id if rc_next != null else "null", rc_next.cargo_capacity if rc_next != null else -1]
+	if lp.hull_select_cursor != 0 or lp.last_hull_reason != "":
+		return "start_next_run did not reset transient hull selector cursor/reason"
+
+	# Restoring a legacy save with no hull fields still defaults to HAULER.
+	var legacy_prof: MetaProfile = MetaProfile.from_dict({"severance_points": 10})
+	if legacy_prof.selected_hull != "HAULER" or not legacy_prof.has_hull("HAULER") or legacy_prof.has_hull("INTERCEPTOR"):
+		return "legacy profile must preserve HAULER default"
+	return "ok"
+
+
+func test_baron_counterplay_state_and_action_delegation() -> String:
+	var ctx := _loop(237)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	# Bare controller without world returns safe empty prompt.
+	var empty_cp: Dictionary = lp.baron_counterplay_state("mars")
+	if bool(empty_cp["has_baron"]) or bool(empty_cp["has_prompt"]):
+		return "bare controller must have no baron counterplay prompt: %s" % str(empty_cp)
+
+	rc.world = Barons.for_new_run()
+	lp._attach_world()
+	lp.dock_at("mars")
+	var bid: String = rc.world.baron_at("mars")
+	var bs: BaronState = rc.world.state(bid)
+	var opening: int = int(rc.world.def(bid).get("treasury_cr", 0))
+	bs.treasury_cr = opening / 2
+	rc.cr = 25000
+
+	var cp_credit: Dictionary = lp.baron_counterplay_state("mars")
+	if not bool(cp_credit["has_baron"]) or not bool(cp_credit["can_extend_credit"]) or str(cp_credit["recommended_action"]) != "extend_credit":
+		return "pressed baron should recommend extend_credit: %s" % str(cp_credit)
+	var res_cr: Dictionary = lp.execute_baron_counterplay("mars")
+	if not bool(res_cr["ok"]) or str(res_cr["action"]) != "extend_credit" or Levers.credit(rc.world, bid).is_empty():
+		return "execute_baron_counterplay extend_credit failed: %s" % str(res_cr)
+
+	# Distress auction lot outranks credit line and delegates cleanly to buy_shares().
+	var distress_lot: Dictionary = {"qty": 10, "px": 10, "forced": 0, "round": rc.get_current_round()}
+	bs.scratch["distress"] = distress_lot
+	bs.treasury_shares = maxi(bs.treasury_shares, 20)
+	var cp_bid: Dictionary = lp.baron_counterplay_state("mars")
+	if not bool(cp_bid["can_bid_shares"]) or str(cp_bid["recommended_action"]) != "bid_shares" or not bool(cp_bid["has_prompt"]):
+		return "open distress auction should recommend bid_shares: %s" % str(cp_bid)
+	if not lp.dispatch_action(M0Loop.ACT_BARON_COUNTER):
+		return "ACT_BARON_COUNTER failed on bid_shares prompt: %s" % lp.last_shares_reason
+	if Takeover.player_bid(rc.world, bid).is_empty() and Takeover.shares_of(rc.world, bid, Takeover.PLAYER) <= 0:
+		return "ACT_BARON_COUNTER did not delegate bid into Takeover state"
+	return "ok"
+

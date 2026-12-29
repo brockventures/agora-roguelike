@@ -153,6 +153,28 @@ const DEPTH_ACTIONS: Array[String] = [
 	ACT_OVERBURN, ACT_CLAIM_FENCED_LOT,
 ]
 
+## Short-Selling Desk ("Short the Sun", #235) actions (kept out of ALL_ACTIONS).
+const ACT_OPEN_SHORT: String = "m0_short_open"
+const ACT_COVER_SHORT: String = "m0_short_cover"
+const SHORT_DESK_ACTIONS: Array[String] = [
+	ACT_OPEN_SHORT, ACT_COVER_SHORT,
+]
+
+## Playable starting Hull selector & Severance unlock actions (#235).
+const ACT_HULL_PREV: String = "fleet_hull_prev"
+const ACT_HULL_NEXT: String = "fleet_hull_next"
+const ACT_SELECT_HULL: String = "fleet_select_hull"
+const ACT_UNLOCK_HULL: String = "fleet_unlock_hull"
+const HULL_ACTIONS: Array[String] = [
+	ACT_HULL_PREV, ACT_HULL_NEXT, ACT_SELECT_HULL, ACT_UNLOCK_HULL,
+]
+
+## Baron Counterplay prompt action (#235).
+const ACT_BARON_COUNTER: String = "m0_baron_counter"
+const BARON_COUNTER_ACTIONS: Array[String] = [
+	ACT_BARON_COUNTER,
+]
+
 ## Actions that stay live while a resolution overlay is up.
 const OVERLAY_ACTIONS: Array[String] = [ACT_CHAPTER_11]
 
@@ -230,6 +252,13 @@ var distress_tow_last_round: int = -100
 var last_contract_reason: String = ""
 ## Cursor over controller.ships on the Fleet tab (Epic 6 #122). UI only: never saved.
 var fleet_cursor: int = 0
+## Short-Selling Desk transient UI state (#235). UI only: never saved.
+var short_cursor: int = 0
+var last_short_reason: String = ""
+var last_short_result: Dictionary = {}
+## Starting Hull selector transient UI state (#235). UI only: never saved.
+var hull_select_cursor: int = 0
+var last_hull_reason: String = ""
 var parachutes: Parachutes = null
 ## The run's crisis deck (#12); lives on the controller, wired to the market here.
 var crisis_deck: CrisisDeck = null
@@ -1627,6 +1656,486 @@ func service_debt(amount: int = DEBT_STEP_CR) -> bool:
 	return bool(res["ok"])
 
 
+# --- Short-Selling Desk ("Short the Sun", #235) ---
+
+## Live mark-to-market price map for open short positions at the docked station.
+func _short_mark_prices() -> Dictionary:
+	var marks: Dictionary = {}
+	if controller == null:
+		return marks
+	var st: String = controller.docked_at if (not controller.is_in_transit() and controller.docked_at != "") else "earth"
+	var base_map: Dictionary = Transit.BASE_PRICES.get(st, {})
+	for comm in Transit.COMMODITIES:
+		var c_str: String = str(comm)
+		var px: int = 0
+		if market != null and st != "" and market.has_book(st, c_str):
+			var lad: Dictionary = market.ladder(st, c_str, 1)
+			if not lad.is_empty():
+				var ask_px: float = float(lad.get("best_ask", 0.0))
+				var mid_px: float = float(lad.get("mid_price", 0.0))
+				var bid_px: float = float(lad.get("best_bid", 0.0))
+				var pick: float = ask_px if ask_px > 0.0 else (mid_px if mid_px > 0.0 else bid_px)
+				if pick > 0.0:
+					px = maxi(1, Transit.py_round(pick))
+		if px <= 0 and base_map.has(c_str):
+			px = maxi(1, Transit.py_round(float(base_map[c_str])))
+		if px > 0:
+			marks[c_str] = px
+	return marks
+
+
+## Read-only ShortDesk snapshot for UI layers (#235).
+## Uses an untyped Array for `positions` (constructed via append loop) to avoid GDScript 4
+## runtime SCRIPT ERRORs from assigning untyped Arrays into Array[Dictionary].
+func short_desk_state(commodity: String = "", qty: int = 0) -> Dictionary:
+	var positions: Array = []
+	var open_count: int = 0
+	var shorted_qty: int = 0
+	var collateral_cr: int = 0
+	var realized_pnl_cr: int = 0
+	var unrealized_pnl_cr: int = 0
+	var total_borrow_fees_cr: int = 0
+	var total_margin_calls_cr: int = 0
+	var covered_count: int = 0
+	var liquidated_count: int = 0
+	var max_units: int = 0
+	var remaining_units: int = 0
+	var docked: bool = false
+	var active_run: bool = false
+	var comm: String = Transit.normalize_commodity(commodity if commodity != "" else (hud.active_commodity if hud != null else "ORE"))
+	var want_qty: int = qty if qty > 0 else (hud.gamepad_focus.order_qty if (hud != null and hud.gamepad_focus != null) else 1)
+	var entry_price: int = 0
+	var margin_required_cr: int = 0
+	var borrow_fee_est_cr: int = 0
+	var maint_margin_est_cr: int = 0
+	var can_open_now: bool = false
+	var open_reason: String = "NO_CONTROLLER"
+	var selected_pos_id: String = ""
+	var can_cover_now: bool = false
+	var cover_price_est: int = 0
+	if controller != null:
+		docked = not controller.is_in_transit() and controller.docked_at != ""
+		active_run = not controller.is_run_over() and not controller.pending_bankruptcy
+		max_units = ShortDesk.max_short_units(controller.cargo_capacity)
+		var marks: Dictionary = _short_mark_prices()
+		var desk: ShortDesk = controller.short_desk
+		if desk != null:
+			var raw_positions: Array = desk.open_positions()
+			for item in raw_positions:
+				if not (item is Dictionary):
+					continue
+				var pos: Dictionary = (item as Dictionary).duplicate(true)
+				var p_comm: String = str(pos.get("commodity", ""))
+				var p_qty: int = int(pos.get("qty", 0))
+				var p_entry: int = int(pos.get("entry_price", 1))
+				var p_mark: int = int(marks.get(p_comm, pos.get("last_mark_price", p_entry)))
+				var p_pnl: int = ShortDesk.unrealized_pnl(p_qty, p_entry, p_mark)
+				var p_fee: int = ShortDesk.borrow_fee_for(p_qty, p_mark)
+				var p_maint: int = ShortDesk.maintenance_margin_for(p_qty, p_mark)
+				var p_equity: int = int(pos.get("collateral_cr", 0)) + p_pnl
+				pos["mark_price"] = p_mark
+				pos["unrealized_pnl_cr"] = p_pnl
+				pos["next_borrow_fee_cr"] = p_fee
+				pos["maintenance_margin_cr"] = p_maint
+				pos["equity_cr"] = p_equity
+				pos["margin_call_risk"] = p_equity < p_maint
+				positions.append(pos)
+			open_count = positions.size()
+			shorted_qty = desk.total_shorted_qty()
+			collateral_cr = desk.total_collateral_cr()
+			realized_pnl_cr = desk.realized_pnl_cr
+			unrealized_pnl_cr = desk.total_unrealized_pnl(marks)
+			total_borrow_fees_cr = desk.total_borrow_fees_cr
+			total_margin_calls_cr = desk.total_margin_calls_cr
+			covered_count = desk.covered_count
+			liquidated_count = desk.liquidated_count
+			remaining_units = desk.remaining_short_capacity(controller.cargo_capacity)
+		else:
+			remaining_units = max_units
+		var station: String = controller.docked_at if docked else ""
+		entry_price = controller._short_price_for(comm, "OPEN", -1, market) if docked else 0
+		var probe: ShortDesk = desk if desk != null else ShortDesk.new()
+		var check: Dictionary = probe.can_open(comm, want_qty, entry_price, station, controller.cr, controller.cargo_capacity, docked, not active_run)
+		can_open_now = bool(check.get("ok", false))
+		open_reason = str(check.get("reason", ""))
+		margin_required_cr = int(check.get("margin_cr", ShortDesk.initial_margin_for(want_qty, entry_price)))
+		if can_open_now:
+			var snap: Dictionary = controller.snapshot()
+			snap["cr"] = controller.cr - margin_required_cr
+			if bool(Chapter11.assess(snap, controller.haircut_bps())["insolvent"]):
+				can_open_now = false
+				open_reason = "WOULD_BANKRUPT"
+		borrow_fee_est_cr = ShortDesk.borrow_fee_for(want_qty, entry_price)
+		maint_margin_est_cr = ShortDesk.maintenance_margin_for(want_qty, entry_price)
+		if open_count > 0:
+			var cur_idx: int = clampi(short_cursor, 0, open_count - 1)
+			var sel_pos: Dictionary = positions[cur_idx]
+			selected_pos_id = str(sel_pos.get("id", ""))
+			cover_price_est = controller._short_price_for(str(sel_pos.get("commodity", comm)), "COVER", -1, market) if docked else 0
+			can_cover_now = docked and active_run and cover_price_est > 0
+	return {
+		"docked": docked,
+		"active_run": active_run,
+		"commodity": comm,
+		"qty": want_qty,
+		"entry_price": entry_price,
+		"margin_required_cr": margin_required_cr,
+		"borrow_fee_est_cr": borrow_fee_est_cr,
+		"maint_margin_est_cr": maint_margin_est_cr,
+		"borrow_fee_bps": ShortDesk.BORROW_FEE_BPS,
+		"initial_margin_bps": ShortDesk.INITIAL_MARGIN_BPS,
+		"maintenance_margin_bps": ShortDesk.MAINTENANCE_MARGIN_BPS,
+		"hold_cap_bps": ShortDesk.HOLD_CAP_BPS,
+		"max_units": max_units,
+		"shorted_qty": shorted_qty,
+		"remaining_units": remaining_units,
+		"open_count": open_count,
+		"selected_index": clampi(short_cursor, 0, maxi(0, open_count - 1)),
+		"selected_position_id": selected_pos_id,
+		"positions": positions,
+		"total_collateral_cr": collateral_cr,
+		"unrealized_pnl_cr": unrealized_pnl_cr,
+		"realized_pnl_cr": realized_pnl_cr,
+		"total_borrow_fees_cr": total_borrow_fees_cr,
+		"total_margin_calls_cr": total_margin_calls_cr,
+		"covered_count": covered_count,
+		"liquidated_count": liquidated_count,
+		"can_open": can_open_now,
+		"open_reason": open_reason,
+		"can_cover": can_cover_now,
+		"cover_price_est": cover_price_est,
+	}
+
+
+## Moves the ShortDesk open-position cursor (no wrap). False at either end.
+func move_short_cursor(delta: int) -> bool:
+	if controller == null or controller.short_desk == null:
+		short_cursor = 0
+		return false
+	var count: int = controller.short_desk.positions.size()
+	if count <= 0:
+		short_cursor = 0
+		return false
+	var before: int = clampi(short_cursor, 0, count - 1)
+	short_cursor = clampi(before + delta, 0, count - 1)
+	return short_cursor != before
+
+
+## Opens a collateralized short position through RunController.open_short().
+func open_short(commodity: String = "", qty: int = 0, price: int = -1) -> Dictionary:
+	if controller == null:
+		last_short_reason = "NO_CONTROLLER"
+		last_short_result = {"ok": false, "reason": last_short_reason}
+		_bump()
+		return last_short_result
+	if overlay_state != OVERLAY_NONE or sleep_trap_active():
+		last_short_reason = "OVERLAY_ACTIVE"
+		last_short_result = {"ok": false, "reason": last_short_reason}
+		return last_short_result
+	var comm: String = commodity if commodity != "" else (hud.active_commodity if hud != null else "ORE")
+	var want_qty: int = qty if qty > 0 else (hud.gamepad_focus.order_qty if (hud != null and hud.gamepad_focus != null) else 1)
+	var res: Dictionary = controller.open_short(comm, want_qty, price, market)
+	last_short_result = res
+	var ok: bool = bool(res.get("ok", false))
+	last_short_reason = "" if ok else str(res.get("reason", ""))
+	if ok:
+		if controller.short_desk != null and not controller.short_desk.positions.is_empty():
+			short_cursor = controller.short_desk.positions.size() - 1
+		if hud != null and hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.ORDER_SELL)
+			hud.tactile_audio.play_sfx(TactileAudio.ORDER_FILL)
+		action_handled.emit(ACT_OPEN_SHORT)
+	else:
+		_bump()
+	return res
+
+
+## Covers an open short position (selected via short_cursor when position_id is empty).
+func cover_short(position_id: String = "", price: int = -1) -> Dictionary:
+	if controller == null:
+		last_short_reason = "NO_CONTROLLER"
+		last_short_result = {"ok": false, "reason": last_short_reason}
+		_bump()
+		return last_short_result
+	if overlay_state != OVERLAY_NONE or sleep_trap_active():
+		last_short_reason = "OVERLAY_ACTIVE"
+		last_short_result = {"ok": false, "reason": last_short_reason}
+		return last_short_result
+	var target_id: String = position_id.strip_edges()
+	if target_id == "":
+		if controller.short_desk == null or controller.short_desk.positions.is_empty():
+			last_short_reason = "NOT_FOUND"
+			last_short_result = {"ok": false, "reason": last_short_reason}
+			_bump()
+			return last_short_result
+		var idx: int = clampi(short_cursor, 0, controller.short_desk.positions.size() - 1)
+		target_id = str(controller.short_desk.positions[idx].get("id", ""))
+	var res: Dictionary = controller.cover_short(target_id, price, market)
+	last_short_result = res
+	var ok: bool = bool(res.get("ok", false))
+	last_short_reason = "" if ok else str(res.get("reason", ""))
+	if ok:
+		var rem_count: int = controller.short_desk.positions.size() if controller.short_desk != null else 0
+		short_cursor = clampi(short_cursor, 0, maxi(0, rem_count - 1))
+		if hud != null and hud.tactile_audio != null:
+			hud.tactile_audio.play_sfx(TactileAudio.ORDER_BUY)
+			hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL if int(res.get("pnl_cr", 0)) > 0 else TactileAudio.ORDER_FILL)
+		action_handled.emit(ACT_COVER_SHORT)
+	else:
+		_bump()
+	return res
+
+
+# --- Playable Starting Hull Selector & Severance Unlock (#235) ---
+
+## Annotated starting Hull catalog from hulls.json and MetaProfile (untyped Array for GDScript 4 safety).
+func hull_catalog() -> Array:
+	var out: Array = []
+	var ids: Array[String] = RunController.hull_ids()
+	var profile: MetaProfile = controller.profile if controller != null else null
+	var sel_id: String = profile.selected_hull if (profile != null and profile.selected_hull != "") else MetaProfile.DEFAULT_HULL
+	var active_id: String = controller.hull_id if (controller != null and controller.hull_id != "") else RunController.DEFAULT_HULL_ID
+	var sp: int = profile.severance_points if profile != null else 0
+	var cur: int = clampi(hull_select_cursor, 0, maxi(0, ids.size() - 1))
+	for i in ids.size():
+		var hid: String = str(ids[i]).to_upper()
+		var entry: Dictionary = RunController.hull_entry(hid)
+		if entry.is_empty():
+			continue
+		var cost: int = maxi(0, int(entry.get("unlock_cost", 0)))
+		var unlocked: bool = profile.has_hull(hid) if profile != null else (hid == MetaProfile.DEFAULT_HULL)
+		entry["id"] = hid
+		entry["unlocked"] = unlocked
+		entry["selected"] = (hid == sel_id)
+		entry["active"] = (hid == active_id)
+		entry["is_default"] = (hid == MetaProfile.DEFAULT_HULL)
+		entry["unlock_cost"] = cost
+		entry["can_unlock"] = (not unlocked) and cost > 0 and sp >= cost
+		entry["can_select"] = unlocked
+		entry["cursor"] = (i == cur)
+		out.append(entry)
+	return out
+
+
+## Read-only starting Hull selector state for UI layers (#235).
+func hull_selector_state() -> Dictionary:
+	var hulls: Array = hull_catalog()
+	var cur: int = clampi(hull_select_cursor, 0, maxi(0, hulls.size() - 1))
+	var profile: MetaProfile = controller.profile if controller != null else null
+	var sel_id: String = profile.selected_hull if (profile != null and profile.selected_hull != "") else MetaProfile.DEFAULT_HULL
+	var active_id: String = controller.hull_id if (controller != null and controller.hull_id != "") else RunController.DEFAULT_HULL_ID
+	var focused: Dictionary = (hulls[cur] as Dictionary).duplicate(true) if not hulls.is_empty() else {}
+	return {
+		"default_hull": MetaProfile.DEFAULT_HULL,
+		"selected_hull": sel_id,
+		"active_hull": active_id,
+		"cursor": cur,
+		"severance_points": profile.severance_points if profile != null else 0,
+		"hulls": hulls,
+		"focused_hull": focused,
+	}
+
+
+## Moves the starting Hull selector cursor across RunController.hull_ids() (no wrap).
+func move_hull_cursor(delta: int) -> bool:
+	var ids: Array[String] = RunController.hull_ids()
+	if ids.is_empty():
+		hull_select_cursor = 0
+		return false
+	var before: int = clampi(hull_select_cursor, 0, ids.size() - 1)
+	hull_select_cursor = clampi(before + delta, 0, ids.size() - 1)
+	return hull_select_cursor != before
+
+
+## Unlocks a starting Hull using MetaProfile.severance_points (#235).
+func unlock_hull(hull_id: String = "") -> Dictionary:
+	if controller == null or controller.profile == null:
+		last_hull_reason = "NO_CONTROLLER"
+		_bump()
+		return {"ok": false, "reason": last_hull_reason, "hull_id": "", "cost": 0}
+	var ids: Array[String] = RunController.hull_ids()
+	var target: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	if target == "" and not ids.is_empty():
+		target = str(ids[clampi(hull_select_cursor, 0, ids.size() - 1)]).to_upper()
+	var entry: Dictionary = RunController.hull_entry(target)
+	if entry.is_empty():
+		last_hull_reason = "UNKNOWN_HULL"
+		_bump()
+		return {"ok": false, "reason": last_hull_reason, "hull_id": target, "cost": 0}
+	var profile: MetaProfile = controller.profile
+	if profile.has_hull(target):
+		last_hull_reason = "ALREADY_UNLOCKED"
+		_bump()
+		return {"ok": false, "reason": last_hull_reason, "hull_id": target, "cost": 0}
+	var cost: int = maxi(0, int(entry.get("unlock_cost", 0)))
+	if profile.severance_points < cost:
+		last_hull_reason = "INSUFFICIENT_SEVERANCE"
+		_bump()
+		return {"ok": false, "reason": last_hull_reason, "hull_id": target, "cost": cost}
+	profile.severance_points -= cost
+	profile.unlock_hull(target)
+	last_hull_reason = ""
+	if hud != null and hud.tactile_audio != null:
+		hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+	action_handled.emit(ACT_UNLOCK_HULL)
+	return {"ok": true, "reason": "", "hull_id": target, "cost": cost, "severance_remaining": profile.severance_points}
+
+
+## Selects an unlocked starting Hull in MetaProfile (persists across runs, applies on next run).
+## Pass `apply_now = true` to also apply immediately when the current cargo fits the hull hold.
+func select_starting_hull(hull_id: String = "", apply_now: bool = false) -> Dictionary:
+	if controller == null or controller.profile == null:
+		last_hull_reason = "NO_CONTROLLER"
+		_bump()
+		return {"ok": false, "reason": last_hull_reason, "hull_id": "", "applied_now": false, "applies_next_run": false}
+	var ids: Array[String] = RunController.hull_ids()
+	var target: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	if target == "" and not ids.is_empty():
+		target = str(ids[clampi(hull_select_cursor, 0, ids.size() - 1)]).to_upper()
+	var entry: Dictionary = RunController.hull_entry(target)
+	if entry.is_empty():
+		last_hull_reason = "UNKNOWN_HULL"
+		_bump()
+		return {"ok": false, "reason": last_hull_reason, "hull_id": target, "applied_now": false, "applies_next_run": false}
+	if not controller.profile.has_hull(target):
+		last_hull_reason = "LOCKED"
+		_bump()
+		return {"ok": false, "reason": last_hull_reason, "hull_id": target, "applied_now": false, "applies_next_run": false}
+	controller.profile.select_hull(target)
+	var applied_now: bool = false
+	if apply_now and controller.get_total_cargo() <= int(entry.get("hold", RunController.DEFAULT_CARGO_CAPACITY)):
+		applied_now = controller.apply_hull(target)
+	last_hull_reason = ""
+	_click()
+	action_handled.emit(ACT_SELECT_HULL)
+	return {"ok": true, "reason": "", "hull_id": target, "applied_now": applied_now, "applies_next_run": true}
+
+
+# --- Baron Counterplay Prompts (#235) ---
+
+## Read-only Baron Counterplay prompt state derived directly from Barons, Levers, Takeover, and DeskNotesView.
+func baron_counterplay_state(station: String = "") -> Dictionary:
+	var st: String = station.strip_edges().to_lower()
+	if st == "":
+		if controller != null and not controller.is_in_transit() and controller.docked_at != "":
+			st = controller.docked_at
+		elif hud != null:
+			st = hud.active_station.strip_edges().to_lower()
+	var out: Dictionary = {
+		"station": st,
+		"baron_id": "",
+		"has_baron": false,
+		"docked": false,
+		"holder": "",
+		"distress": {},
+		"can_bid_shares": false,
+		"can_extend_credit": false,
+		"credit_rate_bps": 0,
+		"credit_line_cr": 0,
+		"credit_term_rounds": 0,
+		"credit_open": {},
+		"corner_active": false,
+		"corner_commodities": [],
+		"corner_hold_qty": 0,
+		"corner_have_qty": 0,
+		"margin_pressure_active": false,
+		"short_opportunity": false,
+		"recommended_action": "",
+		"has_prompt": false,
+	}
+	if controller == null or controller.world == null or st == "":
+		return out
+	var w: Barons = controller.world
+	var bid: String = w.baron_at(st)
+	var bs: BaronState = w.state(bid) if bid != "" else null
+	if bs == null:
+		return out
+	var docked_here: bool = not controller.is_in_transit() and controller.docked_at == st
+	out["baron_id"] = bid
+	out["has_baron"] = true
+	out["docked"] = docked_here
+	out["holder"] = bs.holder
+	out["distress"] = DeskNotesView.baron_distress_summary(controller, st)
+	if bs.holder != "":
+		var rival_held: bool = bs.holder != Takeover.PLAYER and w.rival(bs.holder) != null
+		out["can_bid_shares"] = docked_here and rival_held
+		if bool(out["can_bid_shares"]):
+			out["recommended_action"] = "bid_shares"
+			out["has_prompt"] = true
+		return out
+	var lcfg: Dictionary = Levers.settings(w)
+	var c_cfg: Dictionary = lcfg["credit"]
+	var co_cfg: Dictionary = lcfg["corner"]
+	var has_lot: bool = not w.distress_at(st).is_empty()
+	var has_tender: bool = not Takeover.tender_offer(w, bid, controller).is_empty()
+	var can_bid: bool = docked_here and (has_lot or has_tender)
+	var credit_open: Dictionary = Levers.credit(w, bid)
+	var line_cr: int = int(c_cfg["line_cr"])
+	var pressed: bool = Levers.is_pressed(w, bid)
+	var can_credit: bool = false
+	if docked_here and credit_open.is_empty() and pressed and line_cr > 0 and controller.cr >= line_cr:
+		var snap: Dictionary = controller.snapshot()
+		snap["cr"] = controller.cr - line_cr
+		can_credit = not bool(Chapter11.assess(snap, controller.haircut_bps())["insolvent"])
+	var float_comms: Array = Levers.float_commodities(w, bid)
+	var max_held: int = 0
+	for c in float_comms:
+		max_held = maxi(max_held, int(controller.cargo.get(str(c), 0)))
+	var corners_now: Dictionary = Levers.corners(w, bid)
+	var press_now: Dictionary = Levers.pressure(w, bid)
+	var crashes_now: Dictionary = Levers.crashes(w, bid)
+	var corner_active: bool = not corners_now.is_empty()
+	var margin_active: bool = bs.margin_debt_cr > 0 and (not press_now.is_empty() or not crashes_now.is_empty())
+	var hold_qty: int = int(co_cfg["hold_qty"])
+	var recommended: String = ""
+	if can_bid:
+		recommended = "bid_shares"
+	elif can_credit:
+		recommended = "extend_credit"
+	elif docked_here and (corner_active or (not float_comms.is_empty() and max_held >= hold_qty)):
+		recommended = "corner"
+	elif docked_here and margin_active:
+		recommended = "margin"
+	out["can_bid_shares"] = can_bid
+	out["can_extend_credit"] = can_credit
+	out["credit_rate_bps"] = Levers.credit_rate_bps(w, controller)
+	out["credit_line_cr"] = line_cr
+	out["credit_term_rounds"] = int(c_cfg["term_rounds"])
+	out["credit_open"] = credit_open
+	out["corner_active"] = corner_active
+	out["corner_commodities"] = float_comms
+	out["corner_hold_qty"] = hold_qty
+	out["corner_have_qty"] = max_held
+	out["margin_pressure_active"] = margin_active
+	out["short_opportunity"] = (bs.strain > 0 or margin_active or corner_active)
+	out["recommended_action"] = recommended
+	out["has_prompt"] = docked_here and recommended != ""
+	return out
+
+
+## Executes the primary actionable Baron Counterplay prompt via existing buy_shares()/extend_credit().
+func execute_baron_counterplay(station: String = "") -> Dictionary:
+	if controller == null or overlay_state != OVERLAY_NONE or sleep_trap_active():
+		return {"ok": false, "action": "", "reason": "UNAVAILABLE"}
+	var st: Dictionary = baron_counterplay_state(station)
+	if not bool(st.get("docked", false)) or not bool(st.get("has_baron", false)):
+		_bump()
+		return {"ok": false, "action": "", "reason": "NOT_DOCKED_AT_BARON"}
+	var act: String = str(st.get("recommended_action", ""))
+	if act == "bid_shares":
+		var ok_bid: bool = buy_shares()
+		if ok_bid:
+			action_handled.emit(ACT_BARON_COUNTER)
+		return {"ok": ok_bid, "action": act, "reason": last_shares_reason}
+	if act == "extend_credit":
+		var ok_cr: bool = extend_credit()
+		if ok_cr:
+			action_handled.emit(ACT_BARON_COUNTER)
+		return {"ok": ok_cr, "action": act, "reason": last_credit_reason}
+	_bump()
+	return {"ok": false, "action": act, "reason": "NO_ACTIVE_ACTION"}
+
+
 ## The drydock upgrade id selected on the Fleet tab, clamped into Upgrades.ids().
 func selected_upgrade_id() -> String:
 	var id_list: Array[String] = Upgrades.ids()
@@ -2051,6 +2560,10 @@ func handle_input(event: InputEvent) -> bool:
 				return dispatch_action(ACT_TRIBUTE)
 			if act_name == ACT_DISTRESS_TOW:
 				return dispatch_action(ACT_DISTRESS_TOW)
+			if SHORT_DESK_ACTIONS.has(act_name) or BARON_COUNTER_ACTIONS.has(act_name):
+				return dispatch_action(act_name)
+			if HULL_ACTIONS.has(act_name) and tab == Tab.FLEET:
+				return dispatch_action(act_name)
 		if event is InputEventKey and event.is_pressed():
 			var ekey := event as InputEventKey
 			var code: int = ekey.physical_keycode if ekey.physical_keycode != 0 else ekey.keycode
@@ -2064,6 +2577,14 @@ func handle_input(event: InputEvent) -> bool:
 				return dispatch_action(ACT_BUY_WINGMAN)
 			if code == KEY_M and tab == Tab.FLEET:
 				return dispatch_action(ACT_TOGGLE_WINGMAN_ROLE)
+			if code == KEY_B and tab == Tab.FLEET:
+				return dispatch_action(ACT_SELECT_HULL)
+			if code == KEY_Y and tab == Tab.FLEET:
+				return dispatch_action(ACT_UNLOCK_HULL)
+			if code == KEY_J and (tab == Tab.MARKET or tab == Tab.FLEET):
+				return dispatch_action(ACT_OPEN_SHORT)
+			if code == KEY_Z and (tab == Tab.MARKET or tab == Tab.FLEET or (controller != null and controller.short_desk != null and controller.short_desk.has_open())):
+				return dispatch_action(ACT_COVER_SHORT)
 			if code == KEY_K and not fenced_lots_available().is_empty():
 				return dispatch_action(ACT_CLAIM_FENCED_LOT)
 			if code == KEY_T:
@@ -2117,7 +2638,7 @@ func handle_action(action: String) -> bool:
 
 ## Applies one m0_* action. Returns true when it did something.
 func dispatch_action(action: String) -> bool:
-	if hud == null or not (ALL_ACTIONS.has(action) or SOVEREIGN_ACTIONS.has(action) or CREDIT_DESK_ACTIONS.has(action) or ECONOMY_ACTIONS.has(action) or DEPTH_ACTIONS.has(action)):
+	if hud == null or not (ALL_ACTIONS.has(action) or SOVEREIGN_ACTIONS.has(action) or CREDIT_DESK_ACTIONS.has(action) or ECONOMY_ACTIONS.has(action) or DEPTH_ACTIONS.has(action) or SHORT_DESK_ACTIONS.has(action) or HULL_ACTIONS.has(action) or BARON_COUNTER_ACTIONS.has(action)):
 		return false
 	if action == ACT_LOCALE:
 		Loc.cycle_locale()
@@ -2349,6 +2870,36 @@ func dispatch_action(action: String) -> bool:
 			ACT_CLAIM_FENCED_LOT:
 				return bool(claim_fenced_lot().get("ok", false))
 		return false
+	if SHORT_DESK_ACTIONS.has(action):
+		match action:
+			ACT_OPEN_SHORT:
+				return bool(open_short().get("ok", false))
+			ACT_COVER_SHORT:
+				return bool(cover_short().get("ok", false))
+		return false
+	if HULL_ACTIONS.has(action):
+		if tab != Tab.FLEET:
+			return false
+		match action:
+			ACT_HULL_PREV:
+				var moved_hp: bool = move_hull_cursor(-1)
+				if moved_hp:
+					_click()
+					action_handled.emit(ACT_HULL_PREV)
+				return moved_hp
+			ACT_HULL_NEXT:
+				var moved_hn: bool = move_hull_cursor(1)
+				if moved_hn:
+					_click()
+					action_handled.emit(ACT_HULL_NEXT)
+				return moved_hn
+			ACT_SELECT_HULL:
+				return bool(select_starting_hull().get("ok", false))
+			ACT_UNLOCK_HULL:
+				return bool(unlock_hull().get("ok", false))
+		return false
+	if BARON_COUNTER_ACTIONS.has(action):
+		return bool(execute_baron_counterplay().get("ok", false))
 	if MARKET_ONLY_ACTIONS.has(action) and tab != Tab.MARKET:
 		return false
 	var handled: bool = false
@@ -2531,6 +3082,11 @@ func start_next_run() -> RunController:
 	fleet_cursor = 0
 	upgrade_cursor = 0
 	last_upgrade_reason = ""
+	short_cursor = 0
+	last_short_reason = ""
+	last_short_result = {}
+	hull_select_cursor = 0
+	last_hull_reason = ""
 	sleep_pause_active = false
 	focus_anchor = ""
 	_held.clear()
@@ -2587,6 +3143,10 @@ func _on_bankruptcy_filed(report: Dictionary) -> void:
 	last_upgrade_reason = ""
 	last_tribute_reason = ""
 	last_tow_reason = ""
+	short_cursor = 0
+	last_short_reason = ""
+	last_short_result = {}
+	last_hull_reason = ""
 	_set_overlay(OVERLAY_NONE)
 	if hud != null and controller != null and controller.docked_at != "":
 		hud.set_station(controller.docked_at)
