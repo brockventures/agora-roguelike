@@ -153,3 +153,26 @@ func test_policy_modal_shows_the_row_only_for_the_active_beat() -> String:
 	if not copy.contains("D-pad") or not copy.contains("A adopts"):
 		return "the copy should name the default buttons: %s" % copy
 	return "ok"
+
+
+func test_debt_beat_is_non_blocking_and_checklist_targets_positive_ev_loop() -> String:
+	var data: Dictionary = Onboarding.shipped()
+	var debt_holds: bool = true
+	for b in data.get("beats", []):
+		if str((b as Dictionary).get("id", "")) == "debt":
+			debt_holds = bool((b as Dictionary).get("holds", true))
+	if debt_holds:
+		return "debt beat must have holds=false so Round 1 does not freeze player input"
+	var chk: Array = data.get("checklist", [])
+	if chk.size() != 3:
+		return "expected 3 checklist steps, got %d" % chk.size()
+	var s1: Dictionary = chk[0]
+	var s2: Dictionary = chk[1]
+	if str(s1.get("station", "")) != "mars" or str(s1.get("commodity", "")) != "MACHINERY":
+		return "step 1 should target Mars MACHINERY, got %s" % str(s1)
+	var dests: Array = s2.get("destinations", [])
+	if not (dests.has("ceres") and dests.has("earth")):
+		return "step 2 should target Ceres/Earth, got %s" % str(dests)
+	if int(data.get("first_run_severance_floor", 0)) < 100:
+		return "expected first_run_severance_floor >= 100, got %s" % str(data.get("first_run_severance_floor", 0))
+	return "ok"

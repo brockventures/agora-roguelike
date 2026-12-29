@@ -32,10 +32,11 @@ signal round_pulse_triggered(round_num: int)
 
 const CHECKLIST_IDS: Array[String] = ["purchase_propellant", "plot_orbital_burn", "profitable_trade_fill"]
 const ROUND_PULSE_DURATION: float = 0.35
+const FIRST_RUN_SEVERANCE_FLOOR: int = 100
 const DEFAULT_CHECKLIST: Array = [
-	{"id": "purchase_propellant", "step": 1, "title_key": "ONB_CHK_1"},
-	{"id": "plot_orbital_burn", "step": 2, "title_key": "ONB_CHK_2"},
-	{"id": "profitable_trade_fill", "step": 3, "title_key": "ONB_CHK_3"},
+	{"id": "purchase_propellant", "step": 1, "title_key": "ONB_CHK_1", "station": "mars", "commodity": "MACHINERY"},
+	{"id": "plot_orbital_burn", "step": 2, "title_key": "ONB_CHK_2", "destinations": ["ceres", "earth"]},
+	{"id": "profitable_trade_fill", "step": 3, "title_key": "ONB_CHK_3", "require_profitable": true},
 ]
 
 const PATH := "res://data/onboarding.json"
@@ -63,6 +64,7 @@ static var _shipped: Dictionary = {}
 var settings: AccessibilitySettings
 var beats: Array = []
 var checklist: Array = []
+var first_run_severance_floor: int = FIRST_RUN_SEVERANCE_FLOOR
 var load_error: String = ""
 var _ctx: Dictionary = {"tab": "MAP", "fills": 0, "hold_empty": true, "route_card": false, "in_transit": false}
 var _pending: Array[String] = []
@@ -76,6 +78,7 @@ var _auto_disabled_by_sell: bool = false
 var _run_number: int = 1
 var _round_pulse_count: int = 0
 var _last_pulse_round: int = 0
+var _first_run_lift_granted: bool = false
 
 
 ## `data` is a loaded table ({"ok", "beats"}); empty means the shipped data/onboarding.json.
@@ -85,6 +88,7 @@ func _init(p_settings: AccessibilitySettings = null, data: Dictionary = {}) -> v
 	if bool(d.get("ok", false)):
 		beats = (d["beats"] as Array).duplicate(true)
 		checklist = (d.get("checklist", DEFAULT_CHECKLIST) as Array).duplicate(true)
+		first_run_severance_floor = maxi(0, int(d.get("first_run_severance_floor", FIRST_RUN_SEVERANCE_FLOOR)))
 	else:
 		load_error = str(d.get("error", "no data"))
 	_refresh()
@@ -107,6 +111,7 @@ static func load_data(path: String = PATH) -> Dictionary:
 		"error": "",
 		"beats": pd["beats"],
 		"checklist": pd.get("checklist", DEFAULT_CHECKLIST),
+		"first_run_severance_floor": maxi(0, int(pd.get("first_run_severance_floor", FIRST_RUN_SEVERANCE_FLOOR))),
 		"round_pulse": pd.get("round_pulse", {"duration_sec": ROUND_PULSE_DURATION, "sound_id": "ROUND_PULSE"}),
 	}
 
@@ -386,8 +391,30 @@ func checklist_state() -> Dictionary:
 		"run_number": _run_number,
 		"completed_count": _checklist_done.size(),
 		"total_steps": CHECKLIST_IDS.size(),
+		"first_run_severance_floor": first_run_severance_floor,
 		"steps": checklist_steps(),
 	}
+
+
+## Returns the Severance lift needed so a Run-1 player banks at least
+## `first_run_severance_floor` (100 by default) on their first run.
+func first_run_severance_lift(awarded: int) -> int:
+	if _run_number != 1 or _first_run_lift_granted or first_run_severance_floor <= 0:
+		return 0
+	return maxi(0, first_run_severance_floor - maxi(0, awarded))
+
+
+## Applies the one-time Run-1 Severance floor lift onto `profile`.
+## Returns the extra Severance granted (0 when already >= floor or on Run 2+).
+func apply_first_run_severance_lift(profile: MetaProfile, awarded: int) -> int:
+	if profile == null:
+		return 0
+	var lift: int = first_run_severance_lift(awarded)
+	if lift <= 0:
+		return 0
+	_first_run_lift_granted = true
+	profile.severance_points += lift
+	return lift
 
 
 func round_pulse_count() -> int:
@@ -451,6 +478,15 @@ func _consume_buy_cost(event: Dictionary) -> void:
 		_buy_cost_cr[com] = avg_unit * float(left)
 
 
+func _checklist_entry(cid: String) -> Dictionary:
+	var src: Array = checklist if not checklist.is_empty() else DEFAULT_CHECKLIST
+	for item in src:
+		var d: Dictionary = item as Dictionary
+		if str(d.get("id", "")) == cid:
+			return d
+	return {}
+
+
 func _apply_checklist(t: String, event: Dictionary) -> void:
 	var side: String = str(event.get("side", "")).to_upper()
 	if t == "order_executed" and side == "BUY":
@@ -461,10 +497,21 @@ func _apply_checklist(t: String, event: Dictionary) -> void:
 		return
 	var newly_done: String = ""
 	if t == "order_executed" and side == "BUY" and not _checklist_done.has("purchase_propellant"):
-		if str(event.get("commodity", "")).to_upper() == "FUEL" and str(event.get("station", "")).to_lower() == "earth":
+		var s1: Dictionary = _checklist_entry("purchase_propellant")
+		var target_com: String = str(s1.get("commodity", "MACHINERY")).to_upper()
+		var target_st: String = str(s1.get("station", "mars")).to_lower()
+		if str(event.get("commodity", "")).to_upper() == target_com and str(event.get("station", "")).to_lower() == target_st:
 			newly_done = "purchase_propellant"
 	elif t == "transit_departed" and not _checklist_done.has("plot_orbital_burn"):
-		if str(event.get("destination", "")).to_lower() == "luna":
+		var s2: Dictionary = _checklist_entry("plot_orbital_burn")
+		var raw_dests = s2.get("destinations", ["ceres", "earth"])
+		var dest: String = str(event.get("destination", "")).to_lower()
+		if raw_dests is Array:
+			for d in raw_dests:
+				if dest == str(d).to_lower():
+					newly_done = "plot_orbital_burn"
+					break
+		elif dest == str(s2.get("destination", "ceres")).to_lower():
 			newly_done = "plot_orbital_burn"
 	elif t == "order_executed" and side == "SELL" and not _checklist_done.has("profitable_trade_fill"):
 		if _is_profitable_sell(event):

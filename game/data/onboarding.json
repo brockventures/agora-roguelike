@@ -15,7 +15,7 @@
       "done": {"on": ["order_executed"]}
     },
     {
-      "id": "debt", "kind": "core", "holds": true,
+      "id": "debt", "kind": "core", "holds": false,
       "title_key": "ONB_DEBT_TITLE", "line_keys": ["ONB_DEBT_1", "ONB_DEBT_2"],
       "fires": {"on": ["round_advanced"], "requires": ["order"]},
       "done": {"on": ["round_advanced"], "count": 2}
@@ -58,9 +58,10 @@
     }
   ],
   "round_pulse": {"duration_sec": 0.35, "sound_id": "ROUND_PULSE"},
+  "first_run_severance_floor": 100,
   "checklist": [
-    {"id": "purchase_propellant", "step": 1, "title_key": "ONB_CHK_1"},
-    {"id": "plot_orbital_burn", "step": 2, "title_key": "ONB_CHK_2"},
-    {"id": "profitable_trade_fill", "step": 3, "title_key": "ONB_CHK_3"}
+    {"id": "purchase_propellant", "step": 1, "title_key": "ONB_CHK_1", "station": "mars", "commodity": "MACHINERY"},
+    {"id": "plot_orbital_burn", "step": 2, "title_key": "ONB_CHK_2", "destinations": ["ceres", "earth"]},
+    {"id": "profitable_trade_fill", "step": 3, "title_key": "ONB_CHK_3", "require_profitable": true}
   ]
 }

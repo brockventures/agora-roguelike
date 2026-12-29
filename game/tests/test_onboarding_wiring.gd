@@ -388,8 +388,8 @@ func test_tutorial_on_and_off_give_identical_run_hash_through_main() -> String:
 	var why := ""
 	if c_on.has("stuck") or c_off.has("stuck"):
 		why = "script stuck: on %s / off %s" % [str(c_on.get("stuck", "")), str(c_off.get("stuck", ""))]
-	elif int(c_on["presses"]) < 3:
-		why = "the tutorial-on script should include several hold dismissals, got %d" % int(c_on["presses"])
+	elif int(c_on["presses"]) < 2:
+		why = "the tutorial-on script should include hold dismissals, got %d" % int(c_on["presses"])
 	elif on.loop.total_fills < 1 or off.loop.total_fills != on.loop.total_fills:
 		why = "both runs must place the order (off %d, on %d)" % [off.loop.total_fills, on.loop.total_fills]
 	elif _ticks(on) != _ticks(off):
@@ -451,20 +451,29 @@ func test_round_burn_pulse_and_checklist_wiring() -> String:
 		m.free()
 		return "Expected chip + 3 checklist lines on Run 1, got %s" % str(chk0)
 	var card0: String = str(m._card_notes())
-	if not card0.contains("FLIGHT CHECKLIST 0/3") or not card0.contains("[ ] 1. Purchase propellant at Earth"):
+	if not card0.contains("FLIGHT CHECKLIST 0/3"):
 		m.free()
 		return "Desk notes (_card_notes) did not include initial flight checklist: %s" % card0
+	# Negative-EV Earth FUEL -> Luna must not tick the Mars MACHINERY -> Ceres/Earth loop.
 	m._onb_on_order_executed({"side": "BUY", "station": "earth", "commodity": "FUEL", "price": 15.0, "qty": 2, "total_cr": 30, "fee": 0})
+	if int(m.onboarding.checklist_state()["completed_count"]) != 0:
+		m.free()
+		return "Negative-EV Earth FUEL buy must not complete step 1"
+	m._onb_on_order_executed({"side": "BUY", "station": "mars", "commodity": "MACHINERY", "price": 14.0, "qty": 2, "total_cr": 28, "fee": 0})
 	var card1: String = str(m._card_notes())
-	if not card1.contains("FLIGHT CHECKLIST 1/3") or not card1.contains("[x] 1. Purchase propellant at Earth"):
+	if not card1.contains("FLIGHT CHECKLIST 1/3") or not card1.contains("[x] 1."):
 		m.free()
-		return "Step 1 did not tick on _card_notes after buying FUEL at Earth: %s" % card1
-	m._onb_on_departed({"origin": "earth", "destination": "luna"})
+		return "Step 1 did not tick on _card_notes after buying MACHINERY at Mars: %s" % card1
+	m._onb_on_departed({"origin": "mars", "destination": "luna"})
+	if int(m.onboarding.checklist_state()["completed_count"]) != 1:
+		m.free()
+		return "Luna departure must not complete step 2 (expects Ceres or Earth)"
+	m._onb_on_departed({"origin": "mars", "destination": "ceres"})
 	var card2: String = str(m._card_notes())
-	if not card2.contains("FLIGHT CHECKLIST 2/3") or not card2.contains("[x] 2. Plot orbital burn to Luna"):
+	if not card2.contains("FLIGHT CHECKLIST 2/3") or not card2.contains("[x] 2."):
 		m.free()
-		return "Step 2 did not tick on _card_notes after departing to Luna: %s" % card2
-	m._onb_on_order_executed({"side": "SELL", "station": "luna", "commodity": "FUEL", "price": 25.0, "qty": 1, "total_cr": 25, "fee": 0})
+		return "Step 2 did not tick on _card_notes after departing to Ceres: %s" % card2
+	m._onb_on_order_executed({"side": "SELL", "station": "ceres", "commodity": "MACHINERY", "price": 29.0, "qty": 1, "total_cr": 29, "fee": 0})
 	if not m.get_flight_checklist_notes().is_empty() or str(m._card_notes()).contains("FLIGHT CHECKLIST"):
 		m.free()
 		return "Checklist should auto-dismiss from _card_notes after profitable sell"
@@ -472,14 +481,65 @@ func test_round_burn_pulse_and_checklist_wiring() -> String:
 	if m.round_pulse_count != 1 or m.round_pulse_timer <= 0.0 or not heard.has(TactileAudio.ROUND_PULSE):
 		m.free()
 		return "Round advance did not trigger visual/tactile burn pulse: count=%d timer=%f heard=%s" % [m.round_pulse_count, m.round_pulse_timer, str(heard)]
+	# Run-1 Severance lift floor (>= 100) grants shortfall once on Run 1 only.
+	var prof := MetaProfile.new()
+	var lift1: int = m.onboarding.apply_first_run_severance_lift(prof, 40)
+	var lift_dup: int = m.onboarding.apply_first_run_severance_lift(prof, 40)
+	if lift1 != 60 or prof.severance_points != 60 or lift_dup != 0:
+		m.free()
+		return "Run-1 Severance lift wrong: lift1=%d pts=%d dup=%d" % [lift1, prof.severance_points, lift_dup]
 	var m2 := _main(true, 11, true)
 	m2.controller.corp_number = 2
 	m2._onb_sync_context()
 	var empty_run2: bool = m2.get_flight_checklist_notes().is_empty()
+	var lift_run2: int = m2.onboarding.apply_first_run_severance_lift(prof, 10)
 	m2.free()
 	m.free()
 	if not empty_run2:
 		return "Flight checklist notes should be empty on Run 2+"
+	if lift_run2 != 0:
+		return "Run-1 Severance lift must not apply on Run 2+, got %d" % lift_run2
+	return "ok"
+
+
+func test_debt_beat_does_not_force_hold() -> String:
+	var m := _main(true)
+	var ob: Onboarding = m.onboarding
+	var debt_beat: Dictionary = ob.beat("debt")
+	if debt_beat.is_empty() or bool(debt_beat.get("holds", true)):
+		m.free()
+		return "debt beat must not force a reading hold: %s" % str(debt_beat)
+	ob.settings.mark_tutorial_seen("tabs")
+	ob.settings.mark_tutorial_seen("order")
+	ob.handle({"type": "round_advanced"})
+	m._onb_update()
+	var held: bool = m.is_onboarding_held()
+	var active: String = ob.active_id()
+	m.free()
+	if active != "debt" or held:
+		return "debt beat should show without holding input (active=%s held=%s)" % [active, str(held)]
+	return "ok"
+
+
+func test_galnet_feed_and_desk_notes_group_cr_digits() -> String:
+	var rc := RunController.new(null, 84)
+	var hud := OrbitalHUD.new(rc)
+	GalnetFeed.post_baron_headline(hud, rc, {"kind": "offer", "baron": "ares_heavy", "qty": 60, "commodity": "MACHINERY", "station": "mars", "rounds": 6, "total": 12500})
+	GalnetFeed.post_baron_headline(hud, rc, {"kind": "missed", "baron": "ares_heavy", "penalty": 3400})
+	GalnetFeed.post_corridor_headline(hud, {"kind": "corridor_raid", "ransom": 1750})
+	var texts: Array = hud.galnet_headlines.map(func(h): return str(h["text"]))
+	if not texts[2].contains("12,500 CR"):
+		return "HL_ARES_OFFER did not group CR digits: %s" % texts[2]
+	if not texts[1].contains("3,400 CR"):
+		return "HL_ARES_MISSED did not group penalty digits: %s" % texts[1]
+	if not texts[0].contains("1,750 CR") or str(hud.galnet_headlines[0].get("key", "")) != "HL_RAID_PAID":
+		return "HL_RAID_PAID did not group ransom or lost its key: %s" % str(hud.galnet_headlines[0])
+	var fmt_rent: String = DeskNotesView._fmt_grouped("SIDE_HELD_RENT", [Loc.group_digits(2500)])
+	if not fmt_rent.contains("2,500 CR"):
+		return "DeskNotesView did not group CR digits: %s" % fmt_rent
+	var fmt_strain: String = DeskNotesView._fmt_grouped("SIDE_FLEET_STRAIN", ["KESSLER", Loc.group_digits(1200), Loc.group_digits(4500), 3])
+	if not fmt_strain.contains("1,200 CR") or not fmt_strain.contains("4,500 DEBT"):
+		return "SIDE_FLEET_STRAIN did not group CR/DEBT digits: %s" % fmt_strain
 	return "ok"
 
 

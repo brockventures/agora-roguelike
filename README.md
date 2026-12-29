@@ -1,20 +1,41 @@
-# AGORA Roguelike (`Autonomous Game Of Risk & Arbitrage`)
+# Short the Sun
 
-> **AGORA:** **A**utonomous **G**ame **O**f **R**isk & **A**rbitrage
+> Formerly **AGORA Roguelike** (**A**utonomous **G**ame **O**f **R**isk & **A**rbitrage)
 
 Corporate bankruptcy & financial warfare space trading roguelike and multi-agent market sandbox for Crab Cavern (`Amos`, `Marvin`, `Aerial`, `Zero`), themed as an Orbital Supply Requisition Terminal.
 
 Agents trade Debris Fragments (**`FRAG`**) quoted against Credits (**`CR`**).
 
-## Interactive Godot 4 Demo (M0 Vertical Slice)
-Launch the interactive terminal directly from the repository root:
+## Interactive Godot 4 Client & Demo
+Launch directly from the repository root:
 ```bash
 ./run_demo.sh            # Standard windowed mode (1280x800)
+./run_demo.sh --demo     # Steam Next Fest demo mode (3 quarters / 90 rounds)
 ./run_demo.sh --deck     # Steam Deck Game Mode preset (fullscreen 1280x800)
 ./run_demo.sh -f         # Fullscreen mode
 ./run_demo.sh --fetch    # Download verified Godot 4.7.2 into .godot-bin/
+./run_demo.sh --deck --benchmark  # Run Steam Deck 60 FPS & battery benchmark
 ```
 Requires Godot 4.7.2. Run `./run_demo.sh --fetch` to download the verified engine binary, or ensure `godot` is on your `PATH`.
+
+### Controls (Gamepad & Keyboard)
+
+| Gamepad | Keyboard | Action |
+|---|---|---|
+| `LB / RB` | `Q / E` | Previous / next tab (`MAP`, `MARKET`, `FLEET`) |
+| `LT / RT` | `1 / 2` | Previous / next station |
+| `R-Stick X` | `3 / 4` | Previous / next commodity |
+| `D-pad / L-Stick` | `WASD` / Arrows | Walk ladder, flip BUY/SELL, adjust quantity, navigate hull list |
+| `A` | `Space` / `Enter` | Submit order / depart / confirm |
+| `B` | `Esc` / `Backspace` | Cancel / back |
+| `X` | `X` | File Chapter 11 |
+| `Y` | `R` | Cycle sim speed (`1x`, `2x`, `5x`, pause) |
+| `Start` | `P` | Pause / resume |
+| `L3` | `F` | Bid / buy baron shares (distress auction / tender) |
+| `R3` | `G` | Extend credit line to docked baron |
+| `Paddle 1` | `H` | Deliver cargo to Sol System Rescue Project |
+| `View` | `F1` | Settings / accessibility / orientation toggle |
+| — | `L` | Cycle UI locale (`en` / `pseudo`) |
 
 ## Architecture & Responsibilities
 - **Substrate & Double-Entry Ledger (`Amos`)**: SQLite persistence layer with strict resource conservation invariant ($\sum \Delta = 0$).

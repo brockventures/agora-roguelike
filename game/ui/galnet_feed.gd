@@ -5,6 +5,62 @@ extends RefCounted
 ## state, saves or hashes.
 
 
+## Formats a localized string with String (grouped-digit) args safely even when
+## the CSV template still specifies `%d` for those CR/credit/penalty slots.
+static func _resolve_args(args: Array) -> Array:
+	var out: Array = []
+	for a in args:
+		if a is Dictionary and a.has("loc"):
+			var s: String
+			match a["loc"]:
+				"station":
+					s = Loc.station(str(a["id"]))
+				"commodity":
+					s = Loc.commodity(str(a["id"]))
+				"maker":
+					s = Loc.maker(str(a["id"]), str(a["id"]).replace("_", " ").to_upper())
+				_:
+					s = Loc.t(str(a["id"]))
+			out.append(s.to_upper() if bool(a.get("upper", false)) else s)
+		else:
+			out.append(a)
+	return out
+
+
+## Checks whether every String arg slot in `tpl` already uses `%s` (vs `%d`).
+## Returns [all_string_compatible: bool, patched_template: String].
+static func _match_grouped_template(tpl: String, args: Array) -> Array:
+	var compat: bool = true
+	var patched: String = tpl
+	var pos: int = 0
+	for a in args:
+		var idx: int = patched.find("%", pos)
+		while idx >= 0 and idx + 1 < patched.length() and patched[idx + 1] == "%":
+			idx = patched.find("%", idx + 2)
+		if idx < 0 or idx + 1 >= patched.length():
+			break
+		if patched[idx + 1] == "d" and a is String:
+			compat = false
+			patched = patched.substr(0, idx) + "%s" + patched.substr(idx + 2)
+		pos = idx + 2
+	return [compat, patched]
+
+
+static func _post_grouped(hud: OrbitalHUD, key: String, args: Array, category: String = "MARKET", severity: String = "INFO", raw_key_args: Array = []) -> void:
+	if hud == null:
+		return
+	var tpl: String = Loc.t(key)
+	var m: Array = _match_grouped_template(tpl, args)
+	if bool(m[0]):
+		hud.post_headline_tr(key, args, category, severity)
+		return
+	var text: String = str(m[1]) % _resolve_args(args)
+	if not raw_key_args.is_empty():
+		hud.post_headline(text, category, severity, key, raw_key_args)
+	else:
+		hud.post_headline(text, category, severity)
+
+
 ## Turns a baron world event (Barons.advance_round / accept / deliver / rivals /
 ## corridors) into its GalNet ticker line(s).
 static func post_baron_headline(hud: OrbitalHUD, controller: RunController, e: Dictionary) -> void:
@@ -20,11 +76,11 @@ static func post_baron_headline(hud: OrbitalHUD, controller: RunController, e: D
 	var com: Dictionary = Loc.commodity_arg(str(e.get("commodity", "")))
 	match str(e.get("kind", "")):
 		"offer":
-			hud.post_headline_tr("HL_ARES_OFFER", [who, int(e["qty"]), com, Loc.station_arg(str(e["station"])), int(e["rounds"]), int(e["total"])], "MARKET", "WARNING")
+			_post_grouped(hud, "HL_ARES_OFFER", [who, int(e["qty"]), com, Loc.station_arg(str(e["station"])), int(e["rounds"]), Loc.group_digits(int(e["total"]))], "MARKET", "WARNING")
 		"accepted":
 			hud.post_headline_tr("HL_ARES_ACCEPTED", [who, int(e["qty"]), com, int(e["due_round"])], "MARKET", "INFO")
 		"delivered":
-			hud.post_headline_tr("HL_ARES_DELIVERED", [who, int(e["qty"]), com, int(e["paid"])], "MARKET", "INFO")
+			_post_grouped(hud, "HL_ARES_DELIVERED", [who, int(e["qty"]), com, Loc.group_digits(int(e["paid"]))], "MARKET", "INFO")
 		"squeeze":
 			hud.post_headline_tr("HL_ARES_SQUEEZE", [who, Loc.station_arg(str(e["station"])), com, int(e["price_bps"]) / 100], "CRISIS", "WARNING")
 		"heat_queued":
@@ -43,48 +99,48 @@ static func post_baron_headline(hud: OrbitalHUD, controller: RunController, e: D
 		"spoil":
 			hud.post_headline_tr("HL_TITAN_SPOIL", [who, int(e["qty"]), com], "MARKET", "INFO")
 		"auction_open":
-			hud.post_headline_tr("HL_SOL_OPEN", [who, com, Loc.station_arg(str(e["station"])), int(e["ref"]), int(e["close_round"])], "MARKET", "INFO")
+			_post_grouped(hud, "HL_SOL_OPEN", [who, com, Loc.station_arg(str(e["station"])), Loc.group_digits(int(e["ref"])), int(e["close_round"])], "MARKET", "INFO")
 		"auction_clear":
-			hud.post_headline_tr("HL_SOL_CLEAR", [who, com, int(e["price"]), int(e["ref"]), int(e["qty"])], "MARKET", "INFO")
+			_post_grouped(hud, "HL_SOL_CLEAR", [who, com, Loc.group_digits(int(e["price"])), Loc.group_digits(int(e["ref"])), int(e["qty"])], "MARKET", "INFO")
 		"auction_lapse":
 			if int(e["price"]) < 0:
 				hud.post_headline_tr("HL_SOL_NOCROSS", [who, com, int(e["qty"])], "MARKET", "WARNING")
 			else:
-				hud.post_headline_tr("HL_SOL_LAPSE", [who, int(e["qty"]), com, int(e["price"])], "MARKET", "WARNING")
+				_post_grouped(hud, "HL_SOL_LAPSE", [who, int(e["qty"]), com, Loc.group_digits(int(e["price"]))], "MARKET", "WARNING")
 		"lever_corner":
 			if int(e["round"]) == 1:
-				hud.post_headline_tr("HL_CORNER", [who, com, int(e["from_stock"]), int(e["cost"])], "MARKET", "WARNING")
+				_post_grouped(hud, "HL_CORNER", [who, com, int(e["from_stock"]), Loc.group_digits(int(e["cost"]))], "MARKET", "WARNING")
 			if int(e["unpaid"]) > 0:
-				hud.post_headline_tr("HL_CORNER_UNPAID", [who, int(e["unpaid"])], "INSOLVENCY", "WARNING")
+				_post_grouped(hud, "HL_CORNER_UNPAID", [who, Loc.group_digits(int(e["unpaid"]))], "INSOLVENCY", "WARNING")
 		"lever_corner_end":
 			hud.post_headline_tr("HL_CORNER_END", [who, com], "MARKET", "INFO")
 		"lever_margin":
-			hud.post_headline_tr("HL_LEVER_MARGIN", [who, int(e["units"]), int(e["proceeds"]), int(e["deficiency"])], "INSOLVENCY", "CRITICAL")
+			_post_grouped(hud, "HL_LEVER_MARGIN", [who, int(e["units"]), Loc.group_digits(int(e["proceeds"])), Loc.group_digits(int(e["deficiency"]))], "INSOLVENCY", "CRITICAL")
 		"credit_open":
-			hud.post_headline_tr("HL_CREDIT_OPEN", [who, int(e["principal"]), int(e["rate_bps"]) / 100, int(e["due"]), int(e["due_round"])], "DEBT", "INFO")
+			_post_grouped(hud, "HL_CREDIT_OPEN", [who, Loc.group_digits(int(e["principal"])), int(e["rate_bps"]) / 100, Loc.group_digits(int(e["due"])), int(e["due_round"])], "DEBT", "INFO")
 		"credit_repaid":
-			hud.post_headline_tr("HL_CREDIT_REPAID", [who, int(e["due"])], "DEBT", "INFO")
+			_post_grouped(hud, "HL_CREDIT_REPAID", [who, Loc.group_digits(int(e["due"]))], "DEBT", "INFO")
 		"credit_default":
-			hud.post_headline_tr("HL_CREDIT_DEFAULT", [who, int(e["due"])], "INSOLVENCY", "WARNING")
+			_post_grouped(hud, "HL_CREDIT_DEFAULT", [who, Loc.group_digits(int(e["due"]))], "INSOLVENCY", "WARNING")
 		"distress":
-			hud.post_headline_tr("HL_DISTRESS", [who, int(e["qty"]), int(e["px"]), int(e["cap"])], "INSOLVENCY", "WARNING")
+			_post_grouped(hud, "HL_DISTRESS", [who, int(e["qty"]), Loc.group_digits(int(e["px"])), int(e["cap"])], "INSOLVENCY", "WARNING")
 		"auction":
 			if bool(e.get("forced", false)):
-				hud.post_headline_tr("HL_AUCTION_FORCED", [who, int(e["qty"]), int(e["px"])], "INSOLVENCY", "WARNING")
+				_post_grouped(hud, "HL_AUCTION_FORCED", [who, int(e["qty"]), Loc.group_digits(int(e["px"]))], "INSOLVENCY", "WARNING")
 			else:
-				hud.post_headline_tr("HL_AUCTION_CLEARED", [who, int(e["qty"]), int(e["px"]), int(e["reserve"])], "INSOLVENCY", "WARNING")
+				_post_grouped(hud, "HL_AUCTION_CLEARED", [who, int(e["qty"]), Loc.group_digits(int(e["px"])), Loc.group_digits(int(e["reserve"]))], "INSOLVENCY", "WARNING")
 		"control_lost":
 			hud.post_headline_tr("HL_CONTROL_LOST", [Loc.maker_arg(str(e.get("fleet", ""))), who], "INSOLVENCY", "WARNING")
 		"shares":
 			if str(e.get("buyer", "")) == Takeover.PLAYER and bool(e.get("tender", false)):
-				hud.post_headline_tr("HL_TENDER_BOUGHT", [int(e["qty"]), who, int(e["px"]), int(e["held"]), int(e["threshold"])], "MARKET", "INFO")
+				_post_grouped(hud, "HL_TENDER_BOUGHT", [int(e["qty"]), who, Loc.group_digits(int(e["px"])), int(e["held"]), int(e["threshold"])], "MARKET", "INFO")
 			elif str(e.get("buyer", "")) == Takeover.PLAYER:
-				hud.post_headline_tr("HL_SHARES_BOUGHT", [int(e["qty"]), who, int(e["px"]), int(e["held"]), int(e["threshold"])], "MARKET", "INFO")
+				_post_grouped(hud, "HL_SHARES_BOUGHT", [int(e["qty"]), who, Loc.group_digits(int(e["px"])), int(e["held"]), int(e["threshold"])], "MARKET", "INFO")
 			else:
-				hud.post_headline_tr("HL_SHARES_SOLD", [who, int(e["qty"]), Loc.maker_arg(str(e.get("buyer", ""))), int(e["px"])], "MARKET", "INFO")
+				_post_grouped(hud, "HL_SHARES_SOLD", [who, int(e["qty"]), Loc.maker_arg(str(e.get("buyer", ""))), Loc.group_digits(int(e["px"]))], "MARKET", "INFO")
 		"takeover":
 			if str(e.get("holder", "")) == Takeover.PLAYER:
-				hud.post_headline_tr("HL_TAKEOVER", [who, int(e["treasury"]), int(e["debt"])], "INSOLVENCY", "CRITICAL")
+				_post_grouped(hud, "HL_TAKEOVER", [who, Loc.group_digits(int(e["treasury"])), Loc.group_digits(int(e["debt"]))], "INSOLVENCY", "CRITICAL")
 				if bool(e.get("forced_ch11", false)):
 					hud.post_headline_tr("HL_TAKEOVER_FORCED", [who], "INSOLVENCY", "CRITICAL")
 			else:
@@ -92,15 +148,15 @@ static func post_baron_headline(hud: OrbitalHUD, controller: RunController, e: D
 		"bankrupt":
 			var holder: String = str(e.get("holder", ""))
 			if holder == Takeover.PLAYER:
-				hud.post_headline_tr("HL_BANKRUPT_PLAYER", [who, int(e["liquidation"]), int(e["owed"]), int(e["recovered"])], "INSOLVENCY", "CRITICAL")
+				_post_grouped(hud, "HL_BANKRUPT_PLAYER", [who, Loc.group_digits(int(e["liquidation"])), Loc.group_digits(int(e["owed"])), Loc.group_digits(int(e["recovered"]))], "INSOLVENCY", "CRITICAL")
 			elif holder != "":
-				hud.post_headline_tr("HL_BANKRUPT_OTHER", [who, int(e["liquidation"]), int(e["owed"]), Loc.maker_arg(holder)], "INSOLVENCY", "CRITICAL")
+				_post_grouped(hud, "HL_BANKRUPT_OTHER", [who, Loc.group_digits(int(e["liquidation"])), Loc.group_digits(int(e["owed"])), Loc.maker_arg(holder)], "INSOLVENCY", "CRITICAL")
 			else:
-				hud.post_headline_tr("HL_BANKRUPT_NONE", [who, int(e["liquidation"]), int(e["owed"])], "INSOLVENCY", "CRITICAL")
+				_post_grouped(hud, "HL_BANKRUPT_NONE", [who, Loc.group_digits(int(e["liquidation"])), Loc.group_digits(int(e["owed"]))], "INSOLVENCY", "CRITICAL")
 		"forfeit":
 			hud.post_headline_tr("HL_FORFEIT", [who], "INSOLVENCY", "WARNING")
 		"missed":
-			hud.post_headline_tr("HL_ARES_MISSED", [who, int(e["penalty"])], "DEBT", "CRITICAL")
+			_post_grouped(hud, "HL_ARES_MISSED", [who, Loc.group_digits(int(e["penalty"]))], "DEBT", "CRITICAL")
 			if bool(e.get("forced_ch11", false)):
 				hud.post_headline_tr("HL_ARES_RETALIATION", [who], "INSOLVENCY", "CRITICAL")
 
@@ -131,14 +187,14 @@ static func post_rival_headline(hud: OrbitalHUD, controller: RunController, e: D
 			hud.post_headline_tr("HL_RIVAL_BOUNTY_TRACED", [fleet, int(e["rounds"])], "CRISIS", "WARNING")
 		"rival_raid":
 			if int(e["ransom"]) > 0:
-				hud.post_headline_tr("HL_RIVAL_RAID_PAID", [fleet, int(e["ransom"])], "CRISIS", "CRITICAL")
+				_post_grouped(hud, "HL_RIVAL_RAID_PAID", [fleet, Loc.group_digits(int(e["ransom"]))], "CRISIS", "CRITICAL")
 			elif int(e["qty_taken"]) > 0:
 				hud.post_headline_tr("HL_RIVAL_RAID_TAKEN", [fleet, int(e["qty_taken"]), com], "CRISIS", "CRITICAL")
 			else:
 				hud.post_headline_tr("HL_RAID_SPARED", [], "CRISIS", "WARNING")
 		"rival_trade":
 			if here:
-				hud.post_headline_tr("HL_RIVAL_SELL", [fleet, int(e["qty"]), com, station, int(e["price"])], "MARKET", "INFO")
+				_post_grouped(hud, "HL_RIVAL_SELL", [fleet, int(e["qty"]), com, station, Loc.group_digits(int(e["price"]))], "MARKET", "INFO")
 		"rival_press_tip":
 			hud.post_headline_tr("HL_RIVAL_PRESS_TIP", [fleet, station], "MARKET", "INFO")
 
@@ -154,7 +210,8 @@ static func post_corridor_headline(hud: OrbitalHUD, e: Dictionary) -> void:
 			if hud.tactile_audio != null:
 				hud.tactile_audio.play_sfx(TactileAudio.PIRATE_RAID)
 			if int(e.get("ransom", 0)) > 0:
-				hud.post_headline_tr("HL_RAID_PAID", [int(e["ransom"])], "CRISIS", "CRITICAL")
+				var ransom: int = int(e["ransom"])
+				_post_grouped(hud, "HL_RAID_PAID", [Loc.group_digits(ransom)], "CRISIS", "CRITICAL", [ransom])
 			elif int(e.get("qty_taken", 0)) > 0:
 				hud.post_headline_tr("HL_RAID_TAKEN", [int(e["qty_taken"]), com], "CRISIS", "CRITICAL")
 			else:
@@ -174,7 +231,7 @@ static func post_corridor_headline(hud: OrbitalHUD, e: Dictionary) -> void:
 static func post_auction_queued(hud: OrbitalHUD, p: Dictionary) -> void:
 	if hud == null:
 		return
-	hud.post_headline_tr("HL_SOL_QUEUED", [Loc.key_arg("ORDER_" + str(p["side"])), int(p["qty"]), Loc.commodity_arg(str(p["commodity"])), Loc.maker_arg(str(p["baron"])), int(p["limit_price"])], "MARKET", "INFO")
+	_post_grouped(hud, "HL_SOL_QUEUED", [Loc.key_arg("ORDER_" + str(p["side"])), int(p["qty"]), Loc.commodity_arg(str(p["commodity"])), Loc.maker_arg(str(p["baron"])), Loc.group_digits(int(p["limit_price"]))], "MARKET", "INFO")
 	if hud.tactile_audio != null:
 		hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# run_demo.sh - Zero-dependency launcher for AGORA Roguelike demo
-# Supports desktop execution, automated engine fetch, and Steam Deck Game Mode preset.
+# run_demo.sh - Zero-dependency launcher for Short the Sun
+# Supports desktop execution, demo mode, automated engine fetch, and Steam Deck Game Mode preset.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,9 +43,10 @@ print_usage() {
     cat << 'EOF'
 Usage: ./run_demo.sh [options] [-- <additional godot args>]
 
-AGORA Roguelike — M0 Playable Vertical Slice Launcher
+Short the Sun — Playable Vertical Slice & Demo Launcher
 
 Options:
+  --demo            Launch in Steam Next Fest demo mode (3 quarters / 90 rounds)
   --deck            Preset for Steam Deck Game Mode (fullscreen, 1280x800 native)
   --benchmark       Run Steam Deck 60 FPS & battery benchmark suite
   --fetch           Download verified Godot 4.7.2 binary to .godot-bin/
@@ -59,18 +60,24 @@ Note: Any additional flags (e.g. --quit-after <N>, --verbose) are forwarded to G
 Steam Deck Note:
   1. In Steam Desktop Mode, run: ./run_demo.sh --fetch
   2. Add ./run_demo.sh as a Non-Steam Game with launch option: --deck
-  3. To benchmark hardware targets: ./run_demo.sh --deck --benchmark
+  3. To launch the 90-round demo build: ./run_demo.sh --demo --deck
+  4. To benchmark hardware targets: ./run_demo.sh --deck --benchmark
 
-Controls (M0 loop):
-  LB / RB (Q / E)         Tab prev / next (Map, Market, Fleet)
-  LT / RT (1 / 2)         Station prev / next
-  R-Stick X (3 / 4)       Commodity prev / next
-  D-pad / L-Stick (WASD)  Focus ladder, BUY/SELL, quantity
-  A (Space / Enter)       Submit order
-  B (Esc / Backspace)     Cancel / back
-  X (X)                   File Chapter 11
-  Y (R)                   Cycle sim speed (1x, 2x, 5x, pause)
-  Start (P)               Pause / resume
+Controls (Gamepad / Keyboard):
+  LB / RB (Q / E)             Tab prev / next (Map, Market, Fleet)
+  LT / RT (1 / 2)             Station prev / next
+  R-Stick X (3 / 4)           Commodity prev / next
+  D-pad / L-Stick (WASD/Arrows) Focus ladder, BUY/SELL, quantity, hull list
+  A (Space / Enter)           Submit order / depart / confirm
+  B (Esc / Backspace)         Cancel / back
+  X (X)                       File Chapter 11
+  Y (R)                       Cycle sim speed (1x, 2x, 5x, pause)
+  Start (P)                   Pause / resume
+  L3 (F)                      Bid / buy baron shares (distress auction / tender)
+  R3 (G)                      Extend credit line to docked baron
+  Paddle 1 (H)                Deliver cargo to Sol System Rescue Project
+  View (F1)                   Settings / accessibility / orientation toggle
+  — (L)                       Cycle UI locale (en / pseudo)
 EOF
 }
 
@@ -79,6 +86,7 @@ EXTRA_ARGS=()
 PRESET_DECK=false
 PRESET_WINDOWED=false
 PRESET_FULLSCREEN=false
+PRESET_DEMO=false
 DO_BENCHMARK=false
 DO_FETCH=false
 HEADLESS=false
@@ -87,6 +95,10 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --fetch)
             DO_FETCH=true
+            shift
+            ;;
+        --demo)
+            PRESET_DEMO=true
             shift
             ;;
         --deck)
@@ -123,7 +135,7 @@ done
 if [ "$DO_FETCH" = true ]; then
     fetch_godot
     # If called with only --fetch, exit cleanly after fetch
-    if [ "$PRESET_DECK" = false ] && [ "$PRESET_FULLSCREEN" = false ] && [ "$PRESET_WINDOWED" = false ] && [ "$HEADLESS" = false ] && [ "$DO_BENCHMARK" = false ] && [ ${#EXTRA_ARGS[@]} -eq 0 ]; then
+    if [ "$PRESET_DEMO" = false ] && [ "$PRESET_DECK" = false ] && [ "$PRESET_FULLSCREEN" = false ] && [ "$PRESET_WINDOWED" = false ] && [ "$HEADLESS" = false ] && [ "$DO_BENCHMARK" = false ] && [ ${#EXTRA_ARGS[@]} -eq 0 ]; then
         exit 0
     fi
 fi
@@ -164,5 +176,23 @@ if [ "$DO_BENCHMARK" = true ]; then
     GODOT_ARGS+=("-s" "res://tools/benchmark_deck.gd")
 fi
 
+# Append forwarded engine args before user args so `--demo` lands in user args
+GODOT_ARGS+=("${EXTRA_ARGS[@]}")
+
+if [ "$PRESET_DEMO" = true ]; then
+    export AGORA_DEMO=1
+    HAS_SEP=false
+    for arg in "${EXTRA_ARGS[@]}"; do
+        if [ "$arg" = "--" ]; then
+            HAS_SEP=true
+            break
+        fi
+    done
+    if [ "$HAS_SEP" = false ]; then
+        GODOT_ARGS+=("--")
+    fi
+    GODOT_ARGS+=("--demo")
+fi
+
 # Execute Godot engine
-exec "$GODOT_BIN" "${GODOT_ARGS[@]}" "${EXTRA_ARGS[@]}"
+exec "$GODOT_BIN" "${GODOT_ARGS[@]}"
