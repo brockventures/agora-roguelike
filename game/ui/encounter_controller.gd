@@ -49,8 +49,12 @@ func reset_for_bankruptcy() -> void:
 	pending_salvage = {}
 	salvage_cursor = 0
 	last_salvage_result = {}
+	pending_piracy = {}
+	piracy_cursor = 0
+	last_piracy_result = {}
 	last_tribute_reason = ""
 	last_tow_reason = ""
+	distress_tow_last_round = -100
 
 
 ## Deterministic salvage beacon spawn roll: 25% on belt routes / Ceres, 10% inner.

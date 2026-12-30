@@ -1028,3 +1028,87 @@ func test_sleep_hides_fleet_panel_and_blocks_contract_clicks() -> String:
 	return "ok"
 
 
+func test_sleep_hides_route_card_and_blocks_escort_insurance_clicks() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var loop: M0Loop = scene.loop
+	rc.docked_at = "earth"
+	rc.cr = 100000
+	rc.cargo = {"MACHINERY": 50}
+	loop.set_tab(M0Loop.Tab.MAP)
+	loop.hud.set_station("mars")
+	scene._refresh_readouts()
+	var plate: HudKit.Plate = scene._route_card.get("plate") as HudKit.Plate
+	var escort_line: Label = scene._route_card.get("escort") as Label
+	var insure_line: Label = scene._route_card.get("insure") as Label
+	if plate == null or not plate.visible or escort_line == null or not escort_line.visible or insure_line == null or not insure_line.visible:
+		scene.free()
+		return "setup: route card with escort/insure lines should be visible before sleep"
+	var escort_mb := InputEventMouseButton.new()
+	escort_mb.button_index = MOUSE_BUTTON_LEFT
+	escort_mb.pressed = true
+	escort_mb.position = scene.tactical_map_panel.position + plate.position + escort_line.position + escort_line.size * 0.5
+	var insure_mb := InputEventMouseButton.new()
+	insure_mb.button_index = MOUSE_BUTTON_LEFT
+	insure_mb.pressed = true
+	insure_mb.position = scene.tactical_map_panel.position + plate.position + insure_line.position + insure_line.size * 0.5
+
+	# 1. Sleep banner hides RouteCard via show_gate cache invalidation and route_card_plan returns {}.
+	loop.sleep_pause_active = true
+	rc.sim_clock.pause()
+	scene._refresh_readouts()
+	if plate.visible:
+		scene.free()
+		return "RouteCard must hide while sleep banner is active (show_gate fast_key)"
+	if not scene._route_card_plan().is_empty():
+		scene.free()
+		return "route_card_plan must return {} while sleep banner is active"
+
+	# 2. Even if RouteCard plate is forced visible, sleep blocks clicks and direct toggles.
+	plate.visible = true
+	if scene.handle_route_card_mouse_event(escort_mb) or scene.handle_route_card_mouse_event(insure_mb):
+		scene.free()
+		return "MainScene.handle_route_card_mouse_event must return false under sleep banner"
+	if scene.map_view.handle_route_card_mouse_event(escort_mb, loop, false) or scene.map_view.handle_route_card_mouse_event(insure_mb, loop, false):
+		scene.free()
+		return "RouteCardView.handle_route_card_mouse_event must return false under sleep banner"
+	if loop.toggle_escort() or loop.toggle_insurance():
+		scene.free()
+		return "toggle_escort/toggle_insurance must return false under sleep banner"
+	if loop.escort_enabled or loop.insurance_enabled:
+		scene.free()
+		return "escort/insurance state changed under sleep banner"
+
+	# 3. Direct toggles blocked under active overlay modal as well.
+	loop.sleep_pause_active = false
+	rc.sim_clock.resume()
+	loop._set_overlay(M0Loop.OVERLAY_CRISIS)
+	if loop.toggle_escort() or loop.toggle_insurance() or scene.handle_route_card_mouse_event(escort_mb) or scene.handle_route_card_mouse_event(insure_mb):
+		scene.free()
+		return "escort/insurance must be blocked while OVERLAY_CRISIS is active"
+	loop._set_overlay(M0Loop.OVERLAY_NONE)
+
+	# 4. Under onboarding hold, RouteCard clicks are rejected.
+	scene._refresh_readouts()
+	if not plate.visible:
+		scene.free()
+		return "RouteCard should reappear after sleep/modal clear"
+	scene._onb_hold = "tabs"
+	var onb_escort: bool = scene.handle_route_card_mouse_event(escort_mb)
+	var onb_insure: bool = scene.handle_route_card_mouse_event(insure_mb)
+	var onb_escort_in: bool = scene.handle_input(escort_mb)
+	var onb_insure_in: bool = scene.handle_input(insure_mb)
+	if onb_escort or onb_insure or onb_escort_in or onb_insure_in or loop.escort_enabled or loop.insurance_enabled:
+		scene.free()
+		return "RouteCard clicks leaked under _onb_hold (escort=%s insure=%s in=%s/%s)" % [str(onb_escort), str(onb_insure), str(onb_escort_in), str(onb_insure_in)]
+
+	# 5. Clearing _onb_hold allows normal Escort and Insurance clicks.
+	scene._onb_hold = ""
+	var ok_escort: bool = scene.handle_route_card_mouse_event(escort_mb) and loop.escort_enabled
+	var ok_insure: bool = scene.handle_route_card_mouse_event(insure_mb) and loop.insurance_enabled
+	scene.free()
+	if not ok_escort or not ok_insure:
+		return "normal RouteCard clicks failed (escort=%s insure=%s)" % [str(ok_escort), str(ok_insure)]
+	return "ok"
+
+

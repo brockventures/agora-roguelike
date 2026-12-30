@@ -2181,3 +2181,52 @@ func test_onboarding_bot_handles_piracy_and_salvage_overlays() -> String:
 	return "ok"
 
 
+func test_bankruptcy_clears_piracy_escort_insurance_and_tow_cooldown() -> String:
+	var ctx := _loop(279)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	rc.cr = 10000
+	rc.cargo = {"MACHINERY": 80}
+	var desk := Piracy.new([1.0, 1.0], null, null, 279)
+	var roll: Dictionary = desk.roll_departure("ch11-pir-1", StationMarket.PLAYER_ID, "mars", "ceres", true, "MACHINERY", 80, false, 1)
+	var pend: Dictionary = {"desk": desk, "demand": roll["demand"], "transit_id": "ch11-pir-1", "origin": "mars", "destination": "ceres", "commodity": "MACHINERY", "value": int(roll["cargo_value"]), "round_num": 1}
+	if not lp.open_piracy_encounter(pend) or lp.overlay_state != M0Loop.OVERLAY_PIRACY:
+		return "setup: failed to open OVERLAY_PIRACY"
+	lp.encounter_ctrl.piracy_cursor = 1
+	lp.encounter_ctrl.last_piracy_result = {"status": "stale"}
+	lp.encounter_ctrl.distress_tow_last_round = 3
+	lp.voyage_ctrl.escort_enabled = true
+	lp.voyage_ctrl.insurance_enabled = true
+	lp.voyage_ctrl.last_escort_fee = 250
+	lp.voyage_ctrl.pending_depart_escort = true
+	lp.voyage_ctrl.pending_depart_escort_fee = 250
+	rc.doomsday.principal_debt = 1000000
+	rc.pending_bankruptcy = true
+	if not lp.dispatch_action(M0Loop.ACT_CHAPTER_11):
+		return "ACT_CHAPTER_11 failed to file bankruptcy from OVERLAY_PIRACY"
+	var bad: Array[String] = []
+	if rc.corp_number != 2:
+		bad.append("corp_number=%d" % rc.corp_number)
+	if lp.overlay_state != M0Loop.OVERLAY_NONE:
+		bad.append("overlay_state=%s" % lp.overlay_state)
+	if not lp.encounter_ctrl.pending_piracy.is_empty():
+		bad.append("pending_piracy not cleared")
+	if lp.encounter_ctrl.piracy_cursor != 0:
+		bad.append("piracy_cursor=%d" % lp.encounter_ctrl.piracy_cursor)
+	if not lp.encounter_ctrl.last_piracy_result.is_empty():
+		bad.append("last_piracy_result not cleared")
+	if lp.encounter_ctrl.distress_tow_last_round != -100:
+		bad.append("distress_tow_last_round=%d" % lp.encounter_ctrl.distress_tow_last_round)
+	if lp.voyage_ctrl.escort_enabled:
+		bad.append("escort_enabled=true")
+	if lp.voyage_ctrl.insurance_enabled:
+		bad.append("insurance_enabled=true")
+	if lp.voyage_ctrl.last_escort_fee != 0:
+		bad.append("last_escort_fee=%d" % lp.voyage_ctrl.last_escort_fee)
+	if lp.voyage_ctrl.pending_depart_escort:
+		bad.append("pending_depart_escort=true")
+	if lp.voyage_ctrl.pending_depart_escort_fee != 0:
+		bad.append("pending_depart_escort_fee=%d" % lp.voyage_ctrl.pending_depart_escort_fee)
+	return "ok" if bad.is_empty() else "Ch.11 leaked state: %s" % ", ".join(bad)
+
+

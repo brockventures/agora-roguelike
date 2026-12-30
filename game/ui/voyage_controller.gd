@@ -31,6 +31,11 @@ func reset_for_new_run() -> void:
 func reset_for_bankruptcy() -> void:
 	last_depart_reason = ""
 	last_depart_check = {}
+	escort_enabled = false
+	insurance_enabled = false
+	last_escort_fee = 0
+	pending_depart_escort = false
+	pending_depart_escort_fee = 0
 
 
 ## Docks the player at `station` and points the HUD at it. This is the run's
@@ -126,7 +131,7 @@ func cargo_insurance_quote(loop: M0Loop, dest: String = "") -> Dictionary:
 ## Toggles pre-departure cargo insurance on/off for the next voyage (#266).
 func toggle_insurance(loop: M0Loop) -> bool:
 	var controller: RunController = loop.controller
-	if controller == null or controller.is_in_transit() or controller.is_run_over() or controller.pending_bankruptcy:
+	if controller == null or controller.is_in_transit() or controller.is_run_over() or controller.pending_bankruptcy or loop.overlay_state != M0Loop.OVERLAY_NONE or loop.sleep_trap_active():
 		loop._bump()
 		return false
 	if insurance_enabled:
@@ -354,7 +359,7 @@ func escort_quote(loop: M0Loop, dest: String = "") -> Dictionary:
 ## Toggles pre-departure security escort on/off for the next voyage.
 func toggle_escort(loop: M0Loop) -> bool:
 	var controller: RunController = loop.controller
-	if controller == null or controller.is_in_transit() or controller.is_run_over() or controller.pending_bankruptcy:
+	if controller == null or controller.is_in_transit() or controller.is_run_over() or controller.pending_bankruptcy or loop.overlay_state != M0Loop.OVERLAY_NONE or loop.sleep_trap_active():
 		loop._bump()
 		return false
 	if escort_enabled:

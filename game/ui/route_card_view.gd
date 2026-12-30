@@ -67,7 +67,7 @@ func build_route_card() -> void:
 func route_card_plan(controller: RunController, loop: M0Loop, hud: OrbitalHUD, market_modal: Panel) -> Dictionary:
 	if controller == null or loop == null or hud == null or controller.is_in_transit() or controller.docked_at == "":
 		return {}
-	if loop.tab != M0Loop.Tab.MAP or loop.overlay_state != M0Loop.OVERLAY_NONE or (market_modal != null and market_modal.visible):
+	if loop.tab != M0Loop.Tab.MAP or loop.overlay_state != M0Loop.OVERLAY_NONE or loop.sleep_trap_active() or (market_modal != null and market_modal.visible):
 		return {}
 	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
 	if int(plan["rounds"]) <= 0:
@@ -83,7 +83,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	var dest: String = hud.active_station if hud != null else ""
 	var lane: String = hud.active_lane if hud != null else ""
 	var mkt_vis: bool = market_modal != null and market_modal.visible
-	var show_gate: bool = controller != null and loop != null and hud != null and not in_transit and origin != "" and loop.tab == M0Loop.Tab.MAP and loop.overlay_state == M0Loop.OVERLAY_NONE and not mkt_vis
+	var show_gate: bool = controller != null and loop != null and hud != null and not in_transit and origin != "" and loop.tab == M0Loop.Tab.MAP and loop.overlay_state == M0Loop.OVERLAY_NONE and not loop.sleep_trap_active() and not mkt_vis
 	var cargo_hash: int = controller.cargo.hash() if controller != null else 0
 	var escort_raw: bool = loop != null and loop.escort_enabled
 	var insure_on: bool = loop != null and loop.insurance_enabled
@@ -322,7 +322,7 @@ func handle_route_card_mouse_event(event: InputEvent, loop: M0Loop, in_tree: boo
 	var c: HudKit.Plate = route_card.get("plate") as HudKit.Plate
 	var escort_line: Label = route_card.get("escort") as Label
 	var insure_line: Label = route_card.get("insure") as Label
-	if c == null or not c.visible or loop == null or loop.tab != M0Loop.Tab.MAP or not (event is InputEventMouseButton):
+	if c == null or not c.visible or loop == null or loop.tab != M0Loop.Tab.MAP or loop.overlay_state != M0Loop.OVERLAY_NONE or loop.sleep_trap_active() or not (event is InputEventMouseButton):
 		return false
 	var mb := event as InputEventMouseButton
 	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
@@ -331,9 +331,9 @@ func handle_route_card_mouse_event(event: InputEvent, loop: M0Loop, in_tree: boo
 	if in_tree:
 		local_pos = c.get_global_transform_with_canvas().affine_inverse() * mb.position
 	if escort_line != null and escort_line.visible and Rect2(escort_line.position, escort_line.size).grow(4.0).has_point(local_pos):
-		return loop.toggle_escort()
+		return loop.dispatch_action(M0Loop.ACT_TOGGLE_ESCORT)
 	if insure_line != null and insure_line.visible and Rect2(insure_line.position, insure_line.size).grow(4.0).has_point(local_pos):
-		return loop.toggle_insurance()
+		return loop.dispatch_action(M0Loop.ACT_TOGGLE_INSURANCE)
 	return false
 
 
