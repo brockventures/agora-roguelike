@@ -143,7 +143,7 @@ MAKERTAG_TITAN_CRYO_HYDRO,TITAN
 MAKERTAG_SOL_CENTRAL,SOL
 TAG_PIPELINE_ASK,PIPELINE +%s%% ASK
 TAG_PIPELINE_YOURS,PIPELINE (YOURS)
-TAG_TOLL,DOCKING TOLL %d CR
+TAG_TOLL,DOCKING TOLL %s CR
 TAG_TOLL_EXEMPT,DOCKING TOLL EXEMPT
 TAG_SQUEEZE,SQUEEZE +%d%%
 TAG_HOARD,HOARDED
@@ -154,34 +154,34 @@ HL_TITAN_CORNER,"%s has cornered %s at %s: price up %d%%, books thin"
 HL_TITAN_RELEASE,"%s releases its %s hoard at %s: price down %d%%, books flooding"
 HL_TITAN_SPOIL,%s: %d units of hoarded %s spoiled in storage
 TAG_AUCTION,AUCTION
-HL_SOL_OPEN,"%s opens a call auction for %s at %s: reference %d CR, closes round %d"
-HL_SOL_QUEUED,"%s %d %s queued for the %s auction, limit %d CR"
-HL_SOL_CLEAR,%s auction clears %s at %d CR (reference %d CR): %d units traded
-HL_SOL_LAPSE,"%s auction: %d %s unfilled, limit outside the %d CR price"
+HL_SOL_OPEN,"%s opens a call auction for %s at %s: reference %s CR, closes round %d"
+HL_SOL_QUEUED,"%s %d %s queued for the %s auction, limit %s CR"
+HL_SOL_CLEAR,%s auction clears %s at %s CR (reference %s CR): %d units traded
+HL_SOL_LAPSE,"%s auction: %d %s unfilled, limit outside the %s CR price"
 HL_SOL_NOCROSS,"%s auction: no cross for %s, %d units lapsed"
 HL_SOL_WITHDRAWN,%s: %d auction orders withdrawn
 SIDE_AUCTION,AUCTION %s: CLOSES RD %d
-SIDE_AUCTION_IND,INDICATIVE %d CR  REF %d  %+d%%
-SIDE_AUCTION_NONE,NO CROSS YET  REF %d CR
-SIDE_AUCTION_HIDDEN,INDICATIVE HIDDEN  REF %d CR
-SIDE_AUCTION_ORDER,QUEUED %s %d @ %d
-SIDE_AUCTION_ORDER_MISS,QUEUED %s %d @ %d: MISSES
+SIDE_AUCTION_IND,INDICATIVE %s CR  REF %s  %+d%%
+SIDE_AUCTION_NONE,NO CROSS YET  REF %s CR
+SIDE_AUCTION_HIDDEN,INDICATIVE HIDDEN  REF %s CR
+SIDE_AUCTION_ORDER,QUEUED %s %d @ %s
+SIDE_AUCTION_ORDER_MISS,QUEUED %s %d @ %s: MISSES
 SIDE_AUCTION_HINT,B WITHDRAWS
-HL_DISTRESS,"%s is in distress: %d shares go to sealed bids, reserve %d CR each, up to %d a round"
-HL_SHARES_BOUGHT,You buy %d %s shares at %d CR each: %d of %d held
-HL_SHARES_SOLD,%s sells %d shares to %s at %d CR each
+HL_DISTRESS,"%s is in distress: %d shares go to sealed bids, reserve %s CR each, up to %d a round"
+HL_SHARES_BOUGHT,You buy %d %s shares at %s CR each: %d of %d held
+HL_SHARES_SOLD,%s sells %d shares to %s at %s CR each
 HL_SHARES_REFUSED,Shares refused: %s
 HL_BID_PLACED,"Bid placed: %d %s shares, up to %d CR each (reserve %d). The lot clears at the round boundary, one price for every winner"
-HL_AUCTION_CLEARED,%s auction clears: %d shares at %d CR each (reserve %d)
-HL_AUCTION_FORCED,"%s forced sale clears: %d shares at %d CR each, no reserve"
+HL_AUCTION_CLEARED,%s auction clears: %d shares at %s CR each (reserve %s)
+HL_AUCTION_FORCED,"%s forced sale clears: %d shares at %s CR each, no reserve"
 HL_CONTROL_LOST,%s sells down and loses control of %s
 HL_RIVAL_BANKRUPT,%s is insolvent and liquidates: %d baron shares go to forced auction
-HL_TAKEOVER,"You take over %s: %d CR treasury absorbed, %d CR debt assumed"
+HL_TAKEOVER,"You take over %s: %s CR treasury absorbed, %s CR debt assumed"
 HL_TAKEOVER_FORCED,"%s: the debt you assumed sinks your corp, Chapter 11 follows"
 HL_TAKEOVER_OTHER,%s is taken over by %s
-HL_BANKRUPT_PLAYER,"%s is bankrupt: assets sold for %d CR against %d CR owed, you recover %d CR and take the company"
-HL_BANKRUPT_OTHER,"%s is bankrupt: assets sold for %d CR against %d CR owed, %s takes the company"
-HL_BANKRUPT_NONE,"%s is bankrupt: assets sold for %d CR against %d CR owed, reorganized under new management"
+HL_BANKRUPT_PLAYER,"%s is bankrupt: assets sold for %s CR against %s CR owed, you recover %s CR and take the company"
+HL_BANKRUPT_OTHER,"%s is bankrupt: assets sold for %s CR against %s CR owed, %s takes the company"
+HL_BANKRUPT_NONE,"%s is bankrupt: assets sold for %s CR against %s CR owed, reorganized under new management"
 HL_FORFEIT,Chapter 11: %s reverts to its own management
 SHARES_REASON_NO_OFFER,no shares on offer
 SHARES_REASON_NO_CR,not enough CR
@@ -199,37 +199,37 @@ CREDIT_REASON_NOT_PRESSED,the baron is not short of cash
 CREDIT_REASON_NO_CR,not enough CR
 CREDIT_REASON_WOULD_BANKRUPT,the loan would leave you insolvent
 TAG_HELD,HELD
-SIDE_HELD_RENT,RENT +%d CR A ROUND
+SIDE_HELD_RENT,RENT +%s CR A ROUND
 SIDE_HELD_BY,HELD BY %s
-SIDE_DISTRESS,"DISTRESS LOT: %d SHARES, RESERVE %d CR"
+SIDE_DISTRESS,"DISTRESS LOT: %d SHARES, RESERVE %s CR"
 SIDE_FORCED,"FORCED SALE: %d SHARES, NO RESERVE"
-SIDE_YOUR_VALUE,YOUR VALUE %d CR A SHARE
-SIDE_YOUR_VALUE_BID,YOUR VALUE %d CR. BID %d SHARES UP TO %d CR
-SIDE_LAST_CLEAR,LAST CLEAR %d CR (%d SHARES)
+SIDE_YOUR_VALUE,YOUR VALUE %s CR A SHARE
+SIDE_YOUR_VALUE_BID,YOUR VALUE %s CR. BID %d SHARES UP TO %s CR
+SIDE_LAST_CLEAR,LAST CLEAR %s CR (%d SHARES)
 SIDE_STAKE,%s HOLDS %d SHARES (%d%%)
-SIDE_RECAPTURE,BUY BACK AT %d CR A SHARE
+SIDE_RECAPTURE,BUY BACK AT %s CR A SHARE
 SIDE_BID_HINT,%s / %s: BID VALUE (PRESS AGAIN)
 SIDE_FLEET_CASH,FLEET CASH/DEBT: %s
-SIDE_FLEET_STRAIN,"%s INSOLVENT: %d CR VS %d DEBT, %d RDS LEFT"
+SIDE_FLEET_STRAIN,"%s INSOLVENT: %s CR VS %s DEBT, %d RDS LEFT"
 SIDE_DISTRESS_NONE,DISTRESS: NO SHARES LEFT
 SIDE_DISTRESS_SOLD,DISTRESS: LOT SOLD
 SIDE_INSOLVENT,INSOLVENT RD %d OF %d
 SIDE_SHARES_HELD,YOU HOLD %d OF %d SHARES
 SIDE_SHARES_HINT,%s / %s BUYS THE LOT
-HL_CORNER,"%s is cornered on %s: %d units of cover from stock, %d CR bought at the squeeze"
-HL_CORNER_UNPAID,%s cannot pay for its cover: %d CR added to its debt
+HL_CORNER,"%s is cornered on %s: %d units of cover from stock, %s CR bought at the squeeze"
+HL_CORNER_UNPAID,%s cannot pay for its cover: %s CR added to its debt
 HL_CORNER_END,%s: the %s corner ends
-HL_LEVER_MARGIN,"%s margin call: %d units sold at a haircut for %d CR, %d CR written off as debt"
-HL_CREDIT_OPEN,"%s takes your credit line: %d CR at %d%%, %d CR due round %d"
-HL_CREDIT_REPAID,%s repays your credit line: %d CR
-HL_CREDIT_DEFAULT,"%s defaults on your credit line: %d CR added to its debt, your claim"
+HL_LEVER_MARGIN,"%s margin call: %d units sold at a haircut for %s CR, %s CR written off as debt"
+HL_CREDIT_OPEN,"%s takes your credit line: %s CR at %d%%, %s CR due round %d"
+HL_CREDIT_REPAID,%s repays your credit line: %s CR
+HL_CREDIT_DEFAULT,"%s defaults on your credit line: %s CR added to its debt, your claim"
 HL_CREDIT_REFUSED,Credit line refused: %s
-HL_TENDER_BOUGHT,You tender for %d %s shares at %d CR each: %d of %d held
+HL_TENDER_BOUGHT,You tender for %d %s shares at %s CR each: %d of %d held
 TAG_CORNERED,CORNERED +%d%%
 TAG_FORCED_SALE,FORCED SALE -%d%%
 TAG_SELL_PRESSURE,SELL PRESSURE -%d%%
 TAG_CORNER_NOTE,CORNERED %s
-SIDE_CORNER_COST,"COVER: %d FROM STOCK, %d CR A ROUND"
+SIDE_CORNER_COST,"COVER: %d FROM STOCK, %s CR A ROUND"
 SIDE_CORNER_HOLD,"CORNER %s: HOLD %d, HAVE %d"
 TAG_MARGIN,MARGIN PRESSURE
 TAG_MARGIN_FORCED,FORCED SALE
@@ -237,17 +237,17 @@ SIDE_MARGIN,"COLLATERAL %d%%, CALL BELOW %d%%"
 SIDE_PRESSURE,%s PRESSURE -%d%%
 TAG_CREDIT,CREDIT LINE
 TAG_CREDIT_OFFER,CREDIT LINE OFFER
-SIDE_CREDIT_OPEN,"OWES YOU %d CR, DUE RD %d"
-SIDE_CREDIT_OFFER,"%d CR @ %d%%, DUE IN %d RDS"
+SIDE_CREDIT_OPEN,"OWES YOU %s CR, DUE RD %d"
+SIDE_CREDIT_OFFER,"%s CR @ %d%%, DUE IN %d RDS"
 SIDE_CREDIT_HINT,%s / %s EXTENDS THE LINE
 TAG_TENDER,TENDER OFFER
-SIDE_TENDER,TENDER: %d SHARES @ %d CR
-HL_ARES_OFFER,"%s posts a defense contract: %d %s to %s within %d rounds, %d CR"
+SIDE_TENDER,TENDER: %d SHARES @ %s CR
+HL_ARES_OFFER,"%s posts a defense contract: %d %s to %s within %d rounds, %s CR"
 HL_ARES_ACCEPTED,"%s: defense contract taken, %d %s due by round %d"
 HL_ARES_DECLINED,%s: defense contract declined
-HL_ARES_DELIVERED,"%s: %d %s delivered, %d CR paid"
+HL_ARES_DELIVERED,"%s: %d %s delivered, %s CR paid"
 HL_ARES_SQUEEZE,"%s squeezes %s %s: price up %d%%, books thin"
-HL_ARES_MISSED,"%s: defense contract defaulted, %d CR penalty added to your debt"
+HL_ARES_MISSED,"%s: defense contract defaulted, %s CR penalty added to your debt"
 HL_ARES_RETALIATION,%s: the default penalty leaves you insolvent
 CONTRACT_BODY,Deliver %d %s to %s by round %d.
 CONTRACT_PAY,"Pays %s CR a unit, %s CR in all, on delivery."
@@ -463,7 +463,7 @@ MAKERTAG_BLACKWATER_LINES,BLACKWATER
 MAKERTAG_EMBER_HAULAGE,EMBER
 HL_RIVAL_REACT,%s answers your departure from %s: %d %s bound for %s
 HL_RIVAL_DEPART,%s loads %d %s at %s for %s
-HL_RIVAL_SELL,"%s dumps %d %s at %s, avg %d CR"
+HL_RIVAL_SELL,"%s dumps %d %s at %s, avg %s CR"
 TAG_RIVAL_BOUGHT,%s BOUGHT %d
 TAG_RIVAL_SOLD,%s SOLD %d
 CRISIS_TIER_BARON,BARON
@@ -482,7 +482,7 @@ CRISIS_SOL_OPPORTUNISTIC_LEVY_NAME,Sol Levy
 CRISIS_SOL_OPPORTUNISTIC_LEVY_HEADLINE,LEVY: Sol Central posts a surprise levy at {station} for {rounds_text}
 HL_RIVAL_FRONTRUN,"%s front-runs your %s run: pre-positioned at %s, book depth -%d%% for %s"
 HL_RIVAL_BOUNTY_TRACED,Traced: %s has hired privateers against you for %s
-HL_RIVAL_RAID_PAID,RAID: %s privateers board your ship and take a %d CR ransom
+HL_RIVAL_RAID_PAID,RAID: %s privateers board your ship and take a %s CR ransom
 HL_RIVAL_RAID_TAKEN,RAID: %s privateers board your ship and seize %d %s
 HL_HEAT_QUEUED,"%s remembers: heat %d, retaliation lands next round"
 HL_BARON_RETALIATION_CH11,%s: the retaliation leaves you insolvent
@@ -490,7 +490,7 @@ TAG_RIVAL_FRONT,%s FRONT-RUN -%d%% DEPTH
 TAG_HEAT,HEAT
 SIDE_HEAT,HEAT %d / %d
 TAG_RETALIATION,RETALIATION DUE
-SIDE_RETALIATION,"LANDS ROUND %d, FINE AND BOOK SQUEEZE"
+SIDE_RETALIATION,"LANDS ROUND %s, FINE AND BOOK SQUEEZE"
 TAG_BOUNTY,BOUNTY ON YOU
 SIDE_BOUNTY,"%s PRIVATEERS: %d RD LEFT, +%d%% RAID ODDS"
 CRISIS_FX_ALL_GOODS,ALL GOODS
@@ -517,7 +517,7 @@ MAP_CARD_FUEL,FUEL
 MAP_CARD_FUEL_HOLD,"%d units, in hold"
 MAP_CARD_FUEL_BUY,"%d units, %d CR"
 MAP_CARD_FUEL_HEDGED,FUEL HEDGE: -%d%% burn
-HL_RAID_PAID,RAID: pirates board your ship and take a %d CR ransom
+HL_RAID_PAID,RAID: pirates board your ship and take a %s CR ransom
 HL_RAID_TAKEN,RAID: pirates board your ship and seize %d %s
 HL_RAID_SPARED,RAID: pirates board your ship but find nothing left worth taking
 HL_CORRIDOR_DELAY,STORM on the %s -> %s lane: arrival pushed back %d rounds
@@ -544,11 +544,11 @@ RESCUE_REASON_WOULD_BANKRUPT,the fee would leave you insolvent
 SET_ACT_PROJECT,Deliver to the Rescue Project
 TAG_RESCUE_PHASE,PHASE %d OF %d  %s  %s
 SIDE_RESCUE_NEED,%s %d / %d
-SIDE_RESCUE_FEE,FEE %d CR LEFT
+SIDE_RESCUE_FEE,FEE %s CR LEFT
 SIDE_RESCUE_CLOCK,CLOCK %d%%
 SIDE_RESCUE_DELIVER,%s / %s: %s  -%s CR
 SIDE_RESCUE_BRING,BRING WHAT THE PHASE NEEDS
-SIDE_RESCUE_BLOCKED,CANNOT DELIVER: %s (FEE %d CR)
+SIDE_RESCUE_BLOCKED,CANNOT DELIVER: %s (FEE %s CR)
 TAG_RESCUE_NO_ASK,SITE: NO ASK
 TAG_RESCUE_NEEDED,NEEDED: %s
 HUD_CLOCK_SPEED,CLOCK %d%%
