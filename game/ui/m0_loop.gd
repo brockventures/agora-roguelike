@@ -1311,6 +1311,20 @@ func fenced_lots_available() -> Array[Dictionary]:
 
 
 func claim_fenced_lot(lot_id: String = "", qty: int = 0) -> Dictionary:
+	if controller != null and not controller.is_run_over() and not controller.pending_bankruptcy and not controller.is_in_transit() and controller.docked_at == Piracy.FENCE_STATION:
+		var lots: Array[Dictionary] = fenced_lots_available()
+		if not lots.is_empty():
+			var found: bool = lot_id == ""
+			if not found:
+				for l in lots:
+					if str(l.get("lot_id", "")) == lot_id:
+						found = true
+						break
+			if found and controller.get_remaining_cargo_capacity() <= 0:
+				if hud != null:
+					hud.post_headline_tr("HL_FENCE_REFUSED", [fleet_reason_arg("CARGO_FULL")], "MARKET", "WARNING")
+				_bump()
+				return {"ok": false, "reason": "CARGO_FULL"}
 	return voyage_ctrl.claim_fenced_lot(self, lot_id, qty)
 
 
@@ -2220,6 +2234,16 @@ func file_chapter_11() -> Dictionary:
 
 # --- Input ---
 
+## Returns true when `event` matches any m0_* action currently bound in InputMap.
+func _event_matches_m0_action(event: InputEvent) -> bool:
+	for action in ALL_ACTIONS:
+		if InputMap.has_action(action) and event.is_action(action):
+			return true
+	if InputMap.has_action(InputRemap.ACT_SETTINGS) and event.is_action(InputRemap.ACT_SETTINGS):
+		return true
+	return false
+
+
 ## Routes a Godot InputEvent through the m0_* actions. Sticks fire once per push.
 func handle_input(event: InputEvent) -> bool:
 	if event is InputEventKey and event.is_pressed() and not event.is_echo():
@@ -2227,36 +2251,6 @@ func handle_input(event: InputEvent) -> bool:
 		var lcode: int = lk.physical_keycode if lk.physical_keycode != 0 else lk.keycode
 		if lcode == KEY_L and lk.alt_pressed and not lk.ctrl_pressed and not lk.meta_pressed:
 			return dispatch_action(ACT_LOCALE)
-	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and not event.is_echo():
-		if event is InputEventAction and event.is_pressed():
-			var act_name: String = str((event as InputEventAction).action)
-			if SHORT_DESK_ACTIONS.has(act_name) or BARON_COUNTER_ACTIONS.has(act_name):
-				return dispatch_action(act_name)
-			if HULL_ACTIONS.has(act_name) and tab == Tab.FLEET:
-				return dispatch_action(act_name)
-		if event is InputEventKey and event.is_pressed():
-			var ekey := event as InputEventKey
-			var code: int = ekey.physical_keycode if ekey.physical_keycode != 0 else ekey.keycode
-			if code == KEY_I and tab == Tab.MAP:
-				return dispatch_action(ACT_TOGGLE_INSURANCE)
-			if code == KEY_O and bool(storm_delay_info().get("active", false)):
-				return dispatch_action(ACT_OVERBURN)
-			if code == KEY_N and tab == Tab.FLEET:
-				return dispatch_action(ACT_BUY_WINGMAN)
-			if code == KEY_M and tab == Tab.FLEET:
-				return dispatch_action(ACT_TOGGLE_WINGMAN_ROLE)
-			if code == KEY_R and tab == Tab.FLEET:
-				return dispatch_action(ACT_REPAIR_HULL)
-			if code == KEY_B and tab == Tab.FLEET:
-				return dispatch_action(ACT_SELECT_HULL)
-			if code == KEY_Y and tab == Tab.FLEET:
-				return dispatch_action(ACT_UNLOCK_HULL)
-			if code == KEY_J and (tab == Tab.MARKET or tab == Tab.FLEET):
-				return dispatch_action(ACT_OPEN_SHORT)
-			if code == KEY_Z and (tab == Tab.MARKET or tab == Tab.FLEET or (controller != null and controller.short_desk != null and controller.short_desk.has_open())):
-				return dispatch_action(ACT_COVER_SHORT)
-			if code == KEY_K and not fenced_lots_available().is_empty():
-				return dispatch_action(ACT_CLAIM_FENCED_LOT)
 	var handled: bool = false
 	for action in ALL_ACTIONS:
 		if not event.is_action(action):
@@ -2291,7 +2285,41 @@ func handle_input(event: InputEvent) -> bool:
 					if hud != null and hud.tactile_audio != null:
 						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_UP)
 					handled = true
-	return handled
+	if handled:
+		return true
+	if overlay_state == OVERLAY_NONE and not sleep_trap_active() and not event.is_echo():
+		if event is InputEventAction and event.is_pressed():
+			var act_name: String = str((event as InputEventAction).action)
+			if SHORT_DESK_ACTIONS.has(act_name) or BARON_COUNTER_ACTIONS.has(act_name) or DEPTH_ACTIONS.has(act_name):
+				if dispatch_action(act_name):
+					return true
+			if HULL_ACTIONS.has(act_name) and tab == Tab.FLEET:
+				if dispatch_action(act_name):
+					return true
+		if event is InputEventKey and event.is_pressed() and not _event_matches_m0_action(event):
+			var ekey := event as InputEventKey
+			var code: int = ekey.physical_keycode if ekey.physical_keycode != 0 else ekey.keycode
+			if code == KEY_I and tab == Tab.MAP and dispatch_action(ACT_TOGGLE_INSURANCE):
+				return true
+			if code == KEY_O and bool(storm_delay_info().get("active", false)) and dispatch_action(ACT_OVERBURN):
+				return true
+			if code == KEY_N and tab == Tab.FLEET and dispatch_action(ACT_BUY_WINGMAN):
+				return true
+			if code == KEY_M and tab == Tab.FLEET and dispatch_action(ACT_TOGGLE_WINGMAN_ROLE):
+				return true
+			if code == KEY_R and tab == Tab.FLEET and dispatch_action(ACT_REPAIR_HULL):
+				return true
+			if code == KEY_B and tab == Tab.FLEET and dispatch_action(ACT_SELECT_HULL):
+				return true
+			if code == KEY_Y and tab == Tab.FLEET and dispatch_action(ACT_UNLOCK_HULL):
+				return true
+			if code == KEY_J and (tab == Tab.MARKET or tab == Tab.FLEET) and dispatch_action(ACT_OPEN_SHORT):
+				return true
+			if code == KEY_Z and (tab == Tab.MARKET or tab == Tab.FLEET or (controller != null and controller.short_desk != null and controller.short_desk.has_open())) and dispatch_action(ACT_COVER_SHORT):
+				return true
+			if code == KEY_K and not fenced_lots_available().is_empty() and dispatch_action(ACT_CLAIM_FENCED_LOT):
+				return true
+	return false
 
 
 ## Alias for dispatch_action() so callers and headless tests can route m0_* actions uniformly.
@@ -2534,6 +2562,8 @@ func dispatch_action(action: String) -> bool:
 	if ECONOMY_ACTIONS.has(action):
 		match action:
 			ACT_TOGGLE_ESCORT:
+				if tab != Tab.MAP:
+					return false
 				return toggle_escort()
 			ACT_TRIBUTE:
 				return bool(pay_tribute().get("ok", false))
@@ -2543,12 +2573,20 @@ func dispatch_action(action: String) -> bool:
 	if DEPTH_ACTIONS.has(action):
 		match action:
 			ACT_BUY_WINGMAN:
+				if tab != Tab.FLEET:
+					return false
 				return bool(buy_wingman().get("ok", false))
 			ACT_TOGGLE_WINGMAN_ROLE:
+				if tab != Tab.FLEET:
+					return false
 				return bool(toggle_wingman_role().get("ok", false))
 			ACT_REPAIR_HULL:
+				if tab != Tab.FLEET:
+					return false
 				return bool(repair_selected_hull().get("ok", false))
 			ACT_TOGGLE_INSURANCE:
+				if tab != Tab.MAP:
+					return false
 				return toggle_insurance()
 			ACT_OVERBURN:
 				return bool(overburn_storm_delay().get("ok", false))

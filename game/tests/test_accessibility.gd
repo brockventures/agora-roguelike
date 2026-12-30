@@ -1017,3 +1017,80 @@ func test_sleep_modal_mouse_click_and_paused_speed_chip_wcag() -> String:
 	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
 	scene.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_rebound_m0_action_is_not_hijacked_by_hardcoded_shortcuts() -> String:
+	var scene := _scene(1.0)
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 30000
+	rc.cargo = {"MACHINERY": 20, "FUEL": 20}
+	var desk := Piracy.new(true)
+	desk.record_fenced_lot("t-rebind-fence", "FOOD", 5, 1, "surrender", "mars", "ceres")
+	rc.fenced_lots = desk.export_fenced_lots()
+	var bad: Array[String] = []
+
+	# 1. Default KEY_R (m0_speed) on Tab.FLEET cycles speed instead of triggering ACT_REPAIR_HULL.
+	lp.set_tab(M0Loop.Tab.FLEET)
+	rc.ships[0]["hull_pct"] = 80
+	var speed0: int = rc.sim_clock.speed
+	var ok_r: bool = lp.handle_input(_key(KEY_R))
+	if not ok_r or rc.sim_clock.speed == speed0 or int(rc.ships[0]["hull_pct"]) != 80:
+		bad.append("default KEY_R on FLEET hijacked m0_speed (ok=%s speed=%d->%d hp=%d)" % [str(ok_r), speed0, rc.sim_clock.speed, int(rc.ships[0]["hull_pct"])])
+
+	# 2. Rebinding m0_speed onto hardcoded shortcut keys wins over the fallbacks.
+	var s := AccessibilitySettings.new()
+	for entry in [
+		[KEY_I, M0Loop.Tab.MAP, "mars"],
+		[KEY_N, M0Loop.Tab.FLEET, "mars"],
+		[KEY_M, M0Loop.Tab.FLEET, "mars"],
+		[KEY_K, M0Loop.Tab.MAP, "ceres"],
+		[KEY_O, M0Loop.Tab.MAP, "mars"],
+		[KEY_V, M0Loop.Tab.MAP, "mars"],
+		[KEY_T, M0Loop.Tab.MAP, "mars"],
+		[KEY_U, M0Loop.Tab.MAP, "mars"],
+	]:
+		var kcode: int = int(entry[0])
+		var tgt_tab: int = int(entry[1])
+		var dock_st: String = str(entry[2])
+		InputRemap.apply(InputRemap.defaults())
+		s.bindings = InputRemap.defaults()
+		var rebind_res: Dictionary = s.rebind(M0Loop.ACT_SPEED, _key(kcode))
+		if not bool(rebind_res.get("ok", false)):
+			bad.append("rebind m0_speed to key %d failed: %s" % [kcode, str(rebind_res)])
+			continue
+		lp.dock_at(dock_st)
+		lp.set_tab(tgt_tab as M0Loop.Tab)
+		lp.insurance_enabled = false
+		lp.escort_enabled = false
+		var before_spd: int = rc.sim_clock.speed
+		var wingmen_before: int = rc.wingman_count()
+		var food_before: int = int(rc.cargo.get("FOOD", 0))
+		var ok_k: bool = lp.handle_input(_key(kcode))
+		if not ok_k or rc.sim_clock.speed == before_spd:
+			bad.append("rebound m0_speed on key %d did not cycle speed (ok=%s spd=%d->%d)" % [kcode, str(ok_k), before_spd, rc.sim_clock.speed])
+		if lp.insurance_enabled or lp.escort_enabled or rc.wingman_count() != wingmen_before or int(rc.cargo.get("FOOD", 0)) != food_before:
+			bad.append("hardcoded shortcut leaked on rebound key %d" % kcode)
+
+	# 3. Rebinding m0_escort (MAP-only) to KEY_N must not fall through to ACT_BUY_WINGMAN on FLEET.
+	InputRemap.apply(InputRemap.defaults())
+	s.bindings = InputRemap.defaults()
+	s.rebind(M0Loop.ACT_TOGGLE_ESCORT, _key(KEY_N))
+	lp.dock_at("mars")
+	lp.set_tab(M0Loop.Tab.FLEET)
+	var wm0: int = rc.wingman_count()
+	var ok_esc_n: bool = lp.handle_input(_key(KEY_N))
+	if ok_esc_n or rc.wingman_count() != wm0:
+		bad.append("MAP-only m0_escort rebound to KEY_N leaked into ACT_BUY_WINGMAN on FLEET")
+
+	# 4. Unbound hardcoded shortcut returns false (does not swallow) when refused.
+	InputRemap.apply(InputRemap.defaults())
+	lp.set_tab(M0Loop.Tab.FLEET)
+	rc.cr = 0
+	var ok_refused: bool = lp.handle_input(_key(KEY_N))
+	if ok_refused:
+		bad.append("refused hardcoded KEY_N returned true instead of false")
+
+	_reset_globals()
+	scene.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

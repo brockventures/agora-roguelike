@@ -816,3 +816,96 @@ func test_interactive_mode_defers_raid_and_escort_cuts_quote() -> String:
 			return "fight loss did not mutate transit/cargo/events: arrive=%d->%d cargo=%d evs=%s" % [arrive_before, int(irc.transit["arrive_tick"]), irc.get_total_cargo(), str(evs)]
 		return "")
 	return "ok" if str(problem) == "" else str(problem)
+
+
+func test_mixed_cargo_raid_fences_exact_stripped_commodities_in_sorted_order() -> String:
+	var problem: Variant = _with_data(_forced(1000000, 0, 0), func():
+		var c := _ctx(5, [], "mars", 20000, 0)
+		var rc: RunController = c["rc"]
+		var w: Barons = c["w"]
+		# MACHINERY: 15 (318 CR > ORE 289 CR) and FOOD: 30 (579 CR — highest hold_value line!).
+		# hold_value picks FOOD as `com`, but _strip removes dearest first: 30 FOOD? Wait: use ORE + MACHINERY
+		# where hold_value picks FOOD, or 15 MACHINERY + 15 ORE + 30 FRAG (hold=60 -> surrender 15) -> better:
+		# 15 MACHINERY (318) + 20 ORE (385) + 45 FRAG (675): want = 20 -> _strip takes 20 FRAG? No!
+		# _strip sorts by total line value descending: FRAG(675) > ORE(385) > MACHINERY(318).
+		# So use 10 FRAG (150) + 15 MACHINERY (318) + 100? Wait: 10 MACHINERY (212) + 20 ORE (385) + 10?
+		# Total 80 -> surrender 20:
+		# If cargo = {"MACHINERY": 15 (318), "ORE": 15 (289), "FRAG": 50? no (750)}.
+		# If cargo = {"MACHINERY": 12 (254), "ORE": 12 (231), "FOOD": 12 (232)}:
+		#   total = 36, value = 717 >= 500, surrender = 9? Still single line.
+		# If cargo = {"MACHINERY": 10 (212), "ORE": 10 (193), "FOOD": 10 (193), "FUEL": 10 (160)}:
+		#   total = 40, value = 758, surrender = 10 -> still 10 MACHINERY.
+		# To span 2 lines on surrender (25% of total qty), we need total * 0.25 > dearest line qty:
+		# e.g. {"MACHINERY": 8 (170), "FOOD": 20 (386), "ORE": 20 (385), "FUEL": 20 (320)} -> total 68, want 17.
+		# Easier: {"MACHINERY": 10 (212), "FOOD": 10 (193), "ORE": 10 (193), "FUEL": 10 (160), "FRAG": 10 (150)} -> total 50, want 12 -> 10 MACHINERY + 2 FOOD!
+		# Check hold_value: MACHINERY 10 * 21.2 = 212, FOOD 10 * 19.3 = 193, ORE 10 * 19.25 = 193, FUEL 10 * 16 = 160, FRAG 10 * 15 = 150.
+		# Total value = 908 >= 500. Surrender want = int(50 * 0.25) = 12.
+		# _strip takes 10 MACHINERY (remaining 2), then 2 FOOD (tie with ORE by value 193, "FOOD" < "ORE").
+		rc.cargo = {"MACHINERY": 10, "FOOD": 10, "ORE": 10, "FUEL": 10, "FRAG": 10}
+		rc.depart("ceres")
+		Corridors.interactive_mode = true
+		Corridors.last_pending_raid = {}
+		var evs: Array = []
+		Corridors.raid(w, rc, rc.transit_info(), 0, 1500, evs)
+		var pending: Dictionary = Corridors.last_pending_raid
+		Corridors.last_pending_raid = {}
+		Corridors.interactive_mode = false
+		if pending.is_empty():
+			return "expected forced pending raid"
+		var res: Dictionary = Corridors.settle_pending_raid(w, rc, pending, "surrender", evs)
+		if not bool(res.get("ok", false)) or int(res.get("qty_taken", 0)) != 12:
+			return "unexpected surrender settlement: %s" % str(res)
+		var lots: Array[Dictionary] = Corridors.fenced_lots(rc)
+		if lots.size() != 2:
+			return "expected 2 fenced lots (FOOD, MACHINERY), got %s" % str(lots)
+		if str(lots[0].get("commodity", "")) != "FOOD" or int(lots[0].get("qty", 0)) != 2:
+			return "expected lot 0 to be FOOD x2, got %s" % str(lots[0])
+		if str(lots[1].get("commodity", "")) != "MACHINERY" or int(lots[1].get("qty", 0)) != 10:
+			return "expected lot 1 to be MACHINERY x10, got %s" % str(lots[1])
+		var id0: String = str(lots[0].get("lot_id", ""))
+		var id1: String = str(lots[1].get("lot_id", ""))
+		if id0 == "" or id1 == "" or id0 == id1:
+			return "fenced lots must have distinct non-empty lot_ids: %s vs %s" % [id0, id1]
+		var ev: Dictionary = res.get("event", {})
+		if (ev.get("fenced_lot_ids", []) as Array).size() != 2:
+			return "expected fenced_lot_ids with 2 entries in event: %s" % str(ev)
+		# Verify both lots can be purchased independently at Ceres without transmutation.
+		rc.transit = {}
+		rc.docked_at = Piracy.FENCE_STATION
+		rc.cr = 20000
+		var b0: Dictionary = Corridors.buy_fenced_lot(rc, w, id0, 2)
+		var b1: Dictionary = Corridors.buy_fenced_lot(rc, w, id1, 10)
+		if not bool(b0.get("ok", false)) or str(b0.get("commodity", "")) != "FOOD" or int(b0.get("qty", 0)) != 2:
+			return "buying FOOD lot failed: %s" % str(b0)
+		if not bool(b1.get("ok", false)) or str(b1.get("commodity", "")) != "MACHINERY" or int(b1.get("qty", 0)) != 10:
+			return "buying MACHINERY lot failed: %s" % str(b1)
+		if not Corridors.fenced_lots(rc).is_empty():
+			return "expected empty fenced lots after buying both: %s" % str(Corridors.fenced_lots(rc))
+		return "")
+	return "ok" if str(problem) == "" else str(problem)
+
+
+func test_buy_fenced_lot_reports_cargo_full_before_invalid_qty() -> String:
+	var c := _ctx(11, [], "ceres", 20000, 1)
+	var rc: RunController = c["rc"]
+	var w: Barons = c["w"]
+	var desk := Piracy.new(true)
+	var lot: Dictionary = desk.record_fenced_lot("t-full-1", "ORE", 5, 1, "surrender", "mars", "ceres")
+	rc.fenced_lots = desk.export_fenced_lots()
+	rc.cargo = {}
+	var cap: int = rc.get_remaining_cargo_capacity()
+	rc.cargo = {"FRAG": cap}
+	if rc.get_remaining_cargo_capacity() != 0:
+		return "setup failed: expected 0 remaining capacity, got %d" % rc.get_remaining_cargo_capacity()
+	var res0: Dictionary = Corridors.buy_fenced_lot(rc, w, str(lot["lot_id"]), 0)
+	var res5: Dictionary = Corridors.buy_fenced_lot(rc, w, str(lot["lot_id"]), 5)
+	if bool(res0.get("ok", true)) or str(res0.get("reason", "")) != "CARGO_FULL":
+		return "qty=0 on full hold must report CARGO_FULL, got %s" % str(res0)
+	if bool(res5.get("ok", true)) or str(res5.get("reason", "")) != "CARGO_FULL":
+		return "qty=5 on full hold must report CARGO_FULL, got %s" % str(res5)
+	# With room available, qty <= 0 still reports INVALID_QTY.
+	rc.cargo = {}
+	var res_bad_qty: Dictionary = Corridors.buy_fenced_lot(rc, w, str(lot["lot_id"]), 0)
+	if bool(res_bad_qty.get("ok", true)) or str(res_bad_qty.get("reason", "")) != "INVALID_QTY":
+		return "qty=0 with space must report INVALID_QTY, got %s" % str(res_bad_qty)
+	return "ok"

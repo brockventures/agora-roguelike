@@ -2230,3 +2230,99 @@ func test_bankruptcy_clears_piracy_escort_insurance_and_tow_cooldown() -> String
 	return "ok" if bad.is_empty() else "Ch.11 leaked state: %s" % ", ".join(bad)
 
 
+func test_depth_actions_route_via_input_event_action_with_tab_guards() -> String:
+	var ctx := _loop(279)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	rc.cr = 30000
+	rc.cargo = {"MACHINERY": 20, "FUEL": 20}
+	lp.dock_at("mars")
+	hud.set_station("earth")
+
+	var mk_act := func(act: String) -> InputEventAction:
+		var ev := InputEventAction.new()
+		ev.action = act
+		ev.pressed = true
+		return ev
+
+	# 1. Tab guards reject wrong-tab InputEventAction and dispatch_action calls.
+	lp.set_tab(M0Loop.Tab.FLEET)
+	if lp.handle_input(mk_act.call(M0Loop.ACT_TOGGLE_INSURANCE)) or lp.insurance_enabled:
+		return "ACT_TOGGLE_INSURANCE must be rejected on Tab.FLEET"
+	if lp.handle_input(mk_act.call(M0Loop.ACT_TOGGLE_ESCORT)) or lp.escort_enabled:
+		return "ACT_TOGGLE_ESCORT must be rejected on Tab.FLEET via handle_input"
+	if lp.dispatch_action(M0Loop.ACT_TOGGLE_ESCORT) or lp.escort_enabled:
+		return "ACT_TOGGLE_ESCORT must be rejected on Tab.FLEET via dispatch_action"
+
+	lp.set_tab(M0Loop.Tab.MAP)
+	if lp.handle_input(mk_act.call(M0Loop.ACT_BUY_WINGMAN)) or rc.wingman_count() != 0:
+		return "ACT_BUY_WINGMAN must be rejected on Tab.MAP"
+	if lp.handle_input(mk_act.call(M0Loop.ACT_TOGGLE_WINGMAN_ROLE)):
+		return "ACT_TOGGLE_WINGMAN_ROLE must be rejected on Tab.MAP"
+	if lp.handle_input(mk_act.call(M0Loop.ACT_REPAIR_HULL)):
+		return "ACT_REPAIR_HULL must be rejected on Tab.MAP"
+
+	# 2. ACT_TOGGLE_INSURANCE succeeds on Tab.MAP via InputEventAction.
+	if not lp.handle_input(mk_act.call(M0Loop.ACT_TOGGLE_INSURANCE)) or not lp.insurance_enabled:
+		return "ACT_TOGGLE_INSURANCE via InputEventAction failed on Tab.MAP"
+
+	# 3. ACT_OVERBURN succeeds during transit storm delay via InputEventAction.
+	if not lp.depart_to_selected():
+		return "depart_to_selected failed: %s" % lp.last_depart_reason
+	rc.transit["delay_rounds"] = 1
+	rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + rc.ticks_per_round
+	if not lp.handle_input(mk_act.call(M0Loop.ACT_OVERBURN)) or int(rc.transit.get("delay_rounds", 0)) != 0:
+		return "ACT_OVERBURN via InputEventAction failed"
+
+	# 4. ACT_BUY_WINGMAN & ACT_TOGGLE_WINGMAN_ROLE succeed on Tab.FLEET via InputEventAction.
+	rc.transit = {}
+	lp.dock_at("ceres")
+	lp.set_tab(M0Loop.Tab.FLEET)
+	if not lp.handle_input(mk_act.call(M0Loop.ACT_BUY_WINGMAN)) or rc.wingman_count() != 1:
+		return "ACT_BUY_WINGMAN via InputEventAction failed on Tab.FLEET"
+	lp.fleet_cursor = 1
+	if not lp.handle_input(mk_act.call(M0Loop.ACT_TOGGLE_WINGMAN_ROLE)) or str(rc.ships[1].get("role", "")) != RunController.WINGMAN_ROLE_SHUTTLE:
+		return "ACT_TOGGLE_WINGMAN_ROLE via InputEventAction failed on Tab.FLEET"
+
+	# 5. ACT_CLAIM_FENCED_LOT succeeds via InputEventAction when docked at Ceres with lot.
+	var desk := Piracy.new(true)
+	desk.record_fenced_lot("t-act-fence", "FOOD", 4, 1, "surrender", "mars", "ceres")
+	rc.fenced_lots = desk.export_fenced_lots()
+	if not lp.handle_input(mk_act.call(M0Loop.ACT_CLAIM_FENCED_LOT)) or int(rc.cargo.get("FOOD", 0)) != 4:
+		return "ACT_CLAIM_FENCED_LOT via InputEventAction failed: cargo=%s" % str(rc.cargo)
+	return "ok"
+
+
+func test_claim_fenced_lot_full_hold_reports_cargo_full() -> String:
+	var ctx := _loop(279)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	rc.cr = 30000
+	lp.dock_at("ceres")
+	var desk := Piracy.new(true)
+	var lot: Dictionary = desk.record_fenced_lot("t-full-loop", "ORE", 5, 1, "surrender", "mars", "ceres")
+	rc.fenced_lots = desk.export_fenced_lots()
+	rc.cargo = {}
+	rc.cargo = {"FRAG": rc.get_remaining_cargo_capacity()}
+	var res: Dictionary = lp.claim_fenced_lot("", 0)
+	if bool(res.get("ok", true)) or str(res.get("reason", "")) != "CARGO_FULL":
+		return "expected CARGO_FULL from M0Loop.claim_fenced_lot on full hold, got %s" % str(res)
+	var saw_cargo_full_hl := false
+	for h in hud.galnet_headlines:
+		if str(h.get("key", "")) == "HL_FENCE_REFUSED" and str(h).contains("CARGO_FULL"):
+			saw_cargo_full_hl = true
+	if not saw_cargo_full_hl:
+		return "expected HL_FENCE_REFUSED headline with CARGO_FULL: %s" % str(hud.galnet_headlines)
+	# Non-existent lot_id should still report LOT_NOT_FOUND even when hold is full.
+	var res_missing: Dictionary = lp.claim_fenced_lot("missing-lot", 0)
+	if bool(res_missing.get("ok", true)) or str(res_missing.get("reason", "")) != "LOT_NOT_FOUND":
+		return "expected LOT_NOT_FOUND for unknown lot_id on full hold, got %s" % str(res_missing)
+	# Existing lot_id on full hold reports CARGO_FULL.
+	var res_explicit: Dictionary = lp.claim_fenced_lot(str(lot["lot_id"]), 1)
+	if bool(res_explicit.get("ok", true)) or str(res_explicit.get("reason", "")) != "CARGO_FULL":
+		return "expected CARGO_FULL for explicit lot_id on full hold, got %s" % str(res_explicit)
+	return "ok"
+
+

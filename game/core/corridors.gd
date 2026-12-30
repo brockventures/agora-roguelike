@@ -192,12 +192,12 @@ static func _hazards(rc: RunController, round_num: int, use_persistent_bags: boo
 
 
 ## Takes `want` units from the hold, dearest commodity first (ties by id), stopping early
-## when the liquidation value taken would exceed `headroom` (the lethal guard). Returns the
-## units taken. Mutates rc.cargo.
-static func _strip(rc: RunController, want: int, headroom: int) -> int:
+## when the liquidation value taken would exceed `headroom` (the lethal guard). Returns a
+## Dictionary mapping each stripped commodity id to the units taken. Mutates rc.cargo.
+static func _strip_breakdown(rc: RunController, want: int, headroom: int) -> Dictionary:
 	var left: int = want
 	var budget: int = headroom
-	var taken: int = 0
+	var stripped: Dictionary = {}
 	var order: Array = rc.cargo.keys()
 	order.sort_custom(func(a, b) -> bool:
 		var va: int = Piracy.cargo_value(str(a), int(rc.cargo[a]))
@@ -221,10 +221,22 @@ static func _strip(rc: RunController, want: int, headroom: int) -> int:
 		rc.cargo[c] = have - n
 		if int(rc.cargo[c]) <= 0:
 			rc.cargo.erase(c)
+		var c_key: String = str(c)
+		stripped[c_key] = int(stripped.get(c_key, 0)) + n
 		left -= n
-		taken += n
 		if left <= 0:
 			break
+	return stripped
+
+
+## Takes `want` units from the hold, dearest commodity first (ties by id), stopping early
+## when the liquidation value taken would exceed `headroom` (the lethal guard). Returns the
+## units taken. Mutates rc.cargo.
+static func _strip(rc: RunController, want: int, headroom: int) -> int:
+	var taken: int = 0
+	var stripped: Dictionary = _strip_breakdown(rc, want, headroom)
+	for c in stripped:
+		taken += int(stripped[c])
 	return taken
 
 
@@ -331,7 +343,10 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 		escort_mitigated = maxi(0, orig_want - want)
 		escort_wear = rc.absorb_escort_wear()
 	var val_before: int = int(hold_value(rc)["value"]) if want > 0 else 0
-	var taken: int = _strip(rc, want, head) if want > 0 else 0
+	var stripped: Dictionary = _strip_breakdown(rc, want, head) if want > 0 else {}
+	var taken: int = 0
+	for c in stripped:
+		taken += int(stripped[c])
 	var lost_val: int = maxi(0, val_before - int(hold_value(rc)["value"])) if taken > 0 else 0
 	var ins_payout: int = 0
 	if choice == "surrender" and taken > 0 and not rc.transit.is_empty() and bool(rc.transit.get("insured", false)):
@@ -356,13 +371,27 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 	var was_traced: bool = bool(pending.get("was_traced", false))
 	var round_num: int = int(pending.get("round_num", rc.get_current_round()))
 	var fenced_lot_id: String = ""
+	var fenced_lot_ids: Array[String] = []
 	if taken > 0 and str(row.get("fenced_at", "")) == Piracy.FENCE_STATION:
 		var fence_desk := Piracy.new(true)
 		fence_desk.load_fenced_lots(rc.fenced_lots)
 		var lot_src: String = "surrender" if choice == "surrender" else "fight_loss"
-		var recorded: Dictionary = fence_desk.record_fenced_lot(tid, com, taken, round_num, lot_src, origin, str(pending.get("destination", "")))
+		var stripped_keys: Array = stripped.keys()
+		stripped_keys.sort()
+		var dest: String = str(pending.get("destination", ""))
+		for sk in stripped_keys:
+			var s_com: String = str(sk)
+			var s_qty: int = int(stripped[sk])
+			if s_qty <= 0:
+				continue
+			var lot_tid: String = tid if (stripped_keys.size() == 1 or tid.is_empty()) else ("%s-%s" % [tid, s_com.to_lower()])
+			var recorded: Dictionary = fence_desk.record_fenced_lot(lot_tid, s_com, s_qty, round_num, lot_src, origin, dest)
+			var rec_id: String = str(recorded.get("lot_id", ""))
+			if not rec_id.is_empty():
+				fenced_lot_ids.append(rec_id)
 		rc.fenced_lots = fence_desk.export_fenced_lots()
-		fenced_lot_id = str(recorded.get("lot_id", ""))
+		if not fenced_lot_ids.is_empty():
+			fenced_lot_id = fenced_lot_ids[0]
 	var ev: Dictionary = {
 		"kind": "rival_raid" if sponsor != "" else "corridor_raid",
 		"fleet": sponsor,
@@ -385,6 +414,8 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 	if not fenced_lot_id.is_empty():
 		ev["fenced_at"] = Piracy.FENCE_STATION
 		ev["fenced_lot_id"] = fenced_lot_id
+		if fenced_lot_ids.size() > 1:
+			ev["fenced_lot_ids"] = fenced_lot_ids
 	if sponsor != "":
 		var traced_now: int = int(demand.get("traced", 0))
 		ev["traced"] = 1 if (was_traced or traced_now > 0) else 0
@@ -473,11 +504,11 @@ static func buy_fenced_lot(rc: RunController, w: Barons, lot_id: String, qty: in
 		return {"ok": false, "reason": "IN_TRANSIT"}
 	if rc.docked_at != Piracy.FENCE_STATION:
 		return {"ok": false, "reason": "WRONG_STATION"}
-	if qty <= 0:
-		return {"ok": false, "reason": "INVALID_QTY"}
 	var room: int = rc.get_remaining_cargo_capacity()
 	if room <= 0:
 		return {"ok": false, "reason": "CARGO_FULL"}
+	if qty <= 0:
+		return {"ok": false, "reason": "INVALID_QTY"}
 	var desk := Piracy.new(true)
 	desk.load_fenced_lots(rc.fenced_lots)
 	var buy_qty: int = mini(qty, room)
