@@ -577,3 +577,59 @@ func test_validate_uses_core_utils_is_int_for_whole_numbers() -> String:
 	if int(ob.context()["fills"]) != 3:
 		return "expected fractional float fills context to be ignored, got %s" % str(ob.context()["fills"])
 	return "ok"
+
+
+func test_bank_corp_applies_first_run_severance_lift_only_when_attached() -> String:
+	# 1. Unattached RunController leaves Parachutes.award_severance() math untouched.
+	var bare_prof := MetaProfile.new()
+	var bare := RunController.new(bare_prof, 42)
+	var bare_award: int = bare.end_run("collapse")
+	if bare_award >= Onboarding.FIRST_RUN_SEVERANCE_FLOOR or bare_prof.first_run_lift_granted or bare_prof.severance_points != bare_award:
+		return "unattached RunController must not apply lift: award=%d pts=%d granted=%s" % [bare_award, bare_prof.severance_points, str(bare_prof.first_run_lift_granted)]
+
+	# 2. Attached RunController lifts Run-1 award BEFORE carry_over & severance_awarded signal.
+	var prof1 := MetaProfile.new()
+	var rc1 := RunController.new(prof1, 42)
+	var ob1 := _ob()
+	rc1.attach_onboarding(ob1)
+	var emitted: Array[int] = []
+	rc1.severance_awarded.connect(func(pts: int) -> void: emitted.append(pts))
+	var lifted_award: int = rc1.end_run("collapse")
+	var carry_p: Dictionary = rc1.carry_over.get("persists", {})
+	if lifted_award != Onboarding.FIRST_RUN_SEVERANCE_FLOOR or rc1.severance_award != Onboarding.FIRST_RUN_SEVERANCE_FLOOR:
+		return "expected lifted award %d, got ret=%d var=%d" % [Onboarding.FIRST_RUN_SEVERANCE_FLOOR, lifted_award, rc1.severance_award]
+	if prof1.severance_points != Onboarding.FIRST_RUN_SEVERANCE_FLOOR or not prof1.first_run_lift_granted:
+		return "profile not updated by _bank_corp lift: pts=%d granted=%s" % [prof1.severance_points, str(prof1.first_run_lift_granted)]
+	if int(carry_p.get("severance_awarded", -1)) != Onboarding.FIRST_RUN_SEVERANCE_FLOOR or int(carry_p.get("severance_balance", -1)) != Onboarding.FIRST_RUN_SEVERANCE_FLOOR:
+		return "carry_over missing lifted severance: %s" % str(carry_p)
+	if emitted != [Onboarding.FIRST_RUN_SEVERANCE_FLOOR]:
+		return "severance_awarded signal did not emit lifted award: %s" % str(emitted)
+	# Subsequent call (e.g. OnboardingController.handle_run_ended) must be an idempotent no-op.
+	var dup_lift: int = ob1.apply_first_run_severance_lift(prof1, rc1.severance_award)
+	if dup_lift != 0 or prof1.severance_points != Onboarding.FIRST_RUN_SEVERANCE_FLOOR:
+		return "second lift call must be idempotent no-op: dup=%d pts=%d" % [dup_lift, prof1.severance_points]
+
+	# 3. Mid-run Chapter 11 filing (reason == "bankruptcy", filings == 1) skips lift; Run-1 collapse still lifts.
+	var prof_ch11 := MetaProfile.new()
+	var rc_ch11 := RunController.new(prof_ch11, 42)
+	var ob_ch11 := _ob()
+	rc_ch11.attach_onboarding(ob_ch11)
+	rc_ch11.pending_bankruptcy = true
+	var report: Dictionary = rc_ch11.file_bankruptcy()
+	if report.is_empty():
+		return "expected non-empty bankruptcy report"
+	if rc_ch11.profile.first_run_lift_granted or rc_ch11.severance_award >= Onboarding.FIRST_RUN_SEVERANCE_FLOOR:
+		return "mid-run bankruptcy filing must not grant lift: award=%d granted=%s" % [rc_ch11.severance_award, str(rc_ch11.profile.first_run_lift_granted)]
+	var post_ch11_award: int = rc_ch11.end_run("collapse")
+	if post_ch11_award != Onboarding.FIRST_RUN_SEVERANCE_FLOOR or not rc_ch11.profile.first_run_lift_granted:
+		return "Run-1 collapse after Ch.11 filing should still grant lift: award=%d granted=%s" % [post_ch11_award, str(rc_ch11.profile.first_run_lift_granted)]
+
+	# 4. Run 2 (runs_completed == 1, bankruptcies_filed == 0) does not grant lift.
+	var prof2 := MetaProfile.new()
+	prof2.runs_completed = 1
+	var rc2 := RunController.new(prof2, 42)
+	rc2.attach_onboarding(_ob())
+	var run2_award: int = rc2.end_run("collapse")
+	if run2_award >= Onboarding.FIRST_RUN_SEVERANCE_FLOOR or prof2.first_run_lift_granted:
+		return "Run 2 must not grant first-run lift: award=%d granted=%s" % [run2_award, str(prof2.first_run_lift_granted)]
+	return "ok"

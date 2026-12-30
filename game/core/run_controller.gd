@@ -294,6 +294,9 @@ var perk_modifiers: Dictionary = {}
 ## a bare controller grants nothing, never pauses for a pick and saves no `policies` key (RunSave
 ## writes it only after the first grant). A Chapter 11 filing rescinds them (section 7).
 var policies: PolicyState = null
+## Optional first-hour onboarding model (#36). Null until attached via attach_onboarding(),
+## so bare controllers, goldens, and formula tests stay untouched. Transient (not saved).
+var onboarding: Onboarding = null
 
 ## Doomsday values before modifiers, captured at first apply so re-applying is
 ## idempotent instead of stacking.
@@ -1051,6 +1054,10 @@ func _bank_corp(reason: String, lost: Dictionary, filings: int, p_next_seed: int
 		profile.skeletons += Commission.skeletons_per_rescue()
 	var total_rescue: int = rescue_severance_award + sovereign_severance_award
 	severance_award = Parachutes.award_severance(profile, filings, peak_net_worth, barons_broken_award, rounds_survived_award, total_rescue, consolation_severance_award, Parachutes.apply_stat(modifiers, "severance_bps", Parachutes.BPS))
+	if onboarding != null and filings == 0 and reason != "bankruptcy":
+		var completed_non_filing: int = maxi(0, profile.runs_completed - 1 - profile.bankruptcies_filed)
+		onboarding.set_run_number(completed_non_filing + 1)
+		severance_award += onboarding.apply_first_run_severance_lift(profile, severance_award)
 	next_seed = p_next_seed
 	carry_over = _build_carry_over(lost)
 	severance_awarded.emit(severance_award)
@@ -1227,6 +1234,15 @@ func attach_contracts(auto_post: bool = false) -> void:
 func attach_short_desk() -> void:
 	if short_desk == null:
 		short_desk = ShortDesk.new()
+
+## Attach an Onboarding model so _bank_corp() applies the one-time Run-1 Severance floor
+## lift before building carry_over and emitting severance_awarded. Bare controllers leave
+## this null so unattached formula tests and goldens remain unaffected.
+func attach_onboarding(model: Onboarding = null) -> void:
+	if model != null:
+		onboarding = model
+	elif onboarding == null:
+		onboarding = Onboarding.new()
 
 func _short_price_for(commodity: String, side: String, explicit_price: int, mkt: StationMarket) -> int:
 	if explicit_price > 0:
