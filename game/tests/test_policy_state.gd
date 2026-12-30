@@ -36,7 +36,7 @@ func _json(d: Dictionary) -> Dictionary:
 
 # --- grants ---
 
-func test_milestones_grant_one_pick_each_at_20_50_and_80() -> String:
+func test_milestones_grant_one_pick_each_at_10_40_and_75() -> String:
 	var s := _state()
 	var got: Array = []
 	for r in range(0, 121):
@@ -162,7 +162,7 @@ func test_a_run_without_policies_never_pauses_for_a_pick() -> String:
 	return "ok" if not rc.sim_clock.paused and rc.get_current_round() == 25 and rc.policies == null else "paused or attached"
 
 
-func test_round_20_pauses_through_the_interrupt_path_and_signals() -> String:
+func test_round_10_pauses_through_the_interrupt_path_and_signals() -> String:
 	var rc := _rc()
 	var seen: Array = []
 	rc.policy_pending.connect(func(n): seen.append(n))
