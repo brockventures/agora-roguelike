@@ -456,17 +456,14 @@ static func _credit_maturity(w: Barons, id: String, round_num: int, rc: RunContr
 
 # --- The credit line (the player's action) ---
 
+## The credit line rate in bps paid by barons to the player (base 2000 bps = 20%).
+## Unmodified by player borrowing-rate modifiers (interest_bps).
+static func credit_rate_bps(w: Barons, _rc: RunController = null) -> int:
+	return maxi(0, int(settings(w)["credit"]["rate_bps"]))
+
+
 ## Extends the standard line to the baron anchoring `station`. {ok, reason, principal,
 ## due, due_round, events}. Refused: NO_BARON, HELD, OPEN, NOT_PRESSED, NO_CR, and
-## The credit line rate in bps after perk modifiers (base 2000 bps = 20%).
-## corrupt_regulator (-50 bps) reduces it via interest_bps (#137).
-static func credit_rate_bps(w: Barons, rc: RunController = null) -> int:
-	var base: int = int(settings(w)["credit"]["rate_bps"])
-	if rc != null and rc.modifiers != null and rc.modifiers.has("interest_bps"):
-		return maxi(0, Parachutes.apply_stat(rc.modifiers, "interest_bps", base))
-	return base
-
-
 ## WOULD_BANKRUPT (the lent CR would leave the corp insolvent: the receivable is not in
 ## the Chapter 11 snapshot).
 static func open_credit(w: Barons, station: String, rc: RunController) -> Dictionary:

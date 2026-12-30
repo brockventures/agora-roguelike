@@ -179,6 +179,7 @@ func test_service_debt_order_of_payments() -> String:
 
 func test_levers_credit_rate_bps_with_and_without_perk() -> String:
 	var t := Parachutes.load()
+	var po := Parachutes.load_policies()
 	var w := Barons.for_new_run()
 
 	var plain_rc := RunController.new(MetaProfile.new(), 1)
@@ -187,35 +188,47 @@ func test_levers_credit_rate_bps_with_and_without_perk() -> String:
 
 	var p := _owned(["corrupt_regulator"])
 	var perk_rc := RunController.new(p, 1, null, t.modifiers(p))
-	if Levers.credit_rate_bps(w, perk_rc) != 1950:
-		return "expected modified credit rate 1950 bps, got %d" % Levers.credit_rate_bps(w, perk_rc)
+	if Levers.credit_rate_bps(w, perk_rc) != 2000:
+		return "expected credit rate 2000 bps with corrupt_regulator, got %d" % Levers.credit_rate_bps(w, perk_rc)
+
+	var both_mods := Parachutes.combine(t.modifiers(p), po.modifiers_for(["covenant_relief"]))
+	var both_rc := RunController.new(p, 1, null, both_mods)
+	if both_rc.interest_rate_bps() != 0:
+		return "expected player interest rate 0 bps with corrupt_regulator + covenant_relief, got %d" % both_rc.interest_rate_bps()
+	if Levers.credit_rate_bps(w, both_rc) != 2000:
+		return "expected credit rate 2000 bps with corrupt_regulator + covenant_relief, got %d" % Levers.credit_rate_bps(w, both_rc)
 	return "ok"
 
 func test_open_credit_uses_modified_rate() -> String:
 	var t := Parachutes.load()
+	var po := Parachutes.load_policies()
 	var p := _owned(["corrupt_regulator"])
-	var c := _ctx(100000, t.modifiers(p))
+	var mods := Parachutes.combine(t.modifiers(p), po.modifiers_for(["covenant_relief"]))
+	var c := _ctx(100000, mods)
 	var rc: RunController = c["rc"]
 	var w: Barons = c["world"]
 	var s: BaronState = w.state(ARES)
 	s.treasury_cr = 42000  # press baron to 70%
+
+	if rc.interest_rate_bps() != 0:
+		return "expected player interest rate 0 bps, got %d" % rc.interest_rate_bps()
 
 	var r: Dictionary = w.open_credit(rc, "mars")
 	if not bool(r["ok"]):
 		return "open_credit failed: %s" % str(r)
 
 	var principal: int = int(r["principal"])
-	var expected_due: int = principal * (10000 + 1950) / 10000
+	var expected_due: int = principal * (10000 + 2000) / 10000
 	if int(r["due"]) != expected_due:
 		return "expected due %d, got %d" % [expected_due, int(r["due"])]
 
 	var credit_record: Dictionary = s.scratch.get("credit", {})
-	if int(credit_record.get("rate_bps", 0)) != 1950:
-		return "scratch credit rate_bps expected 1950, got %s" % str(credit_record.get("rate_bps"))
+	if int(credit_record.get("rate_bps", 0)) != 2000:
+		return "scratch credit rate_bps expected 2000, got %s" % str(credit_record.get("rate_bps"))
 
 	var events: Array = r.get("events", [])
-	if events.is_empty() or int(events[0].get("rate_bps", 0)) != 1950:
-		return "credit_open event missing rate_bps 1950: %s" % str(events)
+	if events.is_empty() or int(events[0].get("rate_bps", 0)) != 2000:
+		return "credit_open event missing rate_bps 2000: %s" % str(events)
 
 	return "ok"
 
