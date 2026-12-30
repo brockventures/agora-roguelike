@@ -270,41 +270,7 @@ func _arrive() -> void:
 ## route, a span longer than the slowest hull + worst storm/piracy delays, or a
 ## corrupt tick pair).
 static func _sanitise_transit(raw, p_ticks_per_round: int) -> Dictionary:
-	if not (raw is Dictionary):
-		return {}
-	var o: String = str(raw.get("origin", "")).to_lower()
-	var d: String = str(raw.get("destination", "")).to_lower()
-	if not (o in Transit.STATIONS) or not (d in Transit.STATIONS) or o == d or not Transit.ROUTES.has(Transit.route_key(o, d)):
-		return {}
-	if not CoreUtils.is_int(raw.get("depart_tick")) or not CoreUtils.is_int(raw.get("arrive_tick")):
-		return {}
-	var t0: int = int(raw["depart_tick"])
-	var t1: int = int(raw["arrive_tick"])
-	var max_delay: int = Hazards.DELAY_ROUNDS[1] + Piracy.FIGHT_DELAY[1]
-	# Longest route scaled by slowest hull transit multiplier ceiling (1.5x, covering FREIGHTER 1.25x & SCRAP_BARGE 1.20x),
-	# plus worst storm delay and worst piracy fight delay (#271).
-	var max_span: int = (ceili(3.0 * 1.5) + max_delay) * p_ticks_per_round
-	if t0 < 0 or t1 <= t0 or t1 - t0 > max_span:
-		return {}
-	var out: Dictionary = {
-		"origin": o, "destination": d, "depart_tick": t0, "arrive_tick": t1,
-		"rounds": maxi(1, int(raw.get("rounds", 1))), "toll": maxi(0, int(raw.get("toll", 0))),
-		"fuel_burned": maxi(0, int(raw.get("fuel_burned", 0))), "fuel_hold": maxi(0, int(raw.get("fuel_hold", 0))),
-		"fuel_bought": maxi(0, int(raw.get("fuel_bought", 0))), "fuel_cr": maxi(0, int(raw.get("fuel_cr", 0))),
-	}
-	var lane: String = str(raw.get("lane", ""))
-	if lane != "" and not Corridors.smuggle_lane(o, d, lane).is_empty():
-		out["lane"] = lane
-	var delay: int = clampi(int(raw.get("delay_rounds", 0)), 0, max_delay)
-	if delay > 0:
-		out["delay_rounds"] = delay
-	if bool(raw.get("insured", false)):
-		out["insured"] = true
-		out["insurance_premium"] = maxi(0, int(raw.get("insurance_premium", 0)))
-		var ip: int = maxi(0, int(raw.get("insurance_payout", 0)))
-		if ip > 0:
-			out["insurance_payout"] = ip
-	return out
+	return RunTravel.sanitise_transit(raw, p_ticks_per_round)
 
 func get_total_cargo() -> int:
 	var total: int = 0

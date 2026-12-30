@@ -96,7 +96,22 @@ func depart_to_selected(loop: M0Loop) -> bool:
 		var fee: int = int(eq.get("fee", 0))
 		var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
 		var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0)) + ins_reserve
-		var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
+		var head: int = maxi(0, controller.cr)
+		if controller.world != null:
+			var fuel_hold: int = int(plan.get("fuel_hold", 0))
+			if fuel_hold > 0:
+				var snap: Dictionary = controller.snapshot()
+				var snap_cargo = snap.get("cargo", {})
+				if snap_cargo is Dictionary:
+					var rem_fuel: int = int(snap_cargo.get("FUEL", 0)) - fuel_hold
+					if rem_fuel > 0:
+						snap_cargo["FUEL"] = rem_fuel
+					else:
+						snap_cargo.erase("FUEL")
+				var post_burn: Dictionary = Chapter11.assess(snap, controller.haircut_bps())
+				head = maxi(0, int(post_burn["liquidation_value"]) - int(post_burn["total_debt"]))
+			else:
+				head = controller.world.lethal_headroom(controller)
 		if bool(eq.get("eligible", false)):
 			if bool(eq.get("affordable", false)) and fee > 0 and controller.cr >= reserve + fee and head >= reserve + fee:
 				pending_depart_escort = true

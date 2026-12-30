@@ -584,3 +584,66 @@ func test_hull_cargo_hold_upgrade_preserved_across_save_load() -> String:
 			return "%s legacy save cargo_capacity wrong: expected %d, got %d" % [h_id, expected_cap, rc_legacy.cargo_capacity]
 	return "ok"
 
+
+func test_run_travel_sanitise_transit_hull_scaling_delay_and_escort() -> String:
+	var tpr: int = 30
+	var max_delay: int = Hazards.DELAY_ROUNDS[1] + Piracy.FIGHT_DELAY[1]
+	var max_span: int = (ceili(3.0 * 1.5) + max_delay) * tpr
+
+	# 1. Accepts hull-scaled max_span with max storm+piracy delay and preserves escort=true.
+	var raw_ok: Dictionary = {
+		"origin": "earth", "destination": "ceres",
+		"depart_tick": 0, "arrive_tick": max_span,
+		"rounds": 5, "delay_rounds": max_delay, "escort": true,
+	}
+	var got_rt: Dictionary = RunTravel.sanitise_transit(raw_ok, tpr)
+	var got_rc: Dictionary = RunController._sanitise_transit(raw_ok, tpr)
+	if got_rt != got_rc:
+		return "RunController._sanitise_transit diverged from RunTravel.sanitise_transit: %s vs %s" % [str(got_rc), str(got_rt)]
+	if got_rt.is_empty() or int(got_rt.get("arrive_tick", -1)) != max_span:
+		return "RunTravel.sanitise_transit rejected valid hull-scaled max_span=%d: %s" % [max_span, str(got_rt)]
+	if int(got_rt.get("delay_rounds", 0)) != max_delay or not bool(got_rt.get("escort", false)):
+		return "RunTravel.sanitise_transit dropped delay_rounds or escort: %s" % str(got_rt)
+
+	# 2. Rejects span above max_span and non-integer float ticks; omits escort when false/absent.
+	var raw_over: Dictionary = raw_ok.duplicate(true)
+	raw_over["arrive_tick"] = max_span + 1
+	if not RunTravel.sanitise_transit(raw_over, tpr).is_empty() or not RunController._sanitise_transit(raw_over, tpr).is_empty():
+		return "sanitise_transit accepted span above max_span (%d)" % (max_span + 1)
+	var raw_float: Dictionary = raw_ok.duplicate(true)
+	raw_float["arrive_tick"] = 10.5
+	if not RunTravel.sanitise_transit(raw_float, tpr).is_empty():
+		return "sanitise_transit accepted fractional float arrive_tick"
+	var raw_no_escort: Dictionary = raw_ok.duplicate(true)
+	raw_no_escort["escort"] = false
+	raw_no_escort["delay_rounds"] = max_delay + 4
+	var got_clamped: Dictionary = RunTravel.sanitise_transit(raw_no_escort, tpr)
+	if got_clamped.has("escort"):
+		return "sanitise_transit persisted escort=false: %s" % str(got_clamped)
+	if int(got_clamped.get("delay_rounds", 0)) != max_delay:
+		return "sanitise_transit did not clamp delay_rounds to %d: %s" % [max_delay, str(got_clamped)]
+
+	# 3. Full RunSave JSON round trip preserves hull-scaled delayed voyage and escort=true.
+	var prof := MetaProfile.new()
+	prof.unlock_hull("FREIGHTER")
+	var rc := RunController.start_new_run(prof, 284, "FREIGHTER", tpr)
+	rc.cr = 20000
+	var dep: Dictionary = rc.depart("ceres")
+	if not bool(dep.get("ok", false)):
+		return "FREIGHTER depart failed: %s" % str(dep)
+	rc.transit["delay_rounds"] = max_delay
+	rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + max_delay * tpr
+	rc.transit["escort"] = true
+	var want_arrive: int = int(rc.transit["arrive_tick"])
+	var mkt := StationMarket.new()
+	var bags := Bags.new("m0", null, 284)
+	var restored: Dictionary = RunSave.restore(_json(RunSave.capture(rc, mkt, bags)))
+	if not bool(restored.get("ok", false)):
+		return "RunSave restore failed: %s" % str(restored.get("error", ""))
+	var rc2: RunController = restored["controller"]
+	if not rc2.is_in_transit() or int(rc2.transit.get("arrive_tick", -1)) != want_arrive:
+		return "delayed escort voyage lost on RunSave restore: %s" % str(rc2.transit)
+	if int(rc2.transit.get("delay_rounds", 0)) != max_delay or not bool(rc2.transit.get("escort", false)):
+		return "RunSave restore dropped delay_rounds or escort: %s" % str(rc2.transit)
+	return "ok"
+

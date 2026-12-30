@@ -658,3 +658,49 @@ func test_insurance_empty_hold_waived_headline_escort_reserve_and_messages() -> 
 	if wb_msg.contains("0 CR belt toll") or not wb_msg.to_lower().contains("insolvent"):
 		return "WOULD_BANKRUPT depart_message wrong: '%s'" % wb_msg
 	return "ok"
+
+
+func test_insured_depart_checks_post_fuel_hold_burn_solvency() -> String:
+	var ctx := _loop(284, "mars")
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	var need_fuel: int = int(Transit.get_route("mars", "ceres", 0)["fuel"])
+	if need_fuel <= 0:
+		return "fixture: mars->ceres must burn fuel"
+	rc.cargo = {"MACHINERY": 20, "FUEL": need_fuel}
+	rc.cr = 20000
+	var plan: Dictionary = rc.can_depart("ceres", lp.market)
+	var fuel_hold: int = int(plan.get("fuel_hold", 0))
+	if fuel_hold != need_fuel or int(plan.get("fuel_buy", 0)) != 0:
+		return "fixture expected full hold fuel burn: plan=%s" % str(plan)
+	var iq: Dictionary = rc.cargo_insurance_quote()
+	var prem: int = int(iq.get("premium_cr", 0))
+	if prem <= 0:
+		return "fixture expected positive insurance premium: %s" % str(iq)
+	var base_spend: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	var pre_snap: Dictionary = rc.snapshot()
+	pre_snap["cr"] = rc.cr - base_spend - prem
+	var post_snap: Dictionary = rc.snapshot()
+	post_snap["cr"] = rc.cr - base_spend - prem
+	post_snap["cargo"].erase("FUEL")
+	var pre_liq: int = int(Chapter11.assess(pre_snap, rc.haircut_bps())["liquidation_value"])
+	var post_liq: int = int(Chapter11.assess(post_snap, rc.haircut_bps())["liquidation_value"])
+	if post_liq >= pre_liq:
+		return "fixture expected hold FUEL burn to lower liquidation value (%d -> %d)" % [pre_liq, post_liq]
+	# 1. Debt 1 CR above post-burn liquidation value (still <= pre-burn): must refuse with WOULD_BANKRUPT.
+	rc.doomsday.principal_debt = post_liq + 1
+	var cr_before: int = rc.cr
+	var cargo_before: Dictionary = rc.cargo.duplicate(true)
+	var refuse: Dictionary = rc.depart("ceres", lp.market, "", true)
+	if bool(refuse.get("ok", true)) or str(refuse.get("reason", "")) != "WOULD_BANKRUPT":
+		return "insured depart should refuse post-burn insolvency with WOULD_BANKRUPT, got %s" % str(refuse)
+	if rc.cr != cr_before or rc.cargo != cargo_before or rc.docked_at != "mars" or rc.is_in_transit():
+		return "refused insured depart mutated state: cr=%d cargo=%s dock=%s" % [rc.cr, str(rc.cargo), rc.docked_at]
+	# 2. Debt exactly equal to post-burn liquidation value: must depart cleanly and erase FUEL.
+	rc.doomsday.principal_debt = post_liq
+	var allow: Dictionary = rc.depart("ceres", lp.market, "", true)
+	if not bool(allow.get("ok", false)) or not bool(rc.transit.get("insured", false)):
+		return "insured depart at exact post-burn solvency boundary failed: %s" % str(allow)
+	if rc.cargo.has("FUEL") or bool(rc.assess()["insolvent"]):
+		return "post-burn insured departure state invalid: cargo=%s assess=%s" % [str(rc.cargo), str(rc.assess())]
+	return "ok"

@@ -2507,3 +2507,65 @@ func test_shift_r_repairs_hull_without_cycling_speed_and_bare_r_cycles_speed() -
 	return "ok"
 
 
+func test_escort_depart_checks_post_fuel_hold_burn_headroom() -> String:
+	var ctx := _loop(284)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	lp.dock_at("mars")
+	rc.world = Barons.for_new_run()
+	var need_fuel: int = int(Transit.get_route("mars", "ceres", 0)["fuel"])
+	var start_fuel: int = need_fuel + 4
+	rc.cargo = {"MACHINERY": 80, "FUEL": start_fuel}
+	rc.cr = 20000
+	hud.set_station("ceres")
+	var plan: Dictionary = rc.can_depart("ceres", lp.market)
+	var fuel_hold: int = int(plan.get("fuel_hold", 0))
+	if fuel_hold != need_fuel or fuel_hold <= 0:
+		return "fixture expected fuel_hold=%d, got %d" % [need_fuel, fuel_hold]
+	lp.insurance_enabled = true
+	var iq: Dictionary = rc.cargo_insurance_quote()
+	var ins_prem: int = int(iq.get("premium_cr", 0))
+	var eq: Dictionary = lp.escort_quote("ceres")
+	var fee: int = int(eq.get("fee", 0))
+	if not bool(eq.get("eligible", false)) or fee <= 0 or ins_prem <= 0:
+		return "fixture expected eligible escort and insurance: eq=%s iq=%s" % [str(eq), str(iq)]
+	var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0)) + ins_prem
+	var pre_liq: int = int(rc.assess()["liquidation_value"])
+	var post_snap: Dictionary = rc.snapshot()
+	post_snap["cargo"]["FUEL"] = start_fuel - fuel_hold
+	var post_liq: int = int(Chapter11.assess(post_snap, rc.haircut_bps())["liquidation_value"])
+	if post_liq >= pre_liq:
+		return "fixture expected hold FUEL burn to lower liquidation value (%d -> %d)" % [pre_liq, post_liq]
+	# 1. Post-burn headroom 1 CR below reserve + fee (while pre-burn headroom >= reserve + fee):
+	#    depart_to_selected must refuse cleanly without mutating cargo/CR or dropping escort mid-depart.
+	rc.doomsday.principal_debt = post_liq - (reserve + fee - 1)
+	if rc.world.lethal_headroom(rc) < reserve + fee:
+		return "fixture expected pre-burn headroom >= reserve+fee (%d < %d)" % [rc.world.lethal_headroom(rc), reserve + fee]
+	lp.escort_enabled = true
+	lp.insurance_enabled = true
+	var cr_before: int = rc.cr
+	var cargo_before: Dictionary = rc.cargo.duplicate(true)
+	if lp.depart_to_selected():
+		return "depart_to_selected must refuse when post-fuel-burn headroom < reserve + fee"
+	if lp.last_depart_reason != "INSUFFICIENT_CR":
+		return "expected INSUFFICIENT_CR refusal, got '%s'" % lp.last_depart_reason
+	if rc.is_in_transit() or rc.docked_at != "mars" or rc.cr != cr_before or rc.cargo != cargo_before:
+		return "refused departure mutated state: dock=%s cr=%d cargo=%s" % [rc.docked_at, rc.cr, str(rc.cargo)]
+	if lp.escort_enabled:
+		return "refused departure should clear escort_enabled"
+	# 2. Post-burn headroom exactly equal to reserve + fee: depart succeeds WITH escort and insurance intact.
+	rc.doomsday.principal_debt = post_liq - (reserve + fee)
+	lp.escort_enabled = true
+	lp.insurance_enabled = true
+	if not lp.depart_to_selected():
+		return "depart_to_selected at exact post-burn headroom boundary failed: %s" % lp.last_depart_reason
+	if not bool(rc.transit.get("escort", false)) or lp.voyage_ctrl.last_escort_fee != fee:
+		return "escort was silently dropped at exact post-burn headroom boundary: transit=%s fee=%d" % [str(rc.transit), lp.voyage_ctrl.last_escort_fee]
+	if not bool(rc.transit.get("insured", false)) or int(rc.cargo.get("FUEL", 0)) != start_fuel - fuel_hold:
+		return "post-burn escort+insured departure state wrong: transit=%s cargo=%s" % [str(rc.transit), str(rc.cargo)]
+	if bool(rc.assess()["insolvent"]):
+		return "ship departed insolvent after escort+insurance+fuel burn: %s" % str(rc.assess())
+	return "ok"
+
+

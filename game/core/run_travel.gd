@@ -114,6 +114,13 @@ static func depart(rc: RunController, destination: String, mkt: StationMarket = 
 			if ins_premium > 0:
 				var snap: Dictionary = rc.snapshot()
 				snap["cr"] = rc.cr - base_spend - ins_premium
+				var fuel_hold: int = int(check.get("fuel_hold", 0))
+				if fuel_hold > 0 and snap["cargo"] is Dictionary:
+					var rem_fuel: int = int(snap["cargo"].get("FUEL", 0)) - fuel_hold
+					if rem_fuel > 0:
+						snap["cargo"]["FUEL"] = rem_fuel
+					else:
+						snap["cargo"].erase("FUEL")
 				if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]):
 					check["ok"] = false
 					check["reason"] = "WOULD_BANKRUPT"
@@ -251,7 +258,8 @@ static func arrive(rc: RunController) -> void:
 
 
 ## Loaded voyage, or {} when it is not a believable one (unknown stations, no
-## route, a span longer than any real trip, a corrupt tick pair).
+## route, a span longer than the slowest hull + worst storm/piracy delays, or a
+## corrupt tick pair).
 static func sanitise_transit(raw, p_ticks_per_round: int) -> Dictionary:
 	if not (raw is Dictionary):
 		return {}
@@ -259,11 +267,14 @@ static func sanitise_transit(raw, p_ticks_per_round: int) -> Dictionary:
 	var d: String = str(raw.get("destination", "")).to_lower()
 	if not (o in Transit.STATIONS) or not (d in Transit.STATIONS) or o == d or not Transit.ROUTES.has(Transit.route_key(o, d)):
 		return {}
-	if not (raw.get("depart_tick") is int or raw.get("depart_tick") is float) or not (raw.get("arrive_tick") is int or raw.get("arrive_tick") is float):
+	if not CoreUtils.is_int(raw.get("depart_tick")) or not CoreUtils.is_int(raw.get("arrive_tick")):
 		return {}
 	var t0: int = int(raw["depart_tick"])
 	var t1: int = int(raw["arrive_tick"])
-	var max_span: int = (3 + Hazards.DELAY_ROUNDS[1]) * p_ticks_per_round  # the longest route, plus the worst storm delay (#139)
+	var max_delay: int = Hazards.DELAY_ROUNDS[1] + Piracy.FIGHT_DELAY[1]
+	# Longest route scaled by slowest hull transit multiplier ceiling (1.5x, covering FREIGHTER 1.25x & SCRAP_BARGE 1.20x),
+	# plus worst storm delay and worst piracy fight delay (#271, #284).
+	var max_span: int = (ceili(3.0 * 1.5) + max_delay) * p_ticks_per_round
 	if t0 < 0 or t1 <= t0 or t1 - t0 > max_span:
 		return {}
 	var out: Dictionary = {
@@ -272,13 +283,15 @@ static func sanitise_transit(raw, p_ticks_per_round: int) -> Dictionary:
 		"fuel_burned": maxi(0, int(raw.get("fuel_burned", 0))), "fuel_hold": maxi(0, int(raw.get("fuel_hold", 0))),
 		"fuel_bought": maxi(0, int(raw.get("fuel_bought", 0))), "fuel_cr": maxi(0, int(raw.get("fuel_cr", 0))),
 	}
-	# Non-default keys only (#139): a smuggle lane the route really has, a storm delay of 1..3 rounds.
+	# Non-default keys only (#139, #284): a smuggle lane the route really has, storm/piracy delay, escort.
 	var lane: String = str(raw.get("lane", ""))
 	if lane != "" and not Corridors.smuggle_lane(o, d, lane).is_empty():
 		out["lane"] = lane
-	var delay: int = clampi(int(raw.get("delay_rounds", 0)), 0, Hazards.DELAY_ROUNDS[1])
+	var delay: int = clampi(int(raw.get("delay_rounds", 0)), 0, max_delay)
 	if delay > 0:
 		out["delay_rounds"] = delay
+	if bool(raw.get("escort", false)):
+		out["escort"] = true
 	if bool(raw.get("insured", false)):
 		out["insured"] = true
 		out["insurance_premium"] = maxi(0, int(raw.get("insurance_premium", 0)))
