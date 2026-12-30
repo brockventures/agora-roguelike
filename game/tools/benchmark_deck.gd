@@ -1,7 +1,7 @@
 extends SceneTree
-## Steam Deck Physical Hardware Benchmark & Profiler (#38).
+## Steam Deck Physical Hardware Benchmark & Profiler (#38, #270).
 ## Validates:
-##  1. Solid 60 FPS locked frame rate with 0 frame drops during transit/news animations.
+##  1. Solid 60 FPS locked frame rate with 0 frame drops across multi-phase workloads.
 ##  2. Power draw < 9W (yielding >= 4.5 hours of battery life on OLED/LCD).
 ##  3. Native 1280x800 resolution with proper 16:10 scaling and no black bars.
 ##
@@ -12,12 +12,16 @@ extends SceneTree
 ## Options:
 ##   --frames <int>        Sample frames (default 600, ~10s at 60 FPS)
 ##   --warmup <int>        Warmup frames before sampling (default 30)
+##   --scenario <name>     all|transit|crt|market|fleet|modal|idle (default: all)
 ##   --out <path>          Write structured JSON telemetry to <path>
 ##   --verbose             Print detailed per-frame metrics
 ##   --help                Show usage information
 
 const DEFAULT_FRAMES: int = 600
 const DEFAULT_WARMUP: int = 30
+const DEFAULT_SCENARIO: String = "all"
+const VALID_SCENARIOS: Array[String] = ["all", "transit", "crt", "market", "fleet", "modal", "idle"]
+const PHASE_SETTLE_FRAMES: int = 2
 const FRAME_BUDGET_MS: float = 16.6667
 const FRAME_DROP_THRESHOLD_MS: float = 18.0
 
@@ -30,17 +34,43 @@ const POWER_SAMPLE_EVERY: int = 30
 
 var frames_to_sample: int = DEFAULT_FRAMES
 var warmup_frames: int = DEFAULT_WARMUP
+var scenario: String = DEFAULT_SCENARIO
 var out_path: String = ""
 var verbose: bool = false
 
 var main: Node = null
 
 
+static func is_valid_scenario(name: String) -> bool:
+	return VALID_SCENARIOS.has(name.strip_edges().to_lower())
+
+
+static func percentile(sorted_samples: Array, q: float) -> float:
+	var n: int = sorted_samples.size()
+	if n == 0:
+		return 0.0
+	var idx: int = clampi(int(floor(float(n) * clampf(q, 0.0, 1.0))), 0, n - 1)
+	return float(sorted_samples[idx])
+
+
 func _initialize() -> void:
 	_parse_args()
 	var status: String = await _run_benchmark()
+	_cleanup_benchmark()
 	# INCOMPLETE (power unmeasured) exits 0 on purpose; only FAIL exits 1.
 	quit(1 if status == "FAIL" else 0)
+
+
+func _cleanup_benchmark() -> void:
+	if main != null:
+		if main.audio_driver != null:
+			main.audio_driver.release_players()
+		if main.get_parent() == root:
+			root.remove_child(main)
+		main.free()
+		main = null
+	CardArt.clear_cache()
+	SteamService.set_shared(null)
 
 
 func _parse_args() -> void:
@@ -56,6 +86,10 @@ func _parse_args() -> void:
 			"--warmup":
 				if i + 1 < args.size():
 					warmup_frames = maxi(0, int(args[i + 1]))
+					i += 1
+			"--scenario":
+				if i + 1 < args.size():
+					scenario = args[i + 1].strip_edges().to_lower()
 					i += 1
 			"--out":
 				if i + 1 < args.size():
@@ -77,44 +111,279 @@ Usage:
   ./run_demo.sh --deck --benchmark
 
 Options:
-  --frames <int>   Number of frames to sample during animation workload (default: 600)
-  --warmup <int>   Warmup frames before sampling (default: 30)
-  --out <path>     Save structured JSON benchmark results to disk
-  --verbose        Print extra per-frame telemetry
-  -h, --help       Show this help message
+  --frames <int>     Number of frames to sample during workload (default: 600)
+  --warmup <int>     Warmup frames before sampling (default: 30)
+  --scenario <name>  Workload: all|transit|crt|market|fleet|modal|idle (default: all)
+  --out <path>       Save structured JSON benchmark results to disk
+  --verbose          Print extra per-frame telemetry
+  -h, --help         Show this help message
 """)
 
 
-func _sample_phase(label: String, frame_count: int) -> Dictionary:
-	var proc_ms_samples: Array = []
-	var dc_samples: Array = []
-	for _f in range(frame_count):
+func _ensure_active_transit(rc: RunController) -> void:
+	if rc == null or main == null or main.hud == null or main.loop == null:
+		return
+	if rc.is_in_transit():
+		return
+	var dest: String = "ceres" if rc.docked_at != "ceres" else "mars"
+	rc.cargo["FUEL"] = maxi(int(rc.cargo.get("FUEL", 0)), 40)
+	rc.cr = maxi(rc.cr, 2000)
+	main.hud.active_station = dest
+	main.loop.depart_to_selected()
+	if rc.sim_clock != null:
+		rc.sim_clock.resume()
+
+
+func _settle_frames(count: int = PHASE_SETTLE_FRAMES) -> void:
+	for _s in range(maxi(0, count)):
 		await process_frame
-		proc_ms_samples.append(Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
-		dc_samples.append(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-	proc_ms_samples.sort()
-	var n: int = proc_ms_samples.size()
+
+
+func _sample_phase(
+	label: String,
+	frame_count: int,
+	on_frame: Callable = Callable(),
+	apu_power_path: String = "",
+	apu_power_samples: Array = [],
+	battery_power_samples: Array = [],
+	all_deltas_out: Array = [],
+	all_dc_out: Array = [],
+	all_prim_out: Array = []
+) -> Dictionary:
+	# Drop initial setup/toggle frames so latched startup work never pollutes samples.
+	await _settle_frames(PHASE_SETTLE_FRAMES)
+
+	var delta_ms_samples: Array = []
+	var dc_samples: Array = []
+	var prim_samples: Array = []
+	var phase_drops: int = 0
+	var sample_idx_offset: int = all_deltas_out.size()
+
+	for f in range(frame_count):
+		if on_frame.is_valid():
+			on_frame.call(f)
+
+		var t_start: int = Time.get_ticks_usec()
+		await process_frame
+		var delta_ms: float = float(Time.get_ticks_usec() - t_start) / 1000.0
+		var dc: float = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		var prims: float = Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+
+		delta_ms_samples.append(delta_ms)
+		dc_samples.append(dc)
+		prim_samples.append(prims)
+		all_deltas_out.append(delta_ms)
+		all_dc_out.append(dc)
+		all_prim_out.append(prims)
+
+		if (sample_idx_offset + f) % POWER_SAMPLE_EVERY == 0:
+			_sample_power(apu_power_path, apu_power_samples, battery_power_samples)
+
+		if delta_ms > FRAME_DROP_THRESHOLD_MS:
+			phase_drops += 1
+			if verbose:
+				print("Frame drop in %s at frame %d: %.2f ms" % [label, f, delta_ms])
+
+	var sorted_ms: Array = delta_ms_samples.duplicate()
+	sorted_ms.sort()
+	var n: int = sorted_ms.size()
 	var sum_ms: float = 0.0
-	for v in proc_ms_samples:
+	for v in sorted_ms:
 		sum_ms += float(v)
 	var sum_dc: float = 0.0
 	for v in dc_samples:
 		sum_dc += float(v)
+	var sum_prim: float = 0.0
+	for v in prim_samples:
+		sum_prim += float(v)
+	var vram_mb: float = Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / (1024.0 * 1024.0)
 	return {
 		"phase": label,
 		"frames": n,
 		"avg_proc_ms": sum_ms / float(maxi(1, n)),
-		"median_proc_ms": float(proc_ms_samples[int(n * 0.50)]) if n > 0 else 0.0,
-		"p95_proc_ms": float(proc_ms_samples[int(n * 0.95)]) if n > 0 else 0.0,
-		"max_proc_ms": float(proc_ms_samples[n - 1]) if n > 0 else 0.0,
+		"median_proc_ms": percentile(sorted_ms, 0.50),
+		"p95_proc_ms": percentile(sorted_ms, 0.95),
+		"p99_proc_ms": percentile(sorted_ms, 0.99),
+		"max_proc_ms": float(sorted_ms[n - 1]) if n > 0 else 0.0,
 		"avg_draw_calls": sum_dc / float(maxi(1, n)),
+		"avg_primitives": sum_prim / float(maxi(1, n)),
+		"video_mem_mb": vram_mb,
+		"frame_drops": phase_drops,
 	}
+
+
+func _build_crisis_def(rc: RunController) -> Dictionary:
+	if rc != null and rc.crisis_deck != null:
+		var list_raw = rc.crisis_deck.data.get("crises", [])
+		if list_raw is Array:
+			for item in list_raw:
+				if item is Dictionary and str((item as Dictionary).get("id", "")) == "localized_shortage":
+					return (item as Dictionary).duplicate(true)
+			if not list_raw.is_empty() and list_raw[0] is Dictionary:
+				return (list_raw[0] as Dictionary).duplicate(true)
+	return {
+		"id": "localized_shortage",
+		"kind": "shortage",
+		"tier": "early",
+		"name": "Localized Shortage",
+		"headline": "SHORTAGE: {commodity} supply at {station} has dried up, book thin for {rounds_text}",
+		"duration_rounds": [3, 5],
+		"effects": {"depth_bps": 4000, "price_bps": 2500, "spread_bps": 15000},
+	}
+
+
+func _run_transit_phase(rc: RunController, count: int, apu_path: String, apu_samples: Array, bat_samples: Array, all_ms: Array, all_dc: Array, all_prim: Array) -> Dictionary:
+	main.settings.set_text_scale(1.0)
+	main.set_crt_enabled(false)
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	if main.hud != null:
+		main.hud.close_trading_overlay()
+	_ensure_active_transit(rc)
+	var transit_started: bool = rc != null and rc.is_in_transit()
+	main._refresh_readouts(true)
+	var on_frame := func(f: int) -> void:
+		if rc != null and not rc.is_in_transit():
+			_ensure_active_transit(rc)
+		if f % 20 == 0 and main.hud != null:
+			main.hud.post_headline(
+				"Benchmark headline %d: convoy orbital transit Ceres corridor underway" % f,
+				"MARKET",
+				"INFO"
+			)
+	var metrics: Dictionary = await _sample_phase("transit", count, on_frame, apu_path, apu_samples, bat_samples, all_ms, all_dc, all_prim)
+	metrics["transit_active"] = transit_started
+	return metrics
+
+
+func _run_crt_phase(rc: RunController, count: int, apu_path: String, apu_samples: Array, bat_samples: Array, all_ms: Array, all_dc: Array, all_prim: Array) -> Dictionary:
+	main.settings.set_text_scale(1.0)
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	if main.hud != null:
+		main.hud.close_trading_overlay()
+	main.set_crt_enabled(true)
+	_ensure_active_transit(rc)
+	main._refresh_readouts(true)
+	var on_frame := func(f: int) -> void:
+		if rc != null and not rc.is_in_transit():
+			_ensure_active_transit(rc)
+		if f % 20 == 0 and main.hud != null:
+			main.hud.post_headline(
+				"CRT phase headline %d: active shader scanline pass" % f,
+				"MARKET",
+				"INFO"
+			)
+	var metrics: Dictionary = await _sample_phase("crt", count, on_frame, apu_path, apu_samples, bat_samples, all_ms, all_dc, all_prim)
+	main.set_crt_enabled(false)
+	main._refresh_readouts(true)
+	return metrics
+
+
+func _run_market_phase(rc: RunController, count: int, apu_path: String, apu_samples: Array, bat_samples: Array, all_ms: Array, all_dc: Array, all_prim: Array) -> Dictionary:
+	main.set_crt_enabled(false)
+	if rc != null and rc.is_in_transit():
+		main.loop.dock_at("mars")
+	if rc != null:
+		rc.cr = maxi(rc.cr, 20000)
+		rc.sim_clock.resume()
+	main.settings.set_text_scale(1.3)
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	if main.hud != null:
+		main.hud.open_trading_overlay()
+		main.hud.post_headline("Market benchmark fill check active", "MARKET", "CRISIS")
+	main._refresh_readouts(true)
+	# Trigger an actual order fill to populate ticket flash and toast pipeline.
+	if main.loop != null:
+		main.loop.dispatch_action(M0Loop.ACT_SUBMIT)
+	main._refresh_readouts(true)
+	var on_frame := func(f: int) -> void:
+		if f > 0 and f % 10 == 0 and main.hud != null:
+			main.hud.post_headline("Market tape update %d" % f, "MARKET", "CRISIS")
+	var metrics: Dictionary = await _sample_phase("tab_market", count, on_frame, apu_path, apu_samples, bat_samples, all_ms, all_dc, all_prim)
+	if main.hud != null:
+		main.hud.close_trading_overlay()
+	main.settings.set_text_scale(1.0)
+	main._refresh_readouts(true)
+	return metrics
+
+
+func _run_fleet_phase(rc: RunController, count: int, apu_path: String, apu_samples: Array, bat_samples: Array, all_ms: Array, all_dc: Array, all_prim: Array) -> Dictionary:
+	main.set_crt_enabled(false)
+	main.settings.set_text_scale(1.0)
+	if main.hud != null:
+		main.hud.close_trading_overlay()
+	if rc != null and rc.is_in_transit():
+		main.loop.dock_at("mars")
+	if rc != null:
+		rc.cr = maxi(rc.cr, 40000)
+		if rc.ships.size() < 2:
+			rc.buy_wingman("armed_escort")
+		if rc.ships.size() < 3:
+			rc.buy_wingman("auto_shuttle")
+		if not rc.ships.is_empty() and rc.ships[0] is Dictionary:
+			(rc.ships[0] as Dictionary)["hull_pct"] = 82
+	main.loop.set_tab(M0Loop.Tab.FLEET)
+	main.loop.fleet_section = M0Loop.FleetSection.DRYDOCK
+	main._refresh_readouts(true)
+	var mid: int = maxi(1, count / 2)
+	var on_frame := func(f: int) -> void:
+		if f == mid and main.loop != null:
+			main.loop.fleet_section = M0Loop.FleetSection.CREDIT_DESK
+			main._refresh_readouts(true)
+	var metrics: Dictionary = await _sample_phase("tab_fleet", count, on_frame, apu_path, apu_samples, bat_samples, all_ms, all_dc, all_prim)
+	metrics["hulls"] = rc.ships.size() if rc != null else 0
+	return metrics
+
+
+func _run_modal_phase(rc: RunController, count: int, apu_path: String, apu_samples: Array, bat_samples: Array, all_ms: Array, all_dc: Array, all_prim: Array) -> Dictionary:
+	main.set_crt_enabled(false)
+	main.settings.set_text_scale(1.0)
+	if main.hud != null:
+		main.hud.close_trading_overlay()
+	if rc != null and rc.is_in_transit():
+		main.loop.dock_at("mars")
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	if rc != null and rc.crisis_deck != null:
+		var def: Dictionary = _build_crisis_def(rc)
+		rc.crisis_deck.inject(def, rc.get_current_round(), rc.docked_at, "ares", CrisisDeck.ORIGIN_RANDOM)
+	main._refresh_readouts(true)
+	var metrics: Dictionary = await _sample_phase("crisis_modal", count, Callable(), apu_path, apu_samples, bat_samples, all_ms, all_dc, all_prim)
+	metrics["modal_visible"] = main.resolution_modal != null and main.resolution_modal.visible
+	metrics["overlay_state"] = main.loop.overlay_state if main.loop != null else ""
+	if main.loop != null and main.loop.overlay_state == M0Loop.OVERLAY_CRISIS:
+		main.loop.acknowledge_crisis()
+	main._refresh_readouts(true)
+	return metrics
+
+
+func _run_idle_phase(rc: RunController, count: int, apu_path: String, apu_samples: Array, bat_samples: Array, all_ms: Array, all_dc: Array, all_prim: Array) -> Dictionary:
+	main.set_crt_enabled(false)
+	main.settings.set_text_scale(1.0)
+	if main.hud != null:
+		main.hud.close_trading_overlay()
+	main.loop.set_tab(M0Loop.Tab.MAP)
+	if rc != null and rc.sim_clock != null:
+		rc.sim_clock.set_paused(true)
+	main._refresh_readouts(true)
+	await _settle_frames(PHASE_SETTLE_FRAMES)
+	var ui_t_before: float = main.ui_time
+	var metrics: Dictionary = await _sample_phase("idle_sleep", count, Callable(), apu_path, apu_samples, bat_samples, all_ms, all_dc, all_prim)
+	var idle_ui_time_delta: float = main.ui_time - ui_t_before
+	metrics["ui_time_delta"] = idle_ui_time_delta
+	metrics["sleep_gated"] = is_equal_approx(idle_ui_time_delta, 0.0)
+	if rc != null and rc.sim_clock != null:
+		rc.sim_clock.set_paused(false)
+	main._refresh_readouts(true)
+	return metrics
 
 
 func _run_benchmark() -> String:
 	print("============================================================")
 	print(" SHORT THE SUN — STEAM DECK PHYSICAL HARDWARE BENCHMARK     ")
 	print("============================================================")
+
+	if not is_valid_scenario(scenario):
+		printerr("FAIL: Unknown --scenario '%s'. Valid: %s" % [scenario, ", ".join(VALID_SCENARIOS)])
+		return "FAIL"
 
 	# --- 1. Resolution, Scaling, and Viewport Verification ---
 	var res_ok: bool = _verify_resolution_and_scaling()
@@ -136,101 +405,79 @@ func _run_benchmark() -> String:
 	var rc: RunController = main.start_new_run(84)
 	main.run_motion_from(0.0)
 
-	# Setup destination and depart on transit corridor (Mars -> Ceres)
-	if main.hud != null:
-		main.hud.active_station = "ceres"
-	main.loop.depart_to_selected()
-	rc.sim_clock.resume()
-
 	# Warmup frames to let shaders compile and layouts settle
-	for w in range(warmup_frames):
+	for _w in range(warmup_frames):
 		await process_frame
 
-	if not rc.is_in_transit():
-		printerr("FAIL: Transit corridor failed to initiate.")
-		return "FAIL"
-
-	# --- 3. Animation Workload & Frame Sampling Loop ---
-	print("Sampling %d frames with active transit and news animations..." % frames_to_sample)
-	var process_times_ms: Array = []
+	# --- 3. Multi-Phase or Single-Scenario Workload Sampling ---
 	var frame_deltas_ms: Array = []
 	var draw_calls_samples: Array = []
+	var primitives_samples: Array = []
 	var apu_power_samples: Array = []
 	var battery_power_samples: Array = []
 	var apu_power_path: String = _amdgpu_power_path()
-	var frame_drops: int = 0
+	var workloads: Dictionary = {}
+	var phases_to_run: Array[String] = []
 
-	for f in range(frames_to_sample):
-		# Exercise GalNet ticker wipe-in & news stream every 20 frames
-		if f % 20 == 0 and main.hud != null:
-			main.hud.post_headline(
-				"Benchmark headline %d: convoy orbital transit Ceres corridor underway" % f,
-				"MARKET",
-				"INFO"
-			)
+	if scenario == "all":
+		if frames_to_sample >= 60:
+			phases_to_run = ["transit", "crt", "market", "fleet", "modal", "idle"]
+		else:
+			phases_to_run = ["transit"]
+	else:
+		phases_to_run = [scenario]
 
-		var t_start: int = Time.get_ticks_usec()
-		await process_frame
-		var t_elapsed_usec: int = Time.get_ticks_usec() - t_start
-		var delta_ms: float = float(t_elapsed_usec) / 1000.0
+	var per_phase: int = maxi(10, frames_to_sample / maxi(1, phases_to_run.size()))
+	print("Sampling scenario '%s' (%d phases x %d frames)..." % [scenario, phases_to_run.size(), per_phase])
 
-		var proc_sec: float = Performance.get_monitor(Performance.TIME_PROCESS)
-		var proc_ms: float = proc_sec * 1000.0
+	for phase_name in phases_to_run:
+		match phase_name:
+			"transit":
+				workloads["transit"] = await _run_transit_phase(rc, per_phase, apu_power_path, apu_power_samples, battery_power_samples, frame_deltas_ms, draw_calls_samples, primitives_samples)
+			"crt":
+				workloads["crt"] = await _run_crt_phase(rc, per_phase, apu_power_path, apu_power_samples, battery_power_samples, frame_deltas_ms, draw_calls_samples, primitives_samples)
+			"market":
+				workloads["tab_market"] = await _run_market_phase(rc, per_phase, apu_power_path, apu_power_samples, battery_power_samples, frame_deltas_ms, draw_calls_samples, primitives_samples)
+			"fleet":
+				workloads["tab_fleet"] = await _run_fleet_phase(rc, per_phase, apu_power_path, apu_power_samples, battery_power_samples, frame_deltas_ms, draw_calls_samples, primitives_samples)
+			"modal":
+				workloads["crisis_modal"] = await _run_modal_phase(rc, per_phase, apu_power_path, apu_power_samples, battery_power_samples, frame_deltas_ms, draw_calls_samples, primitives_samples)
+			"idle":
+				workloads["idle_sleep"] = await _run_idle_phase(rc, per_phase, apu_power_path, apu_power_samples, battery_power_samples, frame_deltas_ms, draw_calls_samples, primitives_samples)
 
-		# On headless/fast systems, process_frame runs at unbounded speed;
-		# proc_ms measures actual engine work done in the frame.
-		# In real display / VSync mode, delta_ms measures actual wall clock interval.
-		var effective_frame_work_ms: float = proc_ms if DisplayServer.get_name() == "headless" else delta_ms
-
-		process_times_ms.append(proc_ms)
-		frame_deltas_ms.append(delta_ms)
-
-		var dc: float = Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
-		draw_calls_samples.append(dc)
-
-		if f % POWER_SAMPLE_EVERY == 0:
-			_sample_power(apu_power_path, apu_power_samples, battery_power_samples)
-
-		if effective_frame_work_ms > FRAME_DROP_THRESHOLD_MS:
-			frame_drops += 1
-			if verbose:
-				print("Frame drop detected at frame %d: %.2f ms (proc=%.2f ms)" % [f, delta_ms, proc_ms])
-
-	# --- 3b. Tab.MARKET, Tab.FLEET, and Idle-Sleep Metrics (#263) ---
-	var sub_frames: int = maxi(10, mini(30, frames_to_sample / 6))
-	main.loop.set_tab(M0Loop.Tab.MARKET)
-	main._refresh_readouts(true)
-	var market_metrics: Dictionary = await _sample_phase("tab_market", sub_frames)
-	main.loop.set_tab(M0Loop.Tab.FLEET)
-	main._refresh_readouts(true)
-	var fleet_metrics: Dictionary = await _sample_phase("tab_fleet", sub_frames)
-	main.loop.set_tab(M0Loop.Tab.MAP)
-	rc.sim_clock.set_paused(true)
-	main._refresh_readouts(true)
-	var ui_t_before: float = main.ui_time
-	var idle_metrics: Dictionary = await _sample_phase("idle_sleep", sub_frames)
-	var idle_ui_time_delta: float = main.ui_time - ui_t_before
-	idle_metrics["ui_time_delta"] = idle_ui_time_delta
-	idle_metrics["sleep_gated"] = is_equal_approx(idle_ui_time_delta, 0.0)
-	rc.sim_clock.set_paused(false)
+	if workloads.has("transit") and not bool(workloads["transit"].get("transit_active", false)):
+		printerr("FAIL: Transit corridor failed to initiate.")
+		return "FAIL"
 
 	# --- 4. Statistical Aggregation ---
-	process_times_ms.sort()
-	var sample_count: int = process_times_ms.size()
-	var sum_proc: float = 0.0
-	for t in process_times_ms:
-		sum_proc += t
-	var avg_proc_ms: float = sum_proc / float(sample_count)
-	var median_proc_ms: float = process_times_ms[int(sample_count * 0.50)]
-	var p95_proc_ms: float = process_times_ms[int(sample_count * 0.95)]
-	var p99_proc_ms: float = process_times_ms[int(sample_count * 0.99)]
-	var max_proc_ms: float = process_times_ms[sample_count - 1]
+	var sorted_deltas: Array = frame_deltas_ms.duplicate()
+	sorted_deltas.sort()
+	var sample_count: int = sorted_deltas.size()
+	var sum_ms: float = 0.0
+	var frame_drops: int = 0
+	for t in sorted_deltas:
+		var v: float = float(t)
+		sum_ms += v
+		if v > FRAME_DROP_THRESHOLD_MS:
+			frame_drops += 1
+	var avg_proc_ms: float = sum_ms / float(maxi(1, sample_count))
+	var median_proc_ms: float = percentile(sorted_deltas, 0.50)
+	var frame_delta_p95_ms: float = percentile(sorted_deltas, 0.95)
+	var frame_delta_p99_ms: float = percentile(sorted_deltas, 0.99)
+	var max_proc_ms: float = float(sorted_deltas[sample_count - 1]) if sample_count > 0 else 0.0
 
 	var sum_dc: float = 0.0
 	for dc_val in draw_calls_samples:
-		sum_dc += dc_val
-	var avg_draw_calls: float = sum_dc / float(sample_count)
+		sum_dc += float(dc_val)
+	var avg_draw_calls: float = sum_dc / float(maxi(1, draw_calls_samples.size()))
+
+	var sum_prim: float = 0.0
+	for prim_val in primitives_samples:
+		sum_prim += float(prim_val)
+	var primitives_avg: float = sum_prim / float(maxi(1, primitives_samples.size()))
+
 	var static_mem_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / (1024.0 * 1024.0)
+	var video_mem_mb: float = Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / (1024.0 * 1024.0)
 
 	# --- 5. Power & Battery: measured from sysfs, never modeled ---
 	var apu_power_w: float = _mean_or_unmeasured(apu_power_samples)
@@ -250,7 +497,6 @@ func _run_benchmark() -> String:
 
 	# Acceptance criteria checks
 	var crit_fps: bool = (frame_drops == 0) and (avg_proc_ms < FRAME_BUDGET_MS)
-	var crit_power: bool = power_status == "PASS"
 	var crit_res: bool = res_ok
 
 	var headless: bool = DisplayServer.get_name() == "headless"
@@ -265,25 +511,42 @@ func _run_benchmark() -> String:
 	# --- 6. Formatted Output ---
 	print("------------------------------------------------------------")
 	print("host: %s" % DisplayServer.get_name())
+	print("Scenario:             %s" % scenario)
 	print("Target Hardware:      Valve Steam Deck (Aerith LCD / Sephiroth OLED)")
 	print("Native Resolution:    1280x800 (16:10 Display Aspect)")
 	print("Scaling & Stretch:    canvas_items / keep (Zero Letterbox / Black Bars)")
 	print("Target Frame Rate:    60 FPS Locked (16.67ms frame budget)")
-	print("Workload:             Animated Sol Transit + GalNet News Ticker Wipes")
+	print("Workload:             Multi-phase (%s)" % ", ".join(phases_to_run))
 	print("------------------------------------------------------------")
 	print("Frame results%s:" % fps_note)
 	print("Frames Sampled:       %d frames" % sample_count)
-	print("Average Process Time: %.2f ms / frame (%.1f%% of 16.67ms budget)" % [avg_proc_ms, (avg_proc_ms / FRAME_BUDGET_MS) * 100.0])
-	print("Median Process Time:  %.2f ms" % median_proc_ms)
-	print("P95 Process Time:     %.2f ms" % p95_proc_ms)
-	print("P99 Process Time:     %.2f ms" % p99_proc_ms)
-	print("Max Process Time:     %.2f ms" % max_proc_ms)
-	print("Frame Drops (>18ms):  %d drops (%.2f%%)" % [frame_drops, (float(frame_drops) / float(sample_count)) * 100.0])
+	print("Average Frame Time:   %.2f ms / frame (%.1f%% of 16.67ms budget)" % [avg_proc_ms, (avg_proc_ms / FRAME_BUDGET_MS) * 100.0])
+	print("Median Frame Time:    %.2f ms" % median_proc_ms)
+	print("P95 Frame Time:       %.2f ms" % frame_delta_p95_ms)
+	print("P99 Frame Time:       %.2f ms" % frame_delta_p99_ms)
+	print("Max Frame Time:       %.2f ms" % max_proc_ms)
+	print("Frame Drops (>18ms):  %d drops (%.2f%%)" % [frame_drops, (float(frame_drops) / float(maxi(1, sample_count))) * 100.0])
 	print("Draw Calls (Avg):     %.1f calls / frame" % avg_draw_calls)
+	print("Primitives (Avg):     %.1f prims / frame" % primitives_avg)
 	print("Static Memory Footprint: %.2f MB" % static_mem_mb)
-	print("Tab.MARKET (Avg):     %.2f ms (max %.2f ms, %.1f dc)" % [float(market_metrics["avg_proc_ms"]), float(market_metrics["max_proc_ms"]), float(market_metrics["avg_draw_calls"])])
-	print("Tab.FLEET (Avg):      %.2f ms (max %.2f ms, %.1f dc)" % [float(fleet_metrics["avg_proc_ms"]), float(fleet_metrics["max_proc_ms"]), float(fleet_metrics["avg_draw_calls"])])
-	print("Idle Sleep (Paused):  %.2f ms (max %.2f ms, ui_dt=%.4f, gated=%s)" % [float(idle_metrics["avg_proc_ms"]), float(idle_metrics["max_proc_ms"]), float(idle_metrics["ui_time_delta"]), str(idle_metrics["sleep_gated"])])
+	print("Video Memory Used:    %.2f MB" % video_mem_mb)
+	for key in workloads:
+		var m: Dictionary = workloads[key]
+		var extra: String = ""
+		if key == "idle_sleep":
+			extra = ", ui_dt=%.4f, gated=%s" % [float(m.get("ui_time_delta", 0.0)), str(m.get("sleep_gated", false))]
+		elif key == "tab_fleet":
+			extra = ", hulls=%d" % int(m.get("hulls", 0))
+		elif key == "crisis_modal":
+			extra = ", modal=%s" % str(m.get("modal_visible", false))
+		print("Phase %-13s   %.2f ms (p95 %.2f ms, max %.2f ms, %.1f dc%s)" % [
+			key + ":",
+			float(m.get("avg_proc_ms", 0.0)),
+			float(m.get("p95_proc_ms", 0.0)),
+			float(m.get("max_proc_ms", 0.0)),
+			float(m.get("avg_draw_calls", 0.0)),
+			extra,
+		])
 	print("------------------------------------------------------------")
 	print("Power & Battery (measured on the Deck, not modeled):")
 	print("  APU Power (amdgpu):   %s  (%d samples)" % [_fmt_w(apu_power_w), apu_power_samples.size()])
@@ -311,6 +574,12 @@ func _run_benchmark() -> String:
 			"issue": 38,
 			"timestamp": Time.get_datetime_string_from_system(true),
 			"host": DisplayServer.get_name(),
+			"scenario": scenario,
+			"avg_draw_calls": avg_draw_calls,
+			"frame_delta_p95_ms": frame_delta_p95_ms,
+			"frame_delta_p99_ms": frame_delta_p99_ms,
+			"video_mem_mb": video_mem_mb,
+			"primitives_avg": primitives_avg,
 			"resolution": {
 				"width": 1280,
 				"height": 800,
@@ -326,18 +595,19 @@ func _run_benchmark() -> String:
 				"frames_sampled": sample_count,
 				"avg_proc_time_ms": avg_proc_ms,
 				"median_proc_time_ms": median_proc_ms,
-				"p95_proc_time_ms": p95_proc_ms,
-				"p99_proc_time_ms": p99_proc_ms,
+				"p95_proc_time_ms": frame_delta_p95_ms,
+				"p99_proc_time_ms": frame_delta_p99_ms,
+				"frame_delta_p95_ms": frame_delta_p95_ms,
+				"frame_delta_p99_ms": frame_delta_p99_ms,
 				"max_proc_time_ms": max_proc_ms,
+				"avg_draw_calls": avg_draw_calls,
+				"primitives_avg": primitives_avg,
+				"video_mem_mb": video_mem_mb,
 				"frame_drops": frame_drops,
 				"headless": headless,
 				"passed": crit_fps
 			},
-			"workloads": {
-				"tab_market": market_metrics,
-				"tab_fleet": fleet_metrics,
-				"idle_sleep": idle_metrics,
-			},
+			"workloads": workloads,
 			"power_profiling": {
 				"apu_power_w": apu_power_w,
 				"system_power_w": system_power_w,
@@ -356,12 +626,6 @@ func _run_benchmark() -> String:
 			print("Structured telemetry saved to: %s" % out_path)
 		else:
 			printerr("Warning: Could not open %s for writing." % out_path)
-
-	if main != null:
-		if main.get_parent() == root:
-			root.remove_child(main)
-		main.free()
-		main = null
 
 	return overall_status
 

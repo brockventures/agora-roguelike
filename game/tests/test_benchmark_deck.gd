@@ -37,29 +37,43 @@ func test_viewport_geometry_and_16_10_scaling() -> String:
 	if absf(aspect_ratio - 1.6) > 0.001:
 		return "Aspect ratio %f is not 16:10 (1.6)" % aspect_ratio
 
-	# Verify OrbitalHUD panel geometry tiles 1280x800 without letterbox dead-zones
-	if OrbitalHUD.VIEWPORT_WIDTH != 1280.0 or OrbitalHUD.VIEWPORT_HEIGHT != 800.0:
-		return "OrbitalHUD viewport constant mismatch: %s" % str(OrbitalHUD.VIEWPORT_SIZE)
+	# Verify active HUD v3 HudLayout command-deck geometry tiles 1280x800 cleanly
+	if HudLayout.VIEWPORT != Vector2(1280.0, 800.0):
+		return "HudLayout viewport constant mismatch: %s" % str(HudLayout.VIEWPORT)
 
-	var h_rect: Rect2 = OrbitalHUD.HEADER_RECT
-	var m_rect: Rect2 = OrbitalHUD.TACTICAL_MAP_RECT
-	var s_rect: Rect2 = OrbitalHUD.SIDEBAR_RECT
-	var t_rect: Rect2 = OrbitalHUD.TICKER_RECT
+	var viewport_rect := Rect2(Vector2.ZERO, HudLayout.VIEWPORT)
+	var header_rect: Rect2 = HudLayout.HEADER_RECT
+	var map_rect: Rect2 = HudLayout.MAP_RECT
+	var ladder_rect: Rect2 = HudLayout.LADDER_RECT
+	var ticket_rect: Rect2 = HudLayout.TICKET_RECT
+	var card_rect: Rect2 = HudLayout.CARD_RECT
+	var ticker_rect: Rect2 = HudLayout.TICKER_RECT
 
-	if h_rect.size != Vector2(1280.0, 64.0):
-		return "Header rect size mismatch: %s" % str(h_rect.size)
-	if m_rect.size != Vector2(880.0, 672.0):
-		return "Tactical map rect size mismatch: %s" % str(m_rect.size)
-	if s_rect.size != Vector2(400.0, 672.0):
-		return "Sidebar rect size mismatch: %s" % str(s_rect.size)
-	if t_rect.size != Vector2(1280.0, 64.0):
-		return "Ticker rect size mismatch: %s" % str(t_rect.size)
+	if header_rect != Rect2(0.0, 0.0, 1280.0, 64.0):
+		return "Header rect mismatch: %s" % str(header_rect)
+	if map_rect != Rect2(0.0, 64.0, 1280.0, 456.0):
+		return "Map rect mismatch: %s" % str(map_rect)
+	if ladder_rect != Rect2(8.0, 528.0, 440.0, 264.0):
+		return "Ladder rect mismatch: %s" % str(ladder_rect)
+	if ticket_rect != Rect2(456.0, 528.0, 400.0, 264.0):
+		return "Ticket rect mismatch: %s" % str(ticket_rect)
+	if card_rect != Rect2(864.0, 528.0, 408.0, 264.0):
+		return "Card rect mismatch: %s" % str(card_rect)
+	if ticker_rect != Rect2(4.0, 460.0, 1272.0, 56.0):
+		return "Ticker rect mismatch: %s" % str(ticker_rect)
 
-	var total_h: float = h_rect.size.y + m_rect.size.y + t_rect.size.y
+	for r in [header_rect, map_rect, ladder_rect, ticket_rect, card_rect, ticker_rect]:
+		if not viewport_rect.encloses(r):
+			return "HudLayout rect %s extends outside 1280x800 viewport" % str(r)
+
+	if ladder_rect.end.x > ticket_rect.position.x or ticket_rect.end.x > card_rect.position.x:
+		return "Deck columns overlap horizontally"
+
+	var total_h: float = header_rect.size.y + map_rect.size.y + 8.0 + ladder_rect.size.y + 8.0
 	if total_h != 800.0:
 		return "Total vertical coverage %f != 800.0 (letterboxing gap detected)" % total_h
 
-	var total_w: float = m_rect.size.x + s_rect.size.x
+	var total_w: float = 8.0 + ladder_rect.size.x + 8.0 + ticket_rect.size.x + 8.0 + card_rect.size.x + 8.0
 	if total_w != 1280.0:
 		return "Total horizontal coverage %f != 1280.0 (pillarbox gap detected)" % total_w
 
@@ -352,4 +366,48 @@ func test_benchmark_deck_header_and_workload_metrics() -> String:
 	for needle in ["Tab.MARKET", "Tab.FLEET", "idle_sleep", "sleep_gated", "main.free()"]:
 		if not src.contains(needle):
 			return "benchmark_deck.gd missing %s metric/hygiene" % needle
+	return "ok"
+
+
+func test_benchmark_deck_scenarios_and_telemetry_fields() -> String:
+	var src: String = FileAccess.get_file_as_string(BENCHMARK_SCRIPT_PATH)
+	for sym in [
+		"--scenario",
+		"\"all\"",
+		"\"transit\"",
+		"\"crt\"",
+		"\"market\"",
+		"\"fleet\"",
+		"\"modal\"",
+		"\"idle\"",
+		"set_crt_enabled(true)",
+		"set_text_scale(1.3)",
+		"crisis_modal",
+		"avg_draw_calls",
+		"frame_delta_p95_ms",
+		"frame_delta_p99_ms",
+		"video_mem_mb",
+		"primitives_avg",
+		"RENDER_VIDEO_MEM_USED",
+		"RENDER_TOTAL_PRIMITIVES_IN_FRAME",
+		"Time.get_ticks_usec()",
+		"CardArt.clear_cache()",
+		"SteamService.set_shared(null)",
+	]:
+		if not src.contains(sym):
+			return "benchmark_deck.gd missing %s" % sym
+	if src.contains("Performance.TIME_PROCESS"):
+		return "benchmark_deck.gd must not rely on stale latched Performance.TIME_PROCESS"
+	var script: GDScript = load(BENCHMARK_SCRIPT_PATH)
+	if script == null:
+		return "Failed to load %s" % BENCHMARK_SCRIPT_PATH
+	for sc in ["all", "transit", "crt", "market", "fleet", "modal", "idle", "ALL"]:
+		if not script.call("is_valid_scenario", sc):
+			return "is_valid_scenario rejected valid scenario %s" % sc
+	if script.call("is_valid_scenario", "bogus"):
+		return "is_valid_scenario accepted bogus scenario"
+	var p95: float = float(script.call("percentile", [1.0, 2.0, 3.0, 4.0, 10.0], 0.95))
+	var p50: float = float(script.call("percentile", [1.0, 2.0, 3.0, 4.0, 10.0], 0.50))
+	if not is_equal_approx(p50, 3.0) or not is_equal_approx(p95, 10.0):
+		return "percentile mismatch: p50=%f p95=%f" % [p50, p95]
 	return "ok"

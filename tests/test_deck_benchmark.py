@@ -114,6 +114,18 @@ class TestSteamDeckBenchmark(unittest.TestCase):
             self.assertEqual(fps_data["frame_drops"], 0)
             self.assertTrue(fps_data["passed"])
 
+            # Validate extended telemetry fields (#270)
+            self.assertIn("scenario", data)
+            for field in (
+                "avg_draw_calls",
+                "frame_delta_p95_ms",
+                "frame_delta_p99_ms",
+                "video_mem_mb",
+                "primitives_avg",
+            ):
+                self.assertIn(field, data)
+                self.assertIsInstance(data[field], (int, float))
+
             # Validate power profiling: nothing is modeled, so an undocked-less run is UNMEASURED
             pwr_data = data["power_profiling"]
             self.assertEqual(pwr_data["status"], "UNMEASURED")
