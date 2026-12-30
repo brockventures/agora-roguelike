@@ -499,8 +499,12 @@ func _build_audio() -> void:
 		audio.sound_played.connect(_on_sound_played)
 
 
-func _on_sound_played(sound_id: String, _bus: String, _volume_db: float, _pitch: float) -> void:
-	if _sfx_player != null and is_inside_tree() and DisplayServer.get_name() != "headless":
+func _on_sound_played(sound_id: String, bus: String, _volume_db: float, pitch: float) -> void:
+	if _sfx_player == null:
+		return
+	_sfx_player.bus = AudioDriver.bus_or_master(bus)
+	_sfx_player.pitch_scale = pitch
+	if is_inside_tree() and DisplayServer.get_name() != "headless":
 		_sfx_player.stream = audio.get_or_generate_waveform(sound_id)
 		_sfx_player.play()
 
@@ -508,7 +512,11 @@ func _on_sound_played(sound_id: String, _bus: String, _volume_db: float, _pitch:
 func _play_sfx(sound_id: String) -> void:
 	if audio == null:
 		return
-	audio.play_sfx(sound_id)
+	if not audio.play_sfx(sound_id):
+		return
+	if _sfx_player != null and not audio.recent_sound_events.is_empty():
+		_sfx_player.pitch_scale = float(audio.recent_sound_events[0].get("pitch", 1.0))
+		_sfx_player.bus = AudioDriver.bus_or_master(audio.get_sound_bus(sound_id))
 
 
 ## Syncs the player's alert volume and mute settings to the AudioServer Alerts bus.

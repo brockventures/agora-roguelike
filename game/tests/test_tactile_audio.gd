@@ -662,3 +662,104 @@ func test_tactile_audio_synth_and_sync_buses() -> String:
 	if not ok:
 		return "TactileAudio.sync_audio_buses did not update Alerts bus"
 	return "ok"
+
+
+func test_five_sfx_phase_continuous_and_attack_tail_envelopes() -> String:
+	var audio := TactileAudio.new()
+	var limits: Dictionary = {
+		TactileAudio.MODAL_OPEN: 5500,
+		TactileAudio.MODAL_CLOSE: 4500,
+		TactileAudio.ORDER_BUY: 6500,
+		TactileAudio.ORDER_SELL: 5000,
+		TactileAudio.TICKER_BLIP: 8000,
+	}
+	for sid in limits:
+		var wav: AudioStreamWAV = audio.get_or_generate_waveform(sid)
+		var count: int = wav.data.size() / 2
+		if count < 100:
+			return "%s waveform too short: %d samples" % [sid, count]
+		var first_abs: int = absi(_sample_at(wav.data, 0))
+		var last_abs: int = absi(_sample_at(wav.data, count - 1))
+		if first_abs > 100 or last_abs > 100:
+			return "%s missing smooth attack/tail envelope (first=%d last=%d)" % [sid, first_abs, last_abs]
+		var max_delta: int = 0
+		var prev: int = _sample_at(wav.data, 0)
+		for i in range(1, count):
+			var cur: int = _sample_at(wav.data, i)
+			max_delta = maxi(max_delta, absi(cur - prev))
+			prev = cur
+		if max_delta > int(limits[sid]):
+			return "%s has phase/envelope step jump: max_delta=%d > %d" % [sid, max_delta, int(limits[sid])]
+		if _pcm_rms(wav.data) < 500.0:
+			return "%s RMS too low after envelope fix: %.1f" % [sid, _pcm_rms(wav.data)]
+	return "ok"
+
+
+func test_ambient_and_priority_bypass_burst_stagger() -> String:
+	var audio := TactileAudio.new()
+	# Routine sound establishes burst window at t=0.
+	if not audio.play_sfx(TactileAudio.TRANSIT_BURN) or audio.last_stagger_msec != 0:
+		return "first routine sound should have stagger_ms=0"
+	# Ambient pad and priority alarm must bypass burst stagger and not advance _burst_count.
+	if not audio.play_sfx(TactileAudio.AMBIENT_EARTH) or audio.last_stagger_msec != 0:
+		return "ambient pad should bypass burst stagger"
+	if int(audio.recent_sound_events[0].get("stagger_ms", -1)) != 0:
+		return "ambient event log should record stagger_ms=0"
+	if not audio.play_sfx(TactileAudio.ALARM_CRITICAL) or audio.last_stagger_msec != 0:
+		return "priority alarm should bypass burst stagger"
+	if int(audio.recent_sound_events[0].get("stagger_ms", -1)) != 0:
+		return "priority event log should record stagger_ms=0"
+	# Next routine sound in the same window must be staggered by 1x (35ms), not 3x (105ms).
+	if not audio.play_sfx(TactileAudio.TICKER_BLIP) or audio.last_stagger_msec != TactileAudio.BURST_STAGGER_MSEC:
+		return "ambient/priority polluted _burst_count: got stagger_ms=%d expected %d" % [audio.last_stagger_msec, TactileAudio.BURST_STAGGER_MSEC]
+
+	# Ambient pad at a fresh timestamp must not seed _last_any_played_msec.
+	audio.advance_time(0.05)
+	if not audio.play_sfx(TactileAudio.DRONE_TENSION) or audio.last_stagger_msec != 0:
+		return "DRONE_TENSION should bypass burst stagger"
+	if not audio.play_sfx(TactileAudio.ORDER_BUY) or audio.last_stagger_msec != 0:
+		return "ambient pad polluted _last_any_played_msec: ORDER_BUY got stagger_ms=%d" % audio.last_stagger_msec
+
+	# Priority alarm at a fresh timestamp must not seed _last_any_played_msec.
+	audio.advance_time(0.05)
+	if not audio.play_sfx(TactileAudio.MARKET_BELL) or audio.last_stagger_msec != 0:
+		return "MARKET_BELL should bypass burst stagger"
+	if not audio.play_sfx(TactileAudio.ORDER_SELL) or audio.last_stagger_msec != 0:
+		return "priority sound polluted _last_any_played_msec: ORDER_SELL got stagger_ms=%d" % audio.last_stagger_msec
+	return "ok"
+
+
+func test_phasor_loop_continuity_and_lazy_docked_drone_synthesis() -> String:
+	var audio := TactileAudio.new()
+	var pads: Array[String] = [TactileAudio.DRONE_TENSION]
+	for sid in TactileAudio.STATION_AMBIENT_SOUNDS:
+		pads.append(sid)
+	for sid in pads:
+		var wav: AudioStreamWAV = audio.get_or_generate_waveform(sid)
+		if wav == null or wav.data.size() != 44100:
+			return "%s must be exactly 44100 bytes (1.0s 16-bit mono)" % sid
+		if wav.loop_mode != AudioStreamWAV.LOOP_FORWARD or wav.loop_end != 22050:
+			return "%s must loop forward over 22050 samples" % sid
+		var count: int = wav.data.size() / 2
+		var first_s: int = _sample_at(wav.data, 0)
+		var last_s: int = _sample_at(wav.data, count - 1)
+		var seam_delta: int = absi(first_s - last_s)
+		if seam_delta > 2500:
+			return "%s phasor loop seam discontinuity: first=%d last=%d delta=%d" % [sid, first_s, last_s, seam_delta]
+		if _pcm_rms(wav.data) < 1000.0:
+			return "%s phasor RMS too low: %.1f" % [sid, _pcm_rms(wav.data)]
+
+	# Verify docked startup skips eager DRONE_TENSION synthesis.
+	var packed: PackedScene = load("res://scenes/main.tscn")
+	var main: Variant = packed.instantiate()
+	main.start_new_run(42)
+	main._setup_audio()
+	var has_drone: bool = main.tactile_audio.cached_streams.has(TactileAudio.DRONE_TENSION)
+	var has_mars: bool = main.tactile_audio.cached_streams.has(TactileAudio.AMBIENT_MARS)
+	var stream_matches: bool = has_mars and main.drone_player.stream == main.tactile_audio.cached_streams[TactileAudio.AMBIENT_MARS]
+	main.free()
+	if has_drone:
+		return "docked startup must not eagerly synthesize DRONE_TENSION"
+	if not stream_matches:
+		return "docked startup at Mars should synthesize and bind AMBIENT_MARS"
+	return "ok"

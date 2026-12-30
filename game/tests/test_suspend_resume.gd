@@ -162,3 +162,64 @@ func test_resume_clears_banner_and_ticks_continue() -> String:
 	if lp.advance(FRAME) < 1:
 		return "sim should tick again after the player resumes"
 	return "ok"
+
+
+func test_pause_wake_stops_drone_without_restarting_until_resume() -> String:
+	var main: MainScene = load(MAIN_SCENE_PATH).instantiate()
+	main.start_new_run()
+	main._setup_audio()
+	var before: int = main.audio_rearm_count
+
+	main._notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	if main.audio_rearm_count != before + 1:
+		main.free()
+		return "pause wake should still increment audio_rearm_count"
+	if main.audio_driver.last_rearm_restart_drone:
+		main.free()
+		return "pause wake must not request restarting drone_player"
+	if main.drone_player.playing:
+		main.free()
+		return "pause wake must stop drone_player"
+
+	main._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	if main.audio_driver.last_rearm_restart_drone:
+		main.free()
+		return "focus-out wake must not request restarting drone_player"
+
+	main._notification(Node.NOTIFICATION_APPLICATION_RESUMED)
+	if main.audio_rearm_count != before + 3:
+		main.free()
+		return "resume wake should increment audio_rearm_count"
+	if not main.audio_driver.last_rearm_restart_drone:
+		main.free()
+		return "resume wake must restart drone_player"
+
+	main.loop.advance(30.0)
+	if not main.audio_driver.last_rearm_restart_drone:
+		main.free()
+		return "delta wake must restart drone_player"
+	main.free()
+
+	# Also verify live AudioStreamPlayer playback state inside the SceneTree.
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return "ok"
+	var host := Node.new()
+	var audio := TactileAudio.new()
+	var drv := AudioDriver.new()
+	var rc := RunController.new(null, 42)
+	tree.root.add_child(host)
+	drv.setup(host, audio, true)
+	drv.drone_player.play()
+	drv.rearm_audio(audio, rc, true, false)
+	var playing_after_pause: bool = drv.drone_player.playing
+	drv.rearm_audio(audio, rc, true, true)
+	var playing_after_resume: bool = drv.drone_player.playing
+	drv.release_players()
+	tree.root.remove_child(host)
+	host.free()
+	if playing_after_pause:
+		return "AudioDriver.rearm_audio(restart_drone=false) left drone_player playing"
+	if not playing_after_resume:
+		return "AudioDriver.rearm_audio(restart_drone=true) did not restart drone_player"
+	return "ok"

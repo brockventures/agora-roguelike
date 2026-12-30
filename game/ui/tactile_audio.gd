@@ -204,14 +204,16 @@ func play_sfx(sound_id: String, pitch_scale: float = 1.0, volume_offset_db: floa
 		return false
 	sound_last_played_msec[sound_id] = now_ms
 
-	# Stagger same-frame burst SFX so simultaneous attacks do not stack/clip
+	# Stagger same-frame burst SFX so simultaneous attacks do not stack/clip.
+	# Ambient pads and priority alarms bypass burst staggering and do not pollute the window.
 	var stagger_ms: int = 0
-	if now_ms >= _last_any_played_msec and (now_ms - _last_any_played_msec) < BURST_WINDOW_MSEC:
-		_burst_count = mini(_burst_count + 1, MAX_BURST_STAGGER)
-		stagger_ms = _burst_count * BURST_STAGGER_MSEC
-	else:
-		_burst_count = 0
-		_last_any_played_msec = now_ms
+	if not is_ambient_sound(sound_id) and not is_priority_sound(sound_id):
+		if now_ms >= _last_any_played_msec and (now_ms - _last_any_played_msec) < BURST_WINDOW_MSEC:
+			_burst_count = mini(_burst_count + 1, MAX_BURST_STAGGER)
+			stagger_ms = _burst_count * BURST_STAGGER_MSEC
+		else:
+			_burst_count = 0
+			_last_any_played_msec = now_ms
 	last_stagger_msec = stagger_ms
 
 	# Calculate volume in dB from bus linear volume + offset

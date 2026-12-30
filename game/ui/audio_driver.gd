@@ -15,6 +15,8 @@ var sfx_players: Array[AudioStreamPlayer] = []
 var drone_player: AudioStreamPlayer = null
 ## How many times audio has been re-armed after a wake (read by tests).
 var audio_rearm_count: int = 0
+## Whether the most recent rearm_audio() call requested restarting the drone (read by tests).
+var last_rearm_restart_drone: bool = true
 ## Per-voice bookkeeping for stealing: play order and whether it carries a priority sound.
 var _voice_order: Array[int] = []
 var _voice_priority: Array[bool] = []
@@ -24,8 +26,9 @@ var _last_ambient_dock: String = "__init__"
 
 ## Creates the pooled SFX players and tension/ambient drone player under `host`.
 ## Returns true when players were newly created (so the caller binds model signals
-## and triggers initial bus/ambient sync once).
-func setup(host: Node, tactile_audio: TactileAudio) -> bool:
+## and triggers initial bus/ambient sync once). Set `eager_drone` to false when the
+## caller will immediately select a station ambient pad via `sync_station_ambient(true)`.
+func setup(host: Node, tactile_audio: TactileAudio, eager_drone: bool = true) -> bool:
 	if tactile_audio == null or not sfx_players.is_empty():
 		return false
 	for i in SFX_POLYPHONY + PRIORITY_VOICES:
@@ -37,16 +40,18 @@ func setup(host: Node, tactile_audio: TactileAudio) -> bool:
 		_voice_priority.append(false)
 	drone_player = AudioStreamPlayer.new()
 	drone_player.name = "Drone"
-	drone_player.stream = tactile_audio.get_or_generate_waveform(TactileAudio.DRONE_TENSION)
+	if eager_drone:
+		drone_player.stream = tactile_audio.get_or_generate_waveform(TactileAudio.DRONE_TENSION)
 	drone_player.bus = bus_or_master(TactileAudio.BUS_AMBIENT)
 	host.add_child(drone_player)
 	return true
 
 
 ## Wake recovery: stop every player (flushing stale buffers and any stuck tone) and
-## restart the drone so the audio server gets fresh streams.
-func rearm_audio(tactile_audio: TactileAudio, controller: RunController, in_tree: bool) -> void:
+## restart the drone when requested so the audio server gets fresh streams.
+func rearm_audio(tactile_audio: TactileAudio, controller: RunController, in_tree: bool, restart_drone: bool = true) -> void:
 	audio_rearm_count += 1
+	last_rearm_restart_drone = restart_drone
 	for p in sfx_players:
 		if is_instance_valid(p):
 			p.stop()
@@ -56,7 +61,7 @@ func rearm_audio(tactile_audio: TactileAudio, controller: RunController, in_tree
 	if drone_player != null and is_instance_valid(drone_player):
 		drone_player.stop()
 		apply_drone(tactile_audio, current_ambient_volume_db(tactile_audio, controller))
-		if in_tree:
+		if in_tree and restart_drone:
 			drone_player.play()
 
 

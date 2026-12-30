@@ -1122,7 +1122,12 @@ func to_dict() -> Dictionary:
 # --- Audio (delegated to AudioDriver; headless-safe) ---
 
 func _setup_audio() -> void:
-	if not audio_driver.setup(self, tactile_audio):
+	var docked_at_station: bool = (
+		controller != null
+		and not controller.is_in_transit()
+		and TactileAudio.STATION_AMBIENT_PROFILES.has(controller.docked_at.strip_edges().to_lower())
+	)
+	if not audio_driver.setup(self, tactile_audio, not docked_at_station):
 		return
 	tactile_audio.sound_played.connect(_on_sound_played)
 	tactile_audio.bus_volume_changed.connect(_on_bus_volume_changed)
@@ -1135,14 +1140,14 @@ func _setup_audio() -> void:
 		drone_player.play()
 
 
-func _on_woke_from_sleep(_source: String) -> void:
-	rearm_audio()
+func _on_woke_from_sleep(source: String) -> void:
+	rearm_audio(source != "pause")
 
 
 ## Wake recovery: stop every player (flushing stale buffers and any stuck tone) and
-## restart the drone so the audio server gets fresh streams.
-func rearm_audio() -> void:
-	audio_driver.rearm_audio(tactile_audio, controller, is_inside_tree())
+## restart the drone (unless pausing/losing focus) so the audio server gets fresh streams.
+func rearm_audio(restart_drone: bool = true) -> void:
+	audio_driver.rearm_audio(tactile_audio, controller, is_inside_tree(), restart_drone)
 
 
 func _bus_or_master(bus_name: String) -> String:
@@ -1183,7 +1188,7 @@ func _on_sound_played(sound_id: String, bus: String, volume_db: float, pitch: fl
 	# (and pitch jitter) belongs on the player. Without the bus, keep the full dB.
 	var play_db: float = volume_db - (tactile_audio.get_bus_base_db(bus) if AudioServer.get_bus_index(bus) >= 0 else 0.0)
 	var stagger_ms: int = tactile_audio.last_stagger_msec
-	if stagger_ms > 0 and get_tree() != null:
+	if not priority and stagger_ms > 0 and get_tree() != null:
 		var epoch: int = audio_rearm_count
 		get_tree().create_timer(float(stagger_ms) / 1000.0).timeout.connect(func() -> void:
 			if not is_instance_valid(self) or epoch != audio_rearm_count or not is_inside_tree():
