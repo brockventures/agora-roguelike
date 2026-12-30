@@ -18,6 +18,8 @@ const ROW_PAD_H: float = 10.0
 const EDGE_PAD: float = 8.0
 const TRACK_H: float = 10.0
 const TRACK_GAP: float = 8.0
+const THUMB_W: float = 12.0
+const THUMB_H: float = 20.0
 const VALUE_W: float = 56.0
 const ZONE_MAX_W: float = 190.0
 const BIND_ZONE_MAX_W: float = 300.0
@@ -33,7 +35,7 @@ var _frame: HudKit.Plate = null
 var _title: Label = null
 var _cards: Array = []
 var _card_titles: Array = []
-## Pooled rows: each {"host", "label", "track", "fill", "value", "chip"}.
+## Pooled rows: each {"host", "label", "track", "fill", "thumb", "value", "chip"}.
 var _pref_rows: Array = []
 var _ctrl_rows: Array = []
 ## Footer buttons, in model order (RESET, CLOSE): each {"plate", "label", "index"}.
@@ -92,9 +94,11 @@ func _make_row(name: String) -> Dictionary:
 	var label: Label = _kit.label(host, name + "Label", HudTheme.ROLE_BODY, 16, HudTheme.BONE)
 	var track: HudKit.Plate = _kit.plate(host, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
 	var fill: HudKit.Plate = _kit.plate(host, Rect2(), HudTheme.TEAL_DARK)
+	var thumb: HudKit.Plate = _kit.plate(host, Rect2(), HudTheme.BONE, HudTheme.INK, 2.0)
+	thumb.name = name + "Thumb"
 	var value: Label = _kit.label(host, name + "Value", HudTheme.ROLE_READOUT, 16, HudTheme.BONE, HORIZONTAL_ALIGNMENT_RIGHT)
 	var chip: HudKit.Plate = _kit.tag(host, name + "Chip")
-	return {"host": host, "label": label, "track": track, "fill": fill, "value": value, "chip": chip}
+	return {"host": host, "label": label, "track": track, "fill": fill, "thumb": thumb, "value": value, "chip": chip}
 
 
 ## Row height at the current text scale: one body line plus padding, never below ROW_MIN_H.
@@ -354,11 +358,13 @@ func _place_row(r: Dictionary, part: Dictionary, rect: Rect2) -> void:
 	lab.size = Vector2(maxf(0.0, zone_x - 2.0 * EDGE_PAD), rh)
 	var track: HudKit.Plate = r["track"]
 	var fill: HudKit.Plate = r["fill"]
+	var thumb: HudKit.Plate = r["thumb"]
 	var value: Label = r["value"]
 	value.add_theme_color_override("font_color", text_col)
 	var chip: HudKit.Plate = r["chip"]
 	track.visible = kind == "slider"
 	fill.visible = kind == "slider"
+	thumb.visible = kind == "slider"
 	value.visible = false
 	chip.visible = false
 	var text: String = str(part["value"])
@@ -377,6 +383,12 @@ func _place_row(r: Dictionary, part: Dictionary, rect: Rect2) -> void:
 			fill.position = track.position + Vector2(2.0, 2.0)
 			fill.size = Vector2(maxf(0.0, (tw - 4.0) * frac), TRACK_H - 4.0)
 			fill.queue_redraw()
+			var thumb_w: float = minf(THUMB_W, tw)
+			var thumb_h: float = minf(THUMB_H, maxf(TRACK_H, rh - 4.0))
+			var thumb_span: float = maxf(0.0, tw - thumb_w)
+			thumb.position = Vector2(track.position.x + frac * thumb_span, (rh - thumb_h) * 0.5)
+			thumb.size = Vector2(thumb_w, thumb_h)
+			thumb.queue_redraw()
 		"choice":
 			_set_chip(chip, "‹ %s ›" % text, HudTheme.PAPER_DEEP, HudTheme.INK, zone_w, rw, rh)
 		"toggle":

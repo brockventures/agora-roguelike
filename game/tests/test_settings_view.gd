@@ -733,3 +733,98 @@ func test_rebind_conflict_swap_to_backspace_preserves_escape_on_m0_cancel() -> S
 	if not esc_still_bound:
 		return "KEY_ESCAPE missing from InputMap m0_cancel after applying swapped bindings"
 	return "ok"
+
+
+func test_controls_footer_hint_and_left_jump_to_preferences() -> String:
+	var m := _menu()
+	var prev_mode: int = InputRemap.active_mode
+	var first_action: int = _row_of(m, SettingsMenu.Row.ACTION)
+	var bad: Array[String] = []
+
+	# Preferences row keeps generic SET_HINT / SET_HINT_KB.
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	m.cursor = 0
+	if m.footer_text() != Loc.t("SET_HINT"):
+		bad.append("prefs GP footer got '%s'" % m.footer_text())
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	if m.footer_text() != Loc.t("SET_HINT_KB"):
+		bad.append("prefs KB footer got '%s'" % m.footer_text())
+
+	# Controls action row uses SET_HINT_BINDING / SET_HINT_BINDING_KB.
+	m.cursor = first_action + 1
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	if m.footer_text() != "D-pad move   A rebind   B or View back":
+		bad.append("controls GP footer got '%s'" % m.footer_text())
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	if m.footer_text() != "Arrows move   Enter rebind   Esc back":
+		bad.append("controls KB footer got '%s'" % m.footer_text())
+
+	# Listening still overrides binding hint.
+	m._activate()
+	if m.footer_text() != Loc.t("SET_LISTEN_HINT_KB"):
+		bad.append("listening KB footer got '%s'" % m.footer_text())
+	m.handle_event(_key_escape())
+
+	# Message line still overrides binding hint until cleared.
+	if m.footer_text() != Loc.t("SET_MSG_CANCELLED"):
+		bad.append("message footer got '%s'" % m.footer_text())
+	m.message = []
+
+	# Left via ui_left jumps from Controls back to Preferences (cursor 0).
+	var ui_left := InputEventAction.new()
+	ui_left.action = "ui_left"
+	ui_left.pressed = true
+	m.cursor = first_action + 2
+	m.handle_event(ui_left)
+	if m.cursor != 0:
+		bad.append("ui_left on Controls row jumped to %d, expected 0" % m.cursor)
+
+	# Left via m0_left jumps from Controls back to Preferences (cursor 0).
+	m.cursor = first_action + 3
+	m.handle_event(_m0_act(M0Loop.ACT_LEFT))
+	if m.cursor != 0:
+		bad.append("m0_left on Controls row jumped to %d, expected 0" % m.cursor)
+
+	# Right on Controls row stays on the Controls row without jumping.
+	m.cursor = first_action + 1
+	m.handle_event(_m0_act(M0Loop.ACT_RIGHT))
+	if m.cursor != first_action + 1:
+		bad.append("m0_right on Controls row moved cursor to %d" % m.cursor)
+
+	InputRemap.active_mode = prev_mode
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_alert_volume_slider_thumb_visible_moves_and_stays_in_track() -> String:
+	var m := _menu()
+	var v := _view(m, Vector2(1000.0, 560.0))
+	var vol_idx: int = _row_of(m, SettingsMenu.Row.ALERT_VOLUME)
+	var crt_idx: int = _row_of(m, SettingsMenu.Row.CRT)
+	var vol_row: Dictionary = v._pref_rows[vol_idx]
+	var crt_row: Dictionary = v._pref_rows[crt_idx]
+	var track: HudKit.Plate = vol_row["track"]
+	var thumb: HudKit.Plate = vol_row["thumb"]
+	var crt_thumb: HudKit.Plate = crt_row["thumb"]
+	var bad: Array[String] = []
+
+	if not thumb.visible:
+		bad.append("slider thumb must be visible on Alert volume row")
+	if crt_thumb.visible:
+		bad.append("slider thumb must be hidden on non-slider rows")
+	if thumb.size.x <= 0.0 or thumb.size.y <= track.size.y:
+		bad.append("slider thumb %s should be clearly taller than track %s" % [str(thumb.size), str(track.size)])
+	if thumb.border < 2.0 or HudTheme.contrast(thumb.fill, HudTheme.INK) < HudTheme.MIN_GRAPHIC_CONTRAST:
+		bad.append("slider thumb contrast/outline insufficient: border=%.1f fill=%s" % [thumb.border, str(thumb.fill)])
+
+	var xs: Array[float] = []
+	for frac in [0.0, 0.5, 1.0]:
+		m.set_alert_volume_fraction(frac)
+		v.refresh()
+		xs.append(thumb.position.x)
+		if thumb.position.x < track.position.x - 0.1 or thumb.position.x + thumb.size.x > track.position.x + track.size.x + 0.1:
+			bad.append("thumb at frac %.1f escapes track X [%.1f..%.1f]: [%.1f..%.1f]" % [frac, track.position.x, track.position.x + track.size.x, thumb.position.x, thumb.position.x + thumb.size.x])
+	if not (xs[0] < xs[1] and xs[1] < xs[2]):
+		bad.append("thumb X did not increase monotonically with volume: %s" % str(xs))
+
+	v.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

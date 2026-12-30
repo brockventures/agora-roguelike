@@ -136,7 +136,7 @@ func refresh_route_card(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	var iq: Dictionary = loop.cargo_insurance_quote(dest) if loop != null else {}
 	var edge: Dictionary = hud.best_route_edge(dest, str(plan.get("lane", "")))
 	var risk: Dictionary = Corridors.quote(controller, origin, dest, str(plan.get("lane", "")), escort_on)
-	if not HudKit.sig_changed(_sig, "route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, insure_on, iq, edge, Loc.current(), text_scale]):
+	if not HudKit.sig_changed(_sig, "route_card", [origin, dest, int(plan["rounds"]), toll, fuel_key, risk, escort_on, eq, insure_on, iq, edge, Loc.current(), text_scale, InputRemap.active_mode]):
 		return dirty
 	var tight: bool = text_scale > 1.0
 	var pad: float = 6.0 if tight else ROUTE_CARD_PAD
@@ -227,6 +227,7 @@ func _layout_route_card_pass(max_w: float, pad: float, tight: bool, origin: Stri
 	var market_w: float = 0.0
 	if market_on:
 		market_w = _fit_compact_line(market_line, tr("MAP_CARD_BLACK_MARKET") % ((Corridors.BPS - int(risk["perk_bps"])) / 100), inner_max)
+	var kb: bool = InputRemap.active_mode == InputRemap.InputMode.KEYBOARD_MOUSE
 	# Pre-departure security escort toggle (#228, #233, #250, #252).
 	var escort_line: Label = route_card["escort"]
 	var show_escort: bool = bool(eq.get("eligible", false))
@@ -234,7 +235,8 @@ func _layout_route_card_pass(max_w: float, pad: float, tight: bool, origin: Stri
 	var escort_w: float = 0.0
 	if show_escort:
 		var escort_cut_pct: int = int(round(Piracy.ESCORT_CUT * 100.0))
-		var escort_text: String = (tr("MAP_CARD_ESCORT_ON") if escort_on else tr("MAP_CARD_ESCORT_OFF")) % [int(eq.get("fee", 0)), escort_cut_pct]
+		var escort_key: String = ("MAP_CARD_ESCORT_ON_KB" if kb else "MAP_CARD_ESCORT_ON") if escort_on else ("MAP_CARD_ESCORT_OFF_KB" if kb else "MAP_CARD_ESCORT_OFF")
+		var escort_text: String = tr(escort_key) % [int(eq.get("fee", 0)), escort_cut_pct]
 		escort_w = _fit_compact_line(escort_line, escort_text, inner_max)
 		escort_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if escort_on else (HudTheme.INK if bool(eq.get("affordable", false)) else HudTheme.RUST_DARK))
 	# Pre-departure cargo insurance toggle (#266).
@@ -246,11 +248,11 @@ func _layout_route_card_pass(max_w: float, pad: float, tight: bool, origin: Stri
 		var ins_pct: int = int(iq.get("payout_bps", Hazards.INSURANCE_PAYOUT_BPS)) / 100
 		var ins_text: String
 		if bool(iq.get("waived", false)) and insure_on:
-			ins_text = tr("MAP_CARD_INSURE_WAIVED") % ins_pct
+			ins_text = tr("MAP_CARD_INSURE_WAIVED_KB" if kb else "MAP_CARD_INSURE_WAIVED") % ins_pct
 		elif insure_on:
-			ins_text = tr("MAP_CARD_INSURE_ON") % [int(iq.get("premium_cr", 0)), ins_pct]
+			ins_text = tr("MAP_CARD_INSURE_ON_KB" if kb else "MAP_CARD_INSURE_ON") % [int(iq.get("premium_cr", 0)), ins_pct]
 		else:
-			ins_text = tr("MAP_CARD_INSURE_OFF") % [int(iq.get("premium_cr", 0)), ins_pct]
+			ins_text = tr("MAP_CARD_INSURE_OFF_KB" if kb else "MAP_CARD_INSURE_OFF") % [int(iq.get("premium_cr", 0)), ins_pct]
 		insure_w = _fit_compact_line(insure_line, ins_text, inner_max)
 		insure_line.add_theme_color_override("font_color", HudTheme.TEAL_DARK if insure_on else (HudTheme.INK if bool(iq.get("affordable", false)) else HudTheme.RUST_DARK))
 	# An open alignment window halves the lane's hazard odds (data: hazard.aligned_bps).
@@ -408,6 +410,7 @@ func refresh_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 		controller.ships[0].get("hull_pct", 100) if (controller != null and not controller.ships.is_empty() and controller.ships[0] is Dictionary) else 100,
 		Loc.current(),
 		_kit.text_scale if _kit != null else 1.0,
+		InputRemap.active_mode,
 	]
 	if fast_key == _map_status_fast_key:
 		return
@@ -415,7 +418,7 @@ func refresh_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD
 	_map_status_eval_count += 1
 	var built: Dictionary = _build_map_status(controller, loop, hud)
 	var text: String = str(built["text"])
-	if not HudKit.sig_changed(_sig, "map_status", [text, Loc.current()]):
+	if not HudKit.sig_changed(_sig, "map_status", [text, Loc.current(), InputRemap.active_mode]):
 		return
 	map_label.text = text
 	var w: float = 460.0
@@ -461,13 +464,14 @@ func map_text(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> Strin
 func _build_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD) -> Dictionary:
 	var out: PackedStringArray = []
 	var hints: Dictionary = {}
+	var kb: bool = InputRemap.active_mode == InputRemap.InputMode.KEYBOARD_MOUSE
 	if controller.is_in_transit():
 		var info: Dictionary = controller.transit_info()
 		out.append(tr("MAP_TRANSIT") % [Loc.station(str(info["origin"])), Loc.station(str(info["destination"]))])
 		out.append(tr("MAP_TRANSIT_ETA") % Loc.rounds_text(int(info["eta_rounds"])))
 		var ob: Dictionary = loop.storm_delay_info() if loop != null else {}
 		if bool(ob.get("active", false)):
-			out.append(tr("MAP_OVERBURN_HINT") % [int(ob.get("fuel_units", 0)), int(ob.get("hull_pct", 0))])
+			out.append(tr("MAP_OVERBURN_HINT_KB" if kb else "MAP_OVERBURN_HINT") % [int(ob.get("fuel_units", 0)), int(ob.get("hull_pct", 0))])
 		return {"text": "\n".join(out), "lines": Array(out), "hints": hints}
 	out.append(tr("HUD_MAP_DOCKED") % Loc.station(controller.docked_at))
 	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
@@ -492,10 +496,10 @@ func _build_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD)
 	var tow: Dictionary = loop.distress_tow_state()
 	if bool(tow.get("eligible", false)):
 		hints["tow"] = out.size()
-		out.append(tr("MAP_TOW_HINT") % [int(tow.get("fee_cr", 0)), int(tow.get("fuel_units", 0))])
+		out.append(tr("MAP_TOW_HINT_KB" if kb else "MAP_TOW_HINT") % [int(tow.get("fee_cr", 0)), int(tow.get("fuel_units", 0))])
 	if controller.doomsday != null and controller.doomsday.stage >= DoomsdayClock.Stage.UNSTABLE:
 		var trib: Dictionary = loop.tribute_state()
 		if bool(trib.get("ok", false)):
 			hints["tribute"] = out.size()
-			out.append(tr("MAP_TRIBUTE_HINT") % [int(trib.get("amount_cr", 0)), int(trib.get("ticks_gain", 0))])
+			out.append(tr("MAP_TRIBUTE_HINT_KB" if kb else "MAP_TRIBUTE_HINT") % [int(trib.get("amount_cr", 0)), int(trib.get("ticks_gain", 0))])
 	return {"text": "\n".join(out), "lines": Array(out), "hints": hints}

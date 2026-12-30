@@ -719,3 +719,55 @@ func test_hulls_regimes_mandates_wingmen_reasons_and_w29_copy() -> String:
 	scene.free()
 	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok" if problems.is_empty() else "; ".join(PackedStringArray(problems))
+
+
+func test_mode_gated_hotkey_hint_pairs_and_settings_binding_hints() -> String:
+	var rows := csv_rows()
+	var problems: Array[String] = []
+	var want_exact: Dictionary = {
+		"SET_HINT_BINDING": "D-pad move   A rebind   B or View back",
+		"SET_HINT_BINDING_KB": "Arrows move   Enter rebind   Esc back",
+		"FLEET_BTN_SHORT_OPEN": "SHORT",
+		"FLEET_BTN_SHORT_OPEN_KB": "SHORT (J)",
+		"FLEET_BTN_SHORT_COVER": "COVER",
+		"FLEET_BTN_SHORT_COVER_KB": "COVER (Z)",
+		"FLEET_BTN_HULL_SELECT": "SELECT",
+		"FLEET_BTN_HULL_SELECT_KB": "SELECT (B)",
+		"FLEET_BTN_HULL_UNLOCK": "UNLOCK %d",
+		"FLEET_BTN_HULL_UNLOCK_KB": "UNLOCK %d (Y)",
+		"SIDE_SHORT_OPEN": "SHORT %d · PNL %s CR",
+		"SIDE_SHORT_OPEN_KB": "SHORT %d · PNL %s CR · Z COVER",
+		"SIDE_SHORT_READY": "SHORT %s · MARGIN %s CR",
+		"SIDE_SHORT_READY_KB": "SHORT %s (J) · MARGIN %s CR",
+		"SIDE_COUNTER_SHORT": "SHORT WINDOW OPEN",
+		"SIDE_COUNTER_SHORT_KB": "SHORT WINDOW OPEN (J)",
+		"MAP_CARD_ESCORT_ON": "ESCORT ON · -%d CR (-%d%%)",
+		"MAP_CARD_ESCORT_ON_KB": "ESCORT ON · -%d CR (-%d%% · V)",
+		"MAP_CARD_ESCORT_OFF": "ESCORT OFF · %d CR (-%d%%)",
+		"MAP_CARD_ESCORT_OFF_KB": "ESCORT OFF · %d CR (-%d%% · V)",
+		"MAP_CARD_INSURE_ON": "INSURE ON · -%d CR (%d%%)",
+		"MAP_CARD_INSURE_ON_KB": "INSURE ON · -%d CR (%d%% · I)",
+		"MAP_CARD_INSURE_OFF": "INSURE OFF · %d CR (%d%%)",
+		"MAP_CARD_INSURE_OFF_KB": "INSURE OFF · %d CR (%d%% · I)",
+		"MAP_CARD_INSURE_WAIVED": "INSURE ON · FREE (%d%%)",
+		"MAP_CARD_INSURE_WAIVED_KB": "INSURE ON · FREE (%d%% · I)",
+		"MAP_TOW_HINT": "Ceres Tow (-%d CR, +%d FUEL)",
+		"MAP_TOW_HINT_KB": "U: Ceres Tow (-%d CR, +%d FUEL)",
+		"MAP_TRIBUTE_HINT": "Sol Tribute (-%d CR, +%d ticks)",
+		"MAP_TRIBUTE_HINT_KB": "T: Sol Tribute (-%d CR, +%d ticks)",
+		"MAP_OVERBURN_HINT": "Overburn (-%d FUEL / -%d%% hull)",
+		"MAP_OVERBURN_HINT_KB": "O: Overburn (-%d FUEL / -%d%% hull)",
+	}
+	var bad_tokens: Array[String] = ["(B)", "(Y)", "(J)", "(Z)", "(V)", "(I)", "· V)", "· I)", "Z COVER", "U:", "T:", "O:"]
+	Loc.set_locale(Loc.LOCALE_EN)
+	for k in want_exact:
+		var want: String = str(want_exact[k])
+		if str(rows.get(k, "")) != want:
+			problems.append("CSV %s is '%s', expected '%s'" % [k, str(rows.get(k, "")), want])
+		if Loc.t(k) != want:
+			problems.append("compiled %s is '%s', expected '%s'" % [k, Loc.t(k), want])
+		if not k.ends_with("_KB"):
+			for tok in bad_tokens:
+				if want.contains(tok):
+					problems.append("gamepad-safe key %s still contains KB token '%s'" % [k, tok])
+	return "ok" if problems.is_empty() else "; ".join(PackedStringArray(problems))

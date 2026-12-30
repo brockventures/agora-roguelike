@@ -205,6 +205,9 @@ func footer_text() -> String:
 		return Loc.t("SET_LISTEN_HINT_KB" if kb else "SET_LISTEN_HINT")
 	if not message.is_empty():
 		return Loc.t(str(message[0])) % message.slice(1)
+	var all: Array = rows()
+	if cursor >= 0 and cursor < all.size() and int(all[cursor]["kind"]) == Row.ACTION:
+		return Loc.t("SET_HINT_BINDING_KB" if kb else "SET_HINT_BINDING")
 	return Loc.t("SET_HINT_KB" if kb else "SET_HINT")
 
 
@@ -370,6 +373,12 @@ func _change(dir: int) -> void:
 			settings.set_reduced_motion(not settings.reduced_motion)
 		Row.TUTORIAL:
 			set_tutorial(not settings.tutorial_enabled)
+		Row.ACTION:
+			if dir < 0:
+				cursor = 0
+				_clear_reset_confirm()
+				_play_sfx(TactileAudio.NAV_TICK)
+			return
 		Row.RESET:
 			if dir > 0 and cursor + 1 < rows().size():
 				cursor += 1

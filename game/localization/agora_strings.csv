@@ -17,14 +17,14 @@ HUD_TRANSIT,"IN TRANSIT to %s, ETA %s"
 ROUNDS_ONE,1 round
 ROUNDS_MANY,%d rounds
 MAP_PICK,"LT/RT pick a destination, then A departs."
-MAP_ROUTE,"Route to %s: %s. A departs."
+MAP_ROUTE,Route to %s: %s. A departs.
 MAP_ROUTE_TOLL,"Route to %s: %s, belt toll %d CR. A departs."
 MAP_TRANSIT,SOL TACTICAL MAP   in transit: %s -> %s
-MAP_TRANSIT_ETA,"ETA %s. No trading until you dock."
+MAP_TRANSIT_ETA,ETA %s. No trading until you dock.
 MAP_SHIP_TAG,YOU
 DEPART_IN_TRANSIT,Already under way.
 DEPART_SAME_STATION,You are docked here. Pick another station.
-DEPART_NO_TOLL,"Cannot pay the %d CR belt toll."
+DEPART_NO_TOLL,Cannot pay the %d CR belt toll.
 DEPART_NO_ROUTE,No route to that station.
 DEPART_REFUSED,Cannot depart right now.
 DEPART_NO_FUEL,"Cannot fuel the trip: %d FUEL burned, %d to buy, %d CR needed."
@@ -43,7 +43,7 @@ SIDE_FILLED,FILLED %s %d @ %.1f%s%s
 SIDE_FILLED_VS,  vs %s
 SIDE_FILLED_FEE,  fee %d
 BOARD_TITLE,QUOTE BOARD
-BOARD_HINT,"R-STICK commodity   D-PAD ladder/qty   B back"
+BOARD_HINT,R-STICK commodity   D-PAD ladder/qty   B back
 CH11_TITLE,CHAPTER 11
 CH11_INSOLVENT,Insolvent: debt %s exceeds liquidation value %s.
 CRISIS_DURATION,DURATION  %s (until round %d)
@@ -122,7 +122,7 @@ HL_STAGE,SOL EMERGENCY: Stage escalated to %s
 HL_COLLAPSE,SOVEREIGN DEFAULT: Sol System asset seizure initiated. Run collapsed.
 HL_MARGIN_CALL,MARGIN CALL: %d CR drained from your account
 REJ_NOT_DOCKED,Not docked at %s
-REJ_IN_TRANSIT,"In transit to %s: no trading until you dock"
+REJ_IN_TRANSIT,In transit to %s: no trading until you dock
 REJ_THIS_STATION,this station
 REJ_INSUFFICIENT_CR,Not enough CR
 REJ_INSUFFICIENT_CARGO,Not enough cargo to sell
@@ -138,7 +138,7 @@ MAKER_SOL_CENTRAL,SOL CENTRAL
 MAKERTAG_ARES_HEAVY,ARES
 MAKERTAG_TITAN_CRYO_HYDRO,TITAN
 MAKERTAG_SOL_CENTRAL,SOL
-TAG_PIPELINE_ASK,"PIPELINE +%s%% ASK"
+TAG_PIPELINE_ASK,PIPELINE +%s%% ASK
 TAG_PIPELINE_YOURS,PIPELINE (YOURS)
 TAG_TOLL,DOCKING TOLL %d CR
 TAG_TOLL_EXEMPT,DOCKING TOLL EXEMPT
@@ -146,40 +146,40 @@ TAG_SQUEEZE,SQUEEZE +%d%%
 TAG_HOARD,HOARDED
 TAG_CORNER,CORNER +%d%%
 TAG_RELEASE,RELEASE -%d%%
-HL_TITAN_HOARD,"%s is buying up %s at %s: books thinning"
+HL_TITAN_HOARD,%s is buying up %s at %s: books thinning
 HL_TITAN_CORNER,"%s has cornered %s at %s: price up %d%%, books thin"
 HL_TITAN_RELEASE,"%s releases its %s hoard at %s: price down %d%%, books flooding"
-HL_TITAN_SPOIL,"%s: %d units of hoarded %s spoiled in storage"
+HL_TITAN_SPOIL,%s: %d units of hoarded %s spoiled in storage
 TAG_AUCTION,AUCTION
 HL_SOL_OPEN,"%s opens a call auction for %s at %s: reference %d CR, closes round %d"
 HL_SOL_QUEUED,"%s %d %s queued for the %s auction, limit %d CR"
-HL_SOL_CLEAR,"%s auction clears %s at %d CR (reference %d CR): %d units traded"
+HL_SOL_CLEAR,%s auction clears %s at %d CR (reference %d CR): %d units traded
 HL_SOL_LAPSE,"%s auction: %d %s unfilled, limit outside the %d CR price"
 HL_SOL_NOCROSS,"%s auction: no cross for %s, %d units lapsed"
-HL_SOL_WITHDRAWN,"%s: %d auction orders withdrawn"
-SIDE_AUCTION,"AUCTION %s: CLOSES RD %d"
-SIDE_AUCTION_IND,"INDICATIVE %d CR  REF %d  %+d%%"
-SIDE_AUCTION_NONE,"NO CROSS YET  REF %d CR"
-SIDE_AUCTION_HIDDEN,"INDICATIVE HIDDEN  REF %d CR"
-SIDE_AUCTION_ORDER,"QUEUED %s %d @ %d"
-SIDE_AUCTION_ORDER_MISS,"QUEUED %s %d @ %d: MISSES"
-SIDE_AUCTION_HINT,"B WITHDRAWS"
+HL_SOL_WITHDRAWN,%s: %d auction orders withdrawn
+SIDE_AUCTION,AUCTION %s: CLOSES RD %d
+SIDE_AUCTION_IND,INDICATIVE %d CR  REF %d  %+d%%
+SIDE_AUCTION_NONE,NO CROSS YET  REF %d CR
+SIDE_AUCTION_HIDDEN,INDICATIVE HIDDEN  REF %d CR
+SIDE_AUCTION_ORDER,QUEUED %s %d @ %d
+SIDE_AUCTION_ORDER_MISS,QUEUED %s %d @ %d: MISSES
+SIDE_AUCTION_HINT,B WITHDRAWS
 HL_DISTRESS,"%s is in distress: %d shares go to sealed bids, reserve %d CR each, up to %d a round"
-HL_SHARES_BOUGHT,"You buy %d %s shares at %d CR each: %d of %d held"
-HL_SHARES_SOLD,"%s sells %d shares to %s at %d CR each"
-HL_SHARES_REFUSED,"Shares refused: %s"
+HL_SHARES_BOUGHT,You buy %d %s shares at %d CR each: %d of %d held
+HL_SHARES_SOLD,%s sells %d shares to %s at %d CR each
+HL_SHARES_REFUSED,Shares refused: %s
 HL_BID_PLACED,"Bid placed: %d %s shares, up to %d CR each (reserve %d). The lot clears at the round boundary, one price for every winner"
-HL_AUCTION_CLEARED,"%s auction clears: %d shares at %d CR each (reserve %d)"
+HL_AUCTION_CLEARED,%s auction clears: %d shares at %d CR each (reserve %d)
 HL_AUCTION_FORCED,"%s forced sale clears: %d shares at %d CR each, no reserve"
-HL_CONTROL_LOST,"%s sells down and loses control of %s"
-HL_RIVAL_BANKRUPT,"%s is insolvent and liquidates: %d baron shares go to forced auction"
+HL_CONTROL_LOST,%s sells down and loses control of %s
+HL_RIVAL_BANKRUPT,%s is insolvent and liquidates: %d baron shares go to forced auction
 HL_TAKEOVER,"You take over %s: %d CR treasury absorbed, %d CR debt assumed"
 HL_TAKEOVER_FORCED,"%s: the debt you assumed sinks your corp, Chapter 11 follows"
-HL_TAKEOVER_OTHER,"%s is taken over by %s"
+HL_TAKEOVER_OTHER,%s is taken over by %s
 HL_BANKRUPT_PLAYER,"%s is bankrupt: assets sold for %d CR against %d CR owed, you recover %d CR and take the company"
 HL_BANKRUPT_OTHER,"%s is bankrupt: assets sold for %d CR against %d CR owed, %s takes the company"
 HL_BANKRUPT_NONE,"%s is bankrupt: assets sold for %d CR against %d CR owed, reorganized under new management"
-HL_FORFEIT,"Chapter 11: %s reverts to its own management"
+HL_FORFEIT,Chapter 11: %s reverts to its own management
 SHARES_REASON_NO_OFFER,no shares on offer
 SHARES_REASON_NO_CR,not enough CR
 SHARES_REASON_WOULD_BANKRUPT,the purchase would leave you insolvent
@@ -201,10 +201,10 @@ SIDE_HELD_BY,HELD BY %s
 SIDE_DISTRESS,"DISTRESS LOT: %d SHARES, RESERVE %d CR"
 SIDE_FORCED,"FORCED SALE: %d SHARES, NO RESERVE"
 SIDE_YOUR_VALUE,YOUR VALUE %d CR A SHARE
-SIDE_YOUR_VALUE_BID,"YOUR VALUE %d CR. BID %d SHARES UP TO %d CR"
+SIDE_YOUR_VALUE_BID,YOUR VALUE %d CR. BID %d SHARES UP TO %d CR
 SIDE_LAST_CLEAR,LAST CLEAR %d CR (%d SHARES)
 SIDE_STAKE,%s HOLDS %d SHARES (%d%%)
-SIDE_RECAPTURE,"BUY BACK AT %d CR A SHARE"
+SIDE_RECAPTURE,BUY BACK AT %d CR A SHARE
 SIDE_BID_HINT,%s / %s: BID VALUE (PRESS AGAIN)
 SIDE_FLEET_CASH,FLEET CASH/DEBT: %s
 SIDE_FLEET_STRAIN,"%s INSOLVENT: %d CR VS %d DEBT, %d RDS LEFT"
@@ -214,14 +214,14 @@ SIDE_INSOLVENT,INSOLVENT RD %d OF %d
 SIDE_SHARES_HELD,YOU HOLD %d OF %d SHARES
 SIDE_SHARES_HINT,%s / %s BUYS THE LOT
 HL_CORNER,"%s is cornered on %s: %d units of cover from stock, %d CR bought at the squeeze"
-HL_CORNER_UNPAID,"%s cannot pay for its cover: %d CR added to its debt"
-HL_CORNER_END,"%s: the %s corner ends"
+HL_CORNER_UNPAID,%s cannot pay for its cover: %d CR added to its debt
+HL_CORNER_END,%s: the %s corner ends
 HL_LEVER_MARGIN,"%s margin call: %d units sold at a haircut for %d CR, %d CR written off as debt"
 HL_CREDIT_OPEN,"%s takes your credit line: %d CR at %d%%, %d CR due round %d"
-HL_CREDIT_REPAID,"%s repays your credit line: %d CR"
+HL_CREDIT_REPAID,%s repays your credit line: %d CR
 HL_CREDIT_DEFAULT,"%s defaults on your credit line: %d CR added to its debt, your claim"
-HL_CREDIT_REFUSED,"Credit line refused: %s"
-HL_TENDER_BOUGHT,"You tender for %d %s shares at %d CR each: %d of %d held"
+HL_CREDIT_REFUSED,Credit line refused: %s
+HL_TENDER_BOUGHT,You tender for %d %s shares at %d CR each: %d of %d held
 TAG_CORNERED,CORNERED +%d%%
 TAG_FORCED_SALE,FORCED SALE -%d%%
 TAG_SELL_PRESSURE,SELL PRESSURE -%d%%
@@ -231,14 +231,14 @@ SIDE_CORNER_HOLD,"CORNER %s: HOLD %d, HAVE %d"
 TAG_MARGIN,MARGIN PRESSURE
 TAG_MARGIN_FORCED,FORCED SALE
 SIDE_MARGIN,"COLLATERAL %d%%, CALL BELOW %d%%"
-SIDE_PRESSURE,"%s PRESSURE -%d%%"
+SIDE_PRESSURE,%s PRESSURE -%d%%
 TAG_CREDIT,CREDIT LINE
 TAG_CREDIT_OFFER,CREDIT LINE OFFER
 SIDE_CREDIT_OPEN,"OWES YOU %d CR, DUE RD %d"
 SIDE_CREDIT_OFFER,"%d CR @ %d%%, DUE IN %d RDS"
 SIDE_CREDIT_HINT,%s / %s EXTENDS THE LINE
 TAG_TENDER,TENDER OFFER
-SIDE_TENDER,"TENDER: %d SHARES @ %d CR"
+SIDE_TENDER,TENDER: %d SHARES @ %d CR
 HL_ARES_OFFER,"%s posts a defense contract: %d %s to %s within %d rounds, %d CR"
 HL_ARES_ACCEPTED,"%s: defense contract taken, %d %s due by round %d"
 HL_ARES_DECLINED,%s: defense contract declined
@@ -246,11 +246,11 @@ HL_ARES_DELIVERED,"%s: %d %s delivered, %d CR paid"
 HL_ARES_SQUEEZE,"%s squeezes %s %s: price up %d%%, books thin"
 HL_ARES_MISSED,"%s: defense contract defaulted, %d CR penalty added to your debt"
 HL_ARES_RETALIATION,%s: the default penalty leaves you insolvent
-CONTRACT_BODY,"Deliver %d %s to %s by round %d."
+CONTRACT_BODY,Deliver %d %s to %s by round %d.
 CONTRACT_PAY,"Pays %s CR a unit, %s CR in all, on delivery."
 CONTRACT_PENALTY,Miss it and %s CR joins your debt.
 CONTRACT_SQUEEZE,"In the last %d rounds, carrying under %d %s lets the baron hike ask prices up to +%d%%."
-SIDE_CONTRACT,"CONTRACT %d %s by rd %d"
+SIDE_CONTRACT,CONTRACT %d %s by rd %d
 MAP_CONTRACT,"Contract: %d %s to %s, due round %d."
 STATION_EARTH,Kennedy Elevator
 STATION_MARS,Arcadia Foundries
@@ -446,7 +446,7 @@ MAP_DOCKED_TAG,%s · DOCKED
 HUD_ACT_CONTINUE,Continue
 MONO_EYEBROW,MONOPOLY
 MONO_TITLE,EVERY BARON IS YOURS
-MONO_BODY,"Every sector baron and station answers to you. The Sol System Rescue Project is the last step. Phase 1 is built at %s."
+MONO_BODY,Every sector baron and station answers to you. The Sol System Rescue Project is the last step. Phase 1 is built at %s.
 MONO_HELD,BARONS HELD
 MONO_HELD_VALUE,%d of %d
 MONO_SEVERANCE,SEVERANCE IF THE CORP ENDS
@@ -458,8 +458,8 @@ MAKER_EMBER_HAULAGE,EMBER HAULAGE
 MAKERTAG_KESSLER_FREIGHT,KESSLER
 MAKERTAG_BLACKWATER_LINES,BLACKWATER
 MAKERTAG_EMBER_HAULAGE,EMBER
-HL_RIVAL_REACT,"%s answers your departure from %s: %d %s bound for %s"
-HL_RIVAL_DEPART,"%s loads %d %s at %s for %s"
+HL_RIVAL_REACT,%s answers your departure from %s: %d %s bound for %s
+HL_RIVAL_DEPART,%s loads %d %s at %s for %s
 HL_RIVAL_SELL,"%s dumps %d %s at %s, avg %d CR"
 TAG_RIVAL_BOUGHT,%s BOUGHT %d
 TAG_RIVAL_SOLD,%s SOLD %d
@@ -517,22 +517,22 @@ MAP_CARD_FUEL_HEDGED,FUEL HEDGE: -%d%% burn
 HL_RAID_PAID,RAID: pirates board your ship and take a %d CR ransom
 HL_RAID_TAKEN,RAID: pirates board your ship and seize %d %s
 HL_RAID_SPARED,RAID: pirates board your ship but find nothing left worth taking
-HL_CORRIDOR_DELAY,"STORM on the %s -> %s lane: arrival pushed back %d rounds"
-HL_CORRIDOR_DELAY_ONE,"STORM on the %s -> %s lane: arrival pushed back %d round"
+HL_CORRIDOR_DELAY,STORM on the %s -> %s lane: arrival pushed back %d rounds
+HL_CORRIDOR_DELAY_ONE,STORM on the %s -> %s lane: arrival pushed back %d round
 HL_CORRIDOR_LOSS,HULL BREACH: %d units of cargo lost
 HL_CORRIDOR_HELD,HULL BREACH: the hold was sealed in time
 MAP_CARD_RISK,PIRACY %d%% · HAZARD %d%%
 MAP_CARD_BLACK_MARKET,BLACK MARKET: -%d%% piracy
 MAP_CARD_ALIGNED,ALIGNED: -%d%% hazard
 MAP_CARD_SMUGGLE,%s: NO BELT TOLL
-MAP_ROUTE_LANE,"Route to %s via %s: %s. A departs."
+MAP_ROUTE_LANE,Route to %s via %s: %s. A departs.
 LANE_DARK_RUN_NAME,Dark Run
 HL_RESCUE_OPEN,"Sol System Rescue Project open: build the Stabilizer in %d phases. Phase 1, %s, is at %s"
-HL_RESCUE_DELIVER,"Stabilizer: %d units delivered at %s for %d CR"
-HL_RESCUE_PHASE,"Stabilizer phase %d of %d complete. Next: %s at %s"
+HL_RESCUE_DELIVER,Stabilizer: %d units delivered at %s for %d CR
+HL_RESCUE_PHASE,Stabilizer phase %d of %d complete. Next: %s at %s
 HL_RESCUE_FIELD,Stabilizer field up: doomsday clock at %d%% speed
-HL_RESCUE_DONE,"SOL SYSTEM RESCUED in round %d with %d rounds of clock to spare"
-HL_RESCUE_REFUSED,"Delivery refused: %s"
+HL_RESCUE_DONE,SOL SYSTEM RESCUED in round %d with %d rounds of clock to spare
+HL_RESCUE_REFUSED,Delivery refused: %s
 RESCUE_REASON_NOT_OPEN,the Rescue Project is not open
 RESCUE_REASON_WRONG_SITE,this is not the build site
 RESCUE_REASON_NO_CARGO,your hold has nothing the phase needs
@@ -642,17 +642,17 @@ POLICY_ROLLUP_MANDATE_DESC,Board pre-approves the deal. Control stake trimmed by
 SUM_CAUSE_DEMO_LIMIT,Next Fest demo run limit reached (3 Quarters / 90 Rounds)
 DEMO_SUM_EYEBROW,STEAM NEXT FEST DEMO
 DEMO_SUM_TITLE,DEMO COMPLETE · 3 QUARTERS SURVIVED
-DEMO_COMPLETE_BODY,"You have reached the end of the 3-quarter Steam Next Fest demo window. One corp is close to owning the entire Sol System."
+DEMO_COMPLETE_BODY,You have reached the end of the 3-quarter Steam Next Fest demo window. One corp is close to owning the entire Sol System.
 DEMO_WISHLIST_PROMPT,Wishlist Short the Sun on Steam to unlock the full 120-round campaign and Sol Rescue.
 SUM_CAUSE_NATIONALIZED,Nationalized by Sol System Government
 SUM_CAUSE_SOVEREIGN_BUYOUT,Sovereign Buyout: Sol State Privatized
 SOVEREIGN_DECREE_TITLE,EMERGENCY SOVEREIGN EXPROPRIATION DECREE
-SOVEREIGN_DECREE_BODY,"The dying Sol System Government has issued an executive seizure order to nationalize the corporation and confiscate all monopoly assets."
+SOVEREIGN_DECREE_BODY,The dying Sol System Government has issued an executive seizure order to nationalize the corporation and confiscate all monopoly assets.
 SOVEREIGN_SEIZURE_TIMER,SEIZURE COUNTDOWN
 SOVEREIGN_ROUNDS_LEFT,%d ROUNDS REMAINING
 SOVEREIGN_ROUNDS_ONE,%d ROUND REMAINING
 SUM_SEV_SOVEREIGN,Sovereign Buyout Bonus
-HL_SOVEREIGN_DECREE,"EMERGENCY DECREE: Sol System Government orders expropriation of all corporate assets!"
+HL_SOVEREIGN_DECREE,EMERGENCY DECREE: Sol System Government orders expropriation of all corporate assets!
 SOVEREIGN_DECREE_EYEBROW,SOL SYSTEM CRISIS · EMERGENCY ASSET SEIZURE
 SOVEREIGN_ACT_BRIBE,CABINET BRIBE
 SOVEREIGN_ACT_DEBT_CHOKE,SOVEREIGN DEBT CHOKE
@@ -664,16 +664,16 @@ SOVEREIGN_BRANCH_BUYOUT,PRIVATIZATION
 SOVEREIGN_BRANCH_STAND_DOWN,CLOCK
 SOVEREIGN_TAG_DEBT,%s DEBT · %s CR
 SOVEREIGN_TAG_RESUME,RESUME CLOCK
-SOVEREIGN_DESC_BRIBE,"Pay off corrupt Sol Cabinet ministers (%s CR) to withdraw the nationalization decree."
-SOVEREIGN_DESC_DEBT_CHOKE,"Use %s CR in corporate debt with %s CR restructuring capital to force Sol Treasury capitulation."
-SOVEREIGN_DESC_PRIVATIZE,"Execute an outright hostile buyout (%s CR) of the Sol System Government to privatize the state."
-SOVEREIGN_DESC_DISMISS,"Close the decree overlay temporarily to raise credits and debt. Seizure timer keeps ticking."
+SOVEREIGN_DESC_BRIBE,Pay off corrupt Sol Cabinet ministers (%s CR) to withdraw the nationalization decree.
+SOVEREIGN_DESC_DEBT_CHOKE,Use %s CR in corporate debt with %s CR restructuring capital to force Sol Treasury capitulation.
+SOVEREIGN_DESC_PRIVATIZE,Execute an outright hostile buyout (%s CR) of the Sol System Government to privatize the state.
+SOVEREIGN_DESC_DISMISS,Close the decree overlay temporarily to raise credits and debt. Seizure timer keeps ticking.
 HUD_ACT_EXECUTE,EXECUTE
 HUD_ACT_LOCKED,LOCKED
 HUD_ACT_DISMISS,DISMISS
-HL_SOVEREIGN_BRIBED,"DECREE REVOKED: Sol Cabinet bought off. Nationalization proceedings terminated."
-HL_SOVEREIGN_DEBT_CHOKED,"DECREE WITHDRAWN: Sol Treasury buckles under your corporate debt."
-HL_SOVEREIGN_PRIVATIZED,"STATE PRIVATIZED: Sol System Government acquired as a wholly owned corporate subsidiary!"
+HL_SOVEREIGN_BRIBED,DECREE REVOKED: Sol Cabinet bought off. Nationalization proceedings terminated.
+HL_SOVEREIGN_DEBT_CHOKED,DECREE WITHDRAWN: Sol Treasury buckles under your corporate debt.
+HL_SOVEREIGN_PRIVATIZED,STATE PRIVATIZED: Sol System Government acquired as a wholly owned corporate subsidiary!
 TITLE_WORDMARK,SHORT THE SUN
 TITLE_SUBTITLE,SOL EXCHANGE
 TITLE_NEW,New Run
@@ -687,12 +687,12 @@ ONB_CHK_TODO,[ ] %d. %s
 ONB_CHK_1,Buy MACHINERY at Arcadia Foundries
 ONB_CHK_2,Depart for Agora Station or Kennedy Elevator
 ONB_CHK_3,Execute profitable trade fill
-HL_RIVAL_PRESS_TIP,"Press tip: %s is clearing manifests at %s to sail next round"
-TITLE_CAPTURE,"REGULATORY CAPTURE: %d%% (%d/%d CONSULTANTS ON RETAINER)"
-COMM_HEARING_EYEBROW,"MINISTRY OF COMMERCE · SKELETONS: %d · CAPTURE: %d%%"
+HL_RIVAL_PRESS_TIP,Press tip: %s is clearing manifests at %s to sail next round
+TITLE_CAPTURE,REGULATORY CAPTURE: %d%% (%d/%d CONSULTANTS ON RETAINER)
+COMM_HEARING_EYEBROW,MINISTRY OF COMMERCE · SKELETONS: %d · CAPTURE: %d%%
 COMM_HEARING_TITLE,EMERGENCY DISSOLUTION HEARING
-COMM_HEARING_BODY,"The Sol System Commerce Commission commends your rescue of the sun and dissolves your corporation. Spend a Skeleton to put a Commissioner on private retainer."
-COMM_TRUE_EYEBROW,"SUN PRIVATIZATION ACT · REGULATORY CAPTURE 100%"
+COMM_HEARING_BODY,The Sol System Commerce Commission commends your rescue of the sun and dissolves your corporation. Spend a Skeleton to put a Commissioner on private retainer.
+COMM_TRUE_EYEBROW,SUN PRIVATIZATION ACT · REGULATORY CAPTURE 100%
 COMM_TRUE_TITLE,DISSOLUTION VOTE DEFEATED: $SOL LISTED
 COMM_TRUE_BODY,"All five Commissioners vote as a bloc as retained consultants. Sol's sovereign debt is swapped for equity in the Sun itself, now trading exclusively as $SOL."
 COMM_CAPTURE_KEY,REGULATORY CAPTURE
@@ -708,19 +708,19 @@ COMM_TAG_LOCKED_MANY,NEED %d SKELETONS
 COMM_ACT_RETAIN,Retain
 COMM_NAME_ENFORCEMENT,Commissioner Okafor
 COMM_PORTFOLIO_ENFORCEMENT,Enforcement
-COMM_DESC_ENFORCEMENT,"Delays Doomsday Stage 1 (UNSTABLE) threshold from 75% to 70% of clock."
+COMM_DESC_ENFORCEMENT,Delays Doomsday Stage 1 (UNSTABLE) threshold from 75% to 70% of clock.
 COMM_NAME_CUSTOMS,Commissioner Halvorsen
 COMM_PORTFOLIO_CUSTOMS,Customs & Transit
 COMM_DESC_CUSTOMS,"Waives the first toll each corporation pays, belt or docking, whichever comes first."
 COMM_NAME_TREASURY,Commissioner Del Toro
 COMM_PORTFOLIO_TREASURY,Treasury
-COMM_DESC_TREASURY,"Grants a Deferred Prosecution Agreement: waives the first Baron retaliation fine each corp."
+COMM_DESC_TREASURY,Grants a Deferred Prosecution Agreement: waives the first Baron retaliation fine each corp.
 COMM_NAME_PRESS,Commissioner Sato
 COMM_PORTFOLIO_PRESS,GalNet Press
-COMM_DESC_PRESS,"Tips off GalNet one round early whenever a rival syndicate fleet will roll to sail."
+COMM_DESC_PRESS,Tips off GalNet one round early whenever a rival syndicate fleet will roll to sail.
 COMM_NAME_CHAIR,Chairwoman Merrick
 COMM_PORTFOLIO_CHAIR,The Chair
-COMM_DESC_CHAIR,"Can only be retained after the other four. Flips the final vote to defeat dissolution and pass the Sun Privatization Act ($SOL)."
+COMM_DESC_CHAIR,Can only be retained after the other four. Flips the final vote to defeat dissolution and pass the Sun Privatization Act ($SOL).
 PERK_CORRUPT_REGULATOR_DESC,Reduces doomsday debt interest rate by 0.50%.
 PERK_DEFERRED_AUDIT_DESC,Adds 2 rounds of grace period before automatic Chapter 11 filing.
 PERK_SEED_CAPITAL_DESC,"Adds 2,000 CR starting stake to every new corporation."
@@ -787,15 +787,15 @@ HUD_PROMPT_QUEUE_BID,Queue Bid
 HUD_PROMPT_WITHDRAW,Withdraw
 CRISIS_PROFITEER_PRICE,+%d%% PRICE
 CRISIS_PROFITEER_NO_RELIEF,NO RELIEF
-HL_CONTRACT_DELIVERED,"Contract delivered: %d %s -> %s (+%s CR)"
+HL_CONTRACT_DELIVERED,Contract delivered: %d %s -> %s (+%s CR)
 HL_SALVAGE_RECOVERED,"Salvage recovered at %s: +%s CR, +%d %s"
-HL_SALVAGE_HAZARD,"Salvage hazard at %s: %s CR"
-HL_CONTRACT_ACCEPTED,"Contract accepted: %d %s -> %s"
-HL_CONTRACT_REFUSED,"Contract refused: %s"
+HL_SALVAGE_HAZARD,Salvage hazard at %s: %s CR
+HL_CONTRACT_ACCEPTED,Contract accepted: %d %s -> %s
+HL_CONTRACT_REFUSED,Contract refused: %s
 REJ_WOULD_BANKRUPT,Purchase would leave you insolvent
 SALVAGE_EYEBROW,SALVAGE ENCOUNTER
 SALVAGE_TITLE_FALLBACK,DERELICT BEACON
-SALVAGE_BODY,"Derelict salvage beacon detected near %s (RD %d)."
+SALVAGE_BODY,Derelict salvage beacon detected near %s (RD %d).
 SALVAGE_ACT_RECOVER,SALVAGE BEACON
 SALVAGE_BRANCH_RISK,RISK / REWARD
 SALVAGE_TAG_REWARD,+CR / CARGO
@@ -805,7 +805,7 @@ SALVAGE_TAG_SAFE,0 CR
 HUD_UPG_REFUSED,Drydock upgrade refused: %s
 PIRACY_EYEBROW,PIRATE AMBUSH
 PIRACY_TITLE_FALLBACK,CORSAIR DEMAND
-PIRACY_BODY,"Raiders intercept %s to %s carrying %d %s (worth %s CR)."
+PIRACY_BODY,Raiders intercept %s to %s carrying %d %s (worth %s CR).
 PIRACY_ACT_PAY,PAY RANSOM
 PIRACY_BRANCH_PAY,SAFE PASSAGE
 PIRACY_TAG_PAY,-%s CR
@@ -816,74 +816,74 @@ PIRACY_ACT_FIGHT,FIGHT RAIDERS
 PIRACY_BRANCH_FIGHT,"%d%% ESCAPE, ELSE +%d-%dR"
 PIRACY_TAG_FIGHT,-%d OR 0
 PIRACY_RANSOM_ONLY,RESCUE CARGO: RANSOM ONLY
-MAP_CARD_ESCORT_ON,"ESCORT ON · -%d CR (-%d%% · V)"
-MAP_CARD_ESCORT_OFF,"ESCORT OFF · %d CR (-%d%% · V)"
-MAP_TOW_HINT,"U: Ceres Tow (-%d CR, +%d FUEL)"
-MAP_TRIBUTE_HINT,"T: Sol Tribute (-%d CR, +%d ticks)"
-HL_ESCORT_HIRED,"Security escort hired: -%s CR (-%d%% raid odds)."
-HL_PIRACY_FIGHT_ESCAPED,"EVADED RAIDERS: Ship broke free with cargo intact."
+MAP_CARD_ESCORT_ON,ESCORT ON · -%d CR (-%d%%)
+MAP_CARD_ESCORT_OFF,ESCORT OFF · %d CR (-%d%%)
+MAP_TOW_HINT,"Ceres Tow (-%d CR, +%d FUEL)"
+MAP_TRIBUTE_HINT,"Sol Tribute (-%d CR, +%d ticks)"
+HL_ESCORT_HIRED,Security escort hired: -%s CR (-%d%% raid odds).
+HL_PIRACY_FIGHT_ESCAPED,EVADED RAIDERS: Ship broke free with cargo intact.
 HL_PIRACY_FIGHT_LOST,"RAIDERS BROKE THROUGH: -%d %s, +%d round delay."
-HL_TRIBUTE_PAID,"SOL TRIBUTE: Paid %s CR (+%s ticks)."
-HL_TRIBUTE_REFUSED,"Tribute refused: %s"
+HL_TRIBUTE_PAID,SOL TRIBUTE: Paid %s CR (+%s ticks).
+HL_TRIBUTE_REFUSED,Tribute refused: %s
 HL_DISTRESS_TOW,"DISTRESS TOW: Tug docked vessel at %s (-%d CR, +%d FUEL)."
-HL_DISTRESS_TOW_REFUSED,"Distress tow refused: %s"
+HL_DISTRESS_TOW_REFUSED,Distress tow refused: %s
 FLEET_ROLE_ESCORT,ARMED ESCORT
 FLEET_ROLE_SHUTTLE,AUTO SHUTTLE
 FLEET_BTN_BUY_WINGMAN,+ WINGMAN · %s CR
 FLEET_BTN_WINGMAN_MAX,WINGMEN %d/%d
 FLEET_BTN_TOGGLE_ROLE,ROLE: %s
-FLEET_BTN_FENCE_CLAIM,"FENCE: %d %s · %s CR"
-FLEET_BTN_OVERBURN,"OVERBURN (-%d FUEL OR -%d%% HULL)"
-FLEET_REGIME_IND,"REGIME: %s"
-FLEET_MANDATE_IND,"MANDATE: %s"
-FLEET_REGIME_MANDATE_IND,"%s · %s"
-MAP_CARD_INSURE_ON,"INSURE ON · -%d CR (%d%% · I)"
-MAP_CARD_INSURE_OFF,"INSURE OFF · %d CR (%d%% · I)"
-MAP_CARD_INSURE_WAIVED,"INSURE ON · FREE (%d%% · I)"
-MAP_CARD_EDGE_LIVE,"EDGE: %s%d CR/R · %s"
-MAP_CARD_EDGE_STALE,"EDGE: %s%d CR/R · %s (R%d)"
-MAP_CARD_EDGE_FOG,"EDGE: CME FOG"
-MAP_OVERBURN_HINT,"O: Overburn (-%d FUEL / -%d%% hull)"
-SIDE_BARON_CRACK,"SOLVENCY CUSHION: %s CR TO CRACK"
-SIDE_BARON_CRACKED,"INSOLVENT: -%s CR SHORTFALL"
-SIDE_BARON_PRESSURE,"MARGIN CALL: %s CR / %d%% (%d UNITS)"
-SIDE_BARON_PRESSURE_PRIMED,"MARGIN CALL PRIMED (0 CR LEFT)"
-HL_WINGMAN_BOUGHT,"AUXILIARY HULL ACQUIRED: %s (%s) for %s CR."
-HL_WINGMAN_ROLE,"WINGMAN %s reassigned to %s."
-HL_WINGMAN_REFUSED,"Wingman action refused: %s"
-HL_INSURANCE_BOUND,"Cargo insurance bound: -%s CR (%d%% loss cover)."
-HL_INSURANCE_WAIVED,"Cargo insurance bound: waived by Risk Transfer (%d%% cover)."
-HL_OVERBURN_DONE,"OVERBURN COMPLETE: Cleared %dR delay (%s)."
-HL_OVERBURN_REFUSED,"Overburn refused: %s"
-HL_FENCE_CLAIMED,"CERES FENCE: Claimed %d %s for %s CR (+%d heat)."
-HL_FENCE_REFUSED,"Fence claim refused: %s"
+FLEET_BTN_FENCE_CLAIM,FENCE: %d %s · %s CR
+FLEET_BTN_OVERBURN,OVERBURN (-%d FUEL OR -%d%% HULL)
+FLEET_REGIME_IND,REGIME: %s
+FLEET_MANDATE_IND,MANDATE: %s
+FLEET_REGIME_MANDATE_IND,%s · %s
+MAP_CARD_INSURE_ON,INSURE ON · -%d CR (%d%%)
+MAP_CARD_INSURE_OFF,INSURE OFF · %d CR (%d%%)
+MAP_CARD_INSURE_WAIVED,INSURE ON · FREE (%d%%)
+MAP_CARD_EDGE_LIVE,EDGE: %s%d CR/R · %s
+MAP_CARD_EDGE_STALE,EDGE: %s%d CR/R · %s (R%d)
+MAP_CARD_EDGE_FOG,EDGE: CME FOG
+MAP_OVERBURN_HINT,Overburn (-%d FUEL / -%d%% hull)
+SIDE_BARON_CRACK,SOLVENCY CUSHION: %s CR TO CRACK
+SIDE_BARON_CRACKED,INSOLVENT: -%s CR SHORTFALL
+SIDE_BARON_PRESSURE,MARGIN CALL: %s CR / %d%% (%d UNITS)
+SIDE_BARON_PRESSURE_PRIMED,MARGIN CALL PRIMED (0 CR LEFT)
+HL_WINGMAN_BOUGHT,AUXILIARY HULL ACQUIRED: %s (%s) for %s CR.
+HL_WINGMAN_ROLE,WINGMAN %s reassigned to %s.
+HL_WINGMAN_REFUSED,Wingman action refused: %s
+HL_INSURANCE_BOUND,Cargo insurance bound: -%s CR (%d%% loss cover).
+HL_INSURANCE_WAIVED,Cargo insurance bound: waived by Risk Transfer (%d%% cover).
+HL_OVERBURN_DONE,OVERBURN COMPLETE: Cleared %dR delay (%s).
+HL_OVERBURN_REFUSED,Overburn refused: %s
+HL_FENCE_CLAIMED,CERES FENCE: Claimed %d %s for %s CR (+%d heat).
+HL_FENCE_REFUSED,Fence claim refused: %s
 FLEET_SHORT_DESK,SHORT DESK
 FLEET_SHORT_STATUS,OPEN %d · PNL %s · CAP %d
 FLEET_SHORT_POS,%s %d · PNL %s
-FLEET_BTN_SHORT_OPEN,SHORT (J)
-FLEET_BTN_SHORT_COVER,COVER (Z)
+FLEET_BTN_SHORT_OPEN,SHORT
+FLEET_BTN_SHORT_COVER,COVER
 FLEET_BTN_SHORT_NONE,NO SHORTS
 FLEET_HULL_START,START HULL
 FLEET_HULL_PREV,‹
 FLEET_HULL_NEXT,›
 FLEET_HULL_SEV,%s · %d SEV
-FLEET_BTN_HULL_SELECT,SELECT (B)
+FLEET_BTN_HULL_SELECT,SELECT
 FLEET_BTN_HULL_SELECTED,SELECTED
-FLEET_BTN_HULL_UNLOCK,UNLOCK %d (Y)
-SIDE_SHORT_OPEN,SHORT %d · PNL %s CR · Z COVER
-SIDE_SHORT_READY,SHORT %s (J) · MARGIN %s CR
+FLEET_BTN_HULL_UNLOCK,UNLOCK %d
+SIDE_SHORT_OPEN,SHORT %d · PNL %s CR
+SIDE_SHORT_READY,SHORT %s · MARGIN %s CR
 SIDE_COUNTER_BID,COUNTERPLAY: BID SHARES
 SIDE_COUNTER_CREDIT,COUNTERPLAY: EXTEND CREDIT
 SIDE_COUNTER_CORNER,COUNTERPLAY: CORNER FLOAT
 SIDE_COUNTER_MARGIN,COUNTERPLAY: MARGIN SQUEEZE
-SIDE_COUNTER_SHORT,SHORT WINDOW OPEN (J)
+SIDE_COUNTER_SHORT,SHORT WINDOW OPEN
 SIDE_COUNTER_HINT_BID,Press F or L3 to bid the distress lot.
-SIDE_COUNTER_HINT_CREDIT,"%s CR AT %d%% · %d RDS"
+SIDE_COUNTER_HINT_CREDIT,%s CR AT %d%% · %d RDS
 SIDE_COUNTER_HINT_CORNER,HOLD %d OF %d %s TO CORNER
 HUD_KEY_ARROWS,Arrows
 HUD_KEY_ALT_L,Alt+L
 HUD_PAD_RSTICK,R-STICK
-BOARD_HINT_KB,"%s commodity   %s ladder/qty   %s back"
+BOARD_HINT_KB,%s commodity   %s ladder/qty   %s back
 SET_HINT_KB,Arrows move   Left/Right change   Enter select   Esc back
 SET_LISTEN_HINT_KB,Press the new button or key. Esc cancels.
 SLEEP_PRESS_START_KB,Press %s to resume.
@@ -952,11 +952,28 @@ HULL_INTERCEPTOR_DESC,"High-speed runner with smaller hold, lower raid profile, 
 HULL_FREIGHTER_DESC,"Heavy bulk carrier with massive cargo bays, slow burns, and high piracy exposure."
 HULL_SCOUT_DESC,"Long-range pathfinder tuned for fuel economy, evasion, and derelict recovery."
 HULL_SCRAP_BARGE_DESC,"Belt breaker hulk with extra bays, overlooked by raiders, built for salvage yields."
-HL_OVERBURN_DONE_FUEL,"OVERBURN COMPLETE: Cleared %dR delay (-%d %s)."
+HL_OVERBURN_DONE_FUEL,OVERBURN COMPLETE: Cleared %dR delay (-%d %s).
 FLEET_UPG_UNLOCK_RD,Unlocks round %d
 FLEET_HULL_MOD_HOLD,HOLD %d
 FLEET_HULL_MOD_TIME,TIME %+d%%
 FLEET_HULL_MOD_FUEL,FUEL %+d%%
 FLEET_HULL_MOD_RAID,RAID %+d%%
 FLEET_HULL_MOD_SALV,SALV %+d%%
-FLEET_HULL_FOOT_FMT,"%s: %s (%s)"
+FLEET_HULL_FOOT_FMT,%s: %s (%s)
+FLEET_BTN_SHORT_OPEN_KB,SHORT (J)
+FLEET_BTN_SHORT_COVER_KB,COVER (Z)
+FLEET_BTN_HULL_SELECT_KB,SELECT (B)
+FLEET_BTN_HULL_UNLOCK_KB,UNLOCK %d (Y)
+SIDE_SHORT_OPEN_KB,SHORT %d · PNL %s CR · Z COVER
+SIDE_SHORT_READY_KB,SHORT %s (J) · MARGIN %s CR
+SIDE_COUNTER_SHORT_KB,SHORT WINDOW OPEN (J)
+MAP_CARD_ESCORT_ON_KB,ESCORT ON · -%d CR (-%d%% · V)
+MAP_CARD_ESCORT_OFF_KB,ESCORT OFF · %d CR (-%d%% · V)
+MAP_CARD_INSURE_ON_KB,INSURE ON · -%d CR (%d%% · I)
+MAP_CARD_INSURE_OFF_KB,INSURE OFF · %d CR (%d%% · I)
+MAP_CARD_INSURE_WAIVED_KB,INSURE ON · FREE (%d%% · I)
+MAP_TOW_HINT_KB,"U: Ceres Tow (-%d CR, +%d FUEL)"
+MAP_TRIBUTE_HINT_KB,"T: Sol Tribute (-%d CR, +%d ticks)"
+MAP_OVERBURN_HINT_KB,O: Overburn (-%d FUEL / -%d%% hull)
+SET_HINT_BINDING,D-pad move   A rebind   B or View back
+SET_HINT_BINDING_KB,Arrows move   Enter rebind   Esc back

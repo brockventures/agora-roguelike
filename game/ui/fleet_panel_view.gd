@@ -384,7 +384,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 	var fleet_section: int = loop.fleet_section
 	var ctr_cursor: int = clampi(loop.contract_cursor, 0, maxi(0, station_offers.size() - 1))
 	var cr_cursor: int = clampi(loop.credit_cursor, 0, 1)
-	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, _show_hull_desc, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, int(roundf(max_height))]):
+	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, _show_hull_desc, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, InputRemap.active_mode, int(roundf(max_height))]):
 		return false
 
 	var p: Panel = panel
@@ -726,6 +726,7 @@ func _layout_short_and_hull_bar(sd: Dictionary, hs: Dictionary, p: Panel, x0: fl
 	var sh_cover_bg: HudKit.Plate = nodes["short_cover_bg"]
 	var sh_cover_lbl: Label = nodes["short_cover_lbl"]
 
+	var kb: bool = InputRemap.active_mode == InputRemap.InputMode.KEYBOARD_MOUSE
 	var open_count: int = int(sd.get("open_count", 0))
 	var can_open: bool = bool(sd.get("can_open", false))
 	var can_cover: bool = bool(sd.get("can_cover", false))
@@ -739,13 +740,13 @@ func _layout_short_and_hull_bar(sd: Dictionary, hs: Dictionary, p: Panel, x0: fl
 		var p_pnl: int = int(pos.get("unrealized_pnl_cr", 0))
 		var p_pnl_s: String = ("+%s" % Loc.group_digits(p_pnl)) if p_pnl > 0 else Loc.group_digits(p_pnl)
 		st_text = tr("FLEET_SHORT_POS") % [p_comm, int(pos.get("qty", 0)), p_pnl_s]
-		cover_text = tr("FLEET_BTN_SHORT_COVER")
+		cover_text = tr("FLEET_BTN_SHORT_COVER_KB" if kb else "FLEET_BTN_SHORT_COVER")
 	else:
 		var tot_pnl: int = int(sd.get("unrealized_pnl_cr", 0))
 		var tot_pnl_s: String = ("+%s" % Loc.group_digits(tot_pnl)) if tot_pnl > 0 else Loc.group_digits(tot_pnl)
 		st_text = tr("FLEET_SHORT_STATUS") % [open_count, tot_pnl_s, int(sd.get("remaining_units", 0))]
 	var t_text: String = tr("FLEET_SHORT_DESK")
-	var o_text: String = tr("FLEET_BTN_SHORT_OPEN")
+	var o_text: String = tr("FLEET_BTN_SHORT_OPEN_KB" if kb else "FLEET_BTN_SHORT_OPEN")
 
 	var tw: float = _kit.natural_width(sh_title, t_text) + 2.0
 	var sw: float = _kit.natural_width(sh_status, st_text) + 4.0
@@ -777,7 +778,7 @@ func _layout_short_and_hull_bar(sd: Dictionary, hs: Dictionary, p: Panel, x0: fl
 	var hn_next_text: String = tr("FLEET_HULL_NEXT")
 	var f_label: String = FleetView.archetype_label({"archetype": f_id})
 	var hn_text: String = tr("FLEET_HULL_SEV") % [f_label, sev_pts]
-	var ha_text: String = tr("FLEET_BTN_HULL_SELECTED") if f_selected else (tr("FLEET_BTN_HULL_SELECT") if f_unlocked else (tr("FLEET_BTN_HULL_UNLOCK") % f_cost))
+	var ha_text: String = tr("FLEET_BTN_HULL_SELECTED") if f_selected else (tr("FLEET_BTN_HULL_SELECT_KB" if kb else "FLEET_BTN_HULL_SELECT") if f_unlocked else (tr("FLEET_BTN_HULL_UNLOCK_KB" if kb else "FLEET_BTN_HULL_UNLOCK") % f_cost))
 	var ha_active: bool = (not f_selected) and (f_unlocked or f_can_unlock)
 
 	var htw: float = _kit.natural_width(h_title, ht_text) + 2.0

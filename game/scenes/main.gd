@@ -1927,16 +1927,17 @@ func _card_notes() -> Array:
 					out.append({"kind": "line", "text": tr("SIDE_COUNTER_HINT_CORNER") % [int(cp.get("corner_have_qty", 0)), int(cp.get("corner_hold_qty", 0)), Loc.commodity(str(comms[0]))], "color": HudTheme.INK})
 			elif rec == "margin":
 				out.append({"kind": "chip", "text": tr("SIDE_COUNTER_MARGIN"), "bg": HudTheme.RUST_DARK, "fg": HudTheme.BONE})
+		var kb: bool = InputRemap.active_mode == InputRemap.InputMode.KEYBOARD_MOUSE
 		if bool(cp.get("short_opportunity", false)):
-			out.append({"kind": "line", "text": tr("SIDE_COUNTER_SHORT"), "color": HudTheme.RUST_DARK})
+			out.append({"kind": "line", "text": tr("SIDE_COUNTER_SHORT_KB" if kb else "SIDE_COUNTER_SHORT"), "color": HudTheme.RUST_DARK})
 		var sd: Dictionary = loop.short_desk_state()
 		var open_cnt: int = int(sd.get("open_count", 0))
 		if open_cnt > 0:
 			var pnl: int = int(sd.get("unrealized_pnl_cr", 0))
 			var pnl_s: String = ("+%s" % Loc.group_digits(pnl)) if pnl > 0 else Loc.group_digits(pnl)
-			out.append({"kind": "line", "text": tr("SIDE_SHORT_OPEN") % [open_cnt, pnl_s], "color": HudTheme.TEAL_DARK if pnl >= 0 else HudTheme.RUST_DARK})
+			out.append({"kind": "line", "text": tr("SIDE_SHORT_OPEN_KB" if kb else "SIDE_SHORT_OPEN") % [open_cnt, pnl_s], "color": HudTheme.TEAL_DARK if pnl >= 0 else HudTheme.RUST_DARK})
 		elif loop.tab == M0Loop.Tab.MARKET and bool(sd.get("can_open", false)):
-			out.append({"kind": "line", "text": tr("SIDE_SHORT_READY") % [Loc.commodity(str(sd.get("commodity", "ORE"))), Loc.group_digits(int(sd.get("margin_required_cr", 0)))], "color": HudTheme.INK})
+			out.append({"kind": "line", "text": tr("SIDE_SHORT_READY_KB" if kb else "SIDE_SHORT_READY") % [Loc.commodity(str(sd.get("commodity", "ORE"))), Loc.group_digits(int(sd.get("margin_required_cr", 0)))], "color": HudTheme.INK})
 	return out
 
 

@@ -928,3 +928,82 @@ func test_shield_meter_healthy_color_distinct_from_danger() -> String:
 	if healthy_bar == danger_bar or danger_bar != Palette.ask_color(Palette.DEFAULT):
 		return "live FleetPanel SHIELD bar healthy=%s danger=%s (ask=%s)" % [healthy_bar, danger_bar, Palette.ask_color(Palette.DEFAULT)]
 	return "ok"
+
+
+func test_fleet_and_map_hotkey_hints_mode_gated() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var prev_mode: int = InputRemap.active_mode
+	var scene := _scene(_fleet_of(2))
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 25000
+	rc.cargo = {"MACHINERY": 40}
+	rc.world = Barons.for_new_run()
+	lp._attach_world()
+	lp.dock_at("mars")
+	scene.hud.set_commodity("ORE")
+	scene.hud.set_station("ceres")
+	scene.hud.gamepad_focus.set_quantity(5)
+	lp.hull_select_cursor = 1  # INTERCEPTOR (locked -> UNLOCK)
+
+	var bad: Array[String] = []
+	var open_lbl: Label = scene._fleet["short_open_lbl"]
+	var cover_lbl: Label = scene._fleet["short_cover_lbl"]
+	var hull_act_lbl: Label = scene._fleet["hull_act_lbl"]
+	var escort_lbl: Label = scene._route_card["escort"]
+	var insure_lbl: Label = scene._route_card["insure"]
+
+	# 1. FleetPanelView buttons in GAMEPAD vs KEYBOARD_MOUSE
+	lp.set_tab(M0Loop.Tab.FLEET)
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	scene._refresh_readouts()
+	if open_lbl.text != "SHORT" or hull_act_lbl.text.contains("(Y)") or hull_act_lbl.text.contains("(B)"):
+		bad.append("Fleet GP labels leaked KB suffix: open='%s' hull='%s'" % [open_lbl.text, hull_act_lbl.text])
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	scene._refresh_readouts()
+	if open_lbl.text != "SHORT (J)" or not hull_act_lbl.text.contains("(Y)"):
+		bad.append("Fleet KB labels missing KB suffix: open='%s' hull='%s'" % [open_lbl.text, hull_act_lbl.text])
+
+	# Open a short so cover label is active and verify mode flip
+	var sr: Dictionary = lp.open_short("ORE", 5)
+	if not bool(sr.get("ok", false)):
+		bad.append("failed to open short for mode-gate test: %s" % str(sr))
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	scene._refresh_readouts()
+	if cover_lbl.text != "COVER":
+		bad.append("Fleet GP cover label got '%s'" % cover_lbl.text)
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	scene._refresh_readouts()
+	if cover_lbl.text != "COVER (Z)":
+		bad.append("Fleet KB cover label got '%s'" % cover_lbl.text)
+
+	# 2. RouteCardView escort & insurance lines in GAMEPAD vs KEYBOARD_MOUSE
+	lp.set_tab(M0Loop.Tab.MAP)
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	scene._refresh_route_card()
+	if escort_lbl.visible and escort_lbl.text.contains("· V)"):
+		bad.append("RouteCard GP escort leaked KB suffix: '%s'" % escort_lbl.text)
+	if insure_lbl.visible and insure_lbl.text.contains("· I)"):
+		bad.append("RouteCard GP insure leaked KB suffix: '%s'" % insure_lbl.text)
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	scene._refresh_route_card()
+	if escort_lbl.visible and not escort_lbl.text.contains("· V)"):
+		bad.append("RouteCard KB escort missing KB suffix: '%s'" % escort_lbl.text)
+	if insure_lbl.visible and not insure_lbl.text.contains("· I)"):
+		bad.append("RouteCard KB insure missing KB suffix: '%s'" % insure_lbl.text)
+
+	# 3. Sidebar short line in GAMEPAD vs KEYBOARD_MOUSE
+	InputRemap.active_mode = InputRemap.InputMode.GAMEPAD
+	scene._refresh_readouts()
+	var side_gp: String = scene.panel_text(scene.card_panel)
+	if side_gp.contains("Z COVER") or side_gp.contains("(J)"):
+		bad.append("Sidebar GP leaked KB suffix: '%s'" % side_gp)
+	InputRemap.active_mode = InputRemap.InputMode.KEYBOARD_MOUSE
+	scene._refresh_readouts()
+	var side_kb: String = scene.panel_text(scene.card_panel)
+	if not side_kb.contains("Z COVER"):
+		bad.append("Sidebar KB missing 'Z COVER': '%s'" % side_kb)
+
+	InputRemap.active_mode = prev_mode
+	scene.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
