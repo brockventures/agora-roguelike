@@ -1007,3 +1007,47 @@ func test_fleet_and_map_hotkey_hints_mode_gated() -> String:
 	InputRemap.active_mode = prev_mode
 	scene.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_fleet_panel_hull_repair_button_wiring_and_solvency() -> String:
+	var ships := [{"id": "starter_hull", "hull_value_cr": 0, "archetype": "HAULER", "hull_pct": 70, "shield_pct": 100}]
+	var scene := _scene(ships)
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 1000
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+
+	var rep_bg: HudKit.Plate = scene._fleet["repair_bg"]
+	var rep_lbl: Label = scene._fleet["repair_lbl"]
+	if not rep_bg.visible or not rep_lbl.visible or not rep_lbl.text.contains("300"):
+		scene.free()
+		return "repair button should be visible showing 300 CR cost: vis=%s text='%s'" % [str(rep_bg.visible), rep_lbl.text]
+	var fp_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	if not fp_rect.encloses(Rect2(rep_bg.position, rep_bg.size)):
+		scene.free()
+		return "repair_bg escapes FleetPanel bounds: %s vs %s" % [str(Rect2(rep_bg.position, rep_bg.size)), str(fp_rect)]
+
+	# Dimmed & blocked when debt makes repair insolvent.
+	rc.doomsday.principal_debt = 800
+	scene._refresh_readouts()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = scene.fleet_panel.position + rep_bg.position + rep_bg.size * 0.5
+	if scene.handle_fleet_mouse_event(click) or int(rc.ships[0]["hull_pct"]) != 70 or rc.cr != 1000:
+		scene.free()
+		return "clicking insolvent repair button must not repair or deduct CR"
+
+	# Solvent click restores flagship hull to 100% and hides repair button.
+	rc.doomsday.principal_debt = 0
+	scene._refresh_readouts()
+	if not scene.handle_fleet_mouse_event(click) or int(rc.ships[0]["hull_pct"]) != 100 or rc.cr != 700:
+		scene.free()
+		return "clicking solvent repair button failed: hull=%d cr=%d" % [int(rc.ships[0]["hull_pct"]), rc.cr]
+	scene._refresh_readouts()
+	if rep_bg.visible:
+		scene.free()
+		return "repair_bg should hide after hull reaches 100%"
+	scene.free()
+	return "ok"

@@ -480,20 +480,31 @@ func overburn_storm_delay(mode: String = "auto") -> Dictionary:
 	var have_fuel: int = maxi(0, int(cargo.get("FUEL", 0)))
 	var have_hull: int = int(ships[0].get("hull_pct", 100)) if (not ships.is_empty() and ships[0] is Dictionary) else 100
 	var norm: String = mode.strip_edges().to_lower()
+	var fuel_snap_cargo: Dictionary = cargo.duplicate(true)
+	var rem_after_burn: int = have_fuel - need_fuel
+	if rem_after_burn > 0:
+		fuel_snap_cargo["FUEL"] = rem_after_burn
+	else:
+		fuel_snap_cargo.erase("FUEL")
+	var fuel_bankrupts: bool = have_fuel >= need_fuel and _would_bankrupt(cr, {"cargo": fuel_snap_cargo})
 	var used_mode: String = ""
 	if norm == "fuel":
 		if have_fuel < need_fuel:
 			return {"ok": false, "reason": "INSUFFICIENT_FUEL", "need_fuel": need_fuel, "have_fuel": have_fuel}
+		if fuel_bankrupts:
+			return {"ok": false, "reason": "WOULD_BANKRUPT", "need_fuel": need_fuel, "have_fuel": have_fuel}
 		used_mode = "fuel"
 	elif norm == "hull":
 		if have_hull <= need_hull:
 			return {"ok": false, "reason": "INSUFFICIENT_HULL", "need_hull": need_hull, "have_hull": have_hull}
 		used_mode = "hull"
 	elif norm == "auto":
-		if have_fuel >= need_fuel:
+		if have_fuel >= need_fuel and not fuel_bankrupts:
 			used_mode = "fuel"
 		elif have_hull > need_hull:
 			used_mode = "hull"
+		elif fuel_bankrupts:
+			return {"ok": false, "reason": "WOULD_BANKRUPT", "need_fuel": need_fuel, "need_hull": need_hull}
 		else:
 			return {"ok": false, "reason": "INSUFFICIENT_RESOURCES", "need_fuel": need_fuel, "need_hull": need_hull}
 	else:
@@ -548,6 +559,9 @@ func buy_wingman(role_or_model: String = WINGMAN_ROLE_ESCORT, custom_price_cr: i
 
 func assign_wingman_role(wingman_id: String, new_role: String) -> Dictionary:
 	return RunFleet.assign_wingman_role(self, wingman_id, new_role)
+
+func repair_ship(ship_id: String) -> Dictionary:
+	return RunFleet.repair_ship(self, ship_id)
 
 func repair_wingman(wingman_id: String) -> Dictionary:
 	return RunFleet.repair_wingman(self, wingman_id)

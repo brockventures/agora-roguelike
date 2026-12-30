@@ -850,3 +850,58 @@ func test_nationalization_halts_sub_tick_arrival_and_round_mutations() -> String
 	if int(events["arrived"]) != 0 or int(events["round"]) != 0:
 		return "post-nationalization _arrive()/_on_sub_ticked() were not no-ops: %s" % str(events)
 	return "ok"
+
+
+func test_overburn_solvency_guard_and_flagship_repair_solvency() -> String:
+	# 1. Overburn fuel burn near debt ceiling: "fuel" returns WOULD_BANKRUPT, "auto" falls back to "hull".
+	var rc := _rc(0, 360000, 0, 0)
+	rc.ticks_per_round = 10
+	rc.cr = 0
+	rc.cargo = {"FUEL": 4}
+	rc.ships[0]["hull_pct"] = 80
+	var liq: int = int(rc.assess()["liquidation_value"])
+	rc.doomsday.principal_debt = liq  # exactly solvent; burning 2 FUEL pushes insolvent
+	var dep: Dictionary = rc.depart("mars")
+	if not bool(dep["ok"]):
+		return "setup depart failed: %s" % str(dep)
+	rc.transit["delay_rounds"] = 1
+	rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + 10
+
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	var sd_info: Dictionary = lp.storm_delay_info()
+	if bool(sd_info.get("can_fuel", true)) or not bool(sd_info.get("can_hull", false)):
+		return "storm_delay_info must flag can_fuel=false when fuel burn would bankrupt: %s" % str(sd_info)
+
+	var ob_fuel: Dictionary = rc.overburn_storm_delay("fuel")
+	if bool(ob_fuel["ok"]) or str(ob_fuel["reason"]) != "WOULD_BANKRUPT":
+		return "explicit fuel overburn must return WOULD_BANKRUPT: %s" % str(ob_fuel)
+
+	var ob_auto: Dictionary = rc.overburn_storm_delay("auto")
+	if not bool(ob_auto["ok"]) or str(ob_auto["mode"]) != "hull" or int(rc.ships[0]["hull_pct"]) != 70:
+		return "auto overburn must fall back to hull when fuel would bankrupt: %s ship=%s" % [str(ob_auto), str(rc.ships[0])]
+
+	# When hull is too low AND fuel burn would bankrupt, "auto" returns WOULD_BANKRUPT.
+	rc.ships[0]["hull_pct"] = 5
+	rc.transit["delay_rounds"] = 1
+	rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + 10
+	var ob_auto_wb: Dictionary = rc.overburn_storm_delay("auto")
+	if bool(ob_auto_wb["ok"]) or str(ob_auto_wb["reason"]) != "WOULD_BANKRUPT":
+		return "auto overburn must return WOULD_BANKRUPT when fuel bankrupts and hull insufficient: %s" % str(ob_auto_wb)
+
+	# 2. Hull repair: flagship ships[0] supported, WOULD_BANKRUPT guarded, repair_wingman stays auxiliary-only.
+	var rc2 := _rc(0, 360000, 0, 0)
+	rc2.cr = 1000
+	rc2.ships[0]["hull_pct"] = 60  # missing 40 -> 400 CR repair cost
+	var wm_only: Dictionary = rc2.repair_wingman(str(rc2.ships[0]["id"]))
+	if bool(wm_only["ok"]) or str(wm_only["reason"]) != "WINGMAN_NOT_FOUND":
+		return "repair_wingman must stay auxiliary-only for backwards compatibility: %s" % str(wm_only)
+	rc2.doomsday.principal_debt = 800  # cr=1000, spending 400 -> 600 < 800
+	var rep_wb: Dictionary = rc2.repair_ship(str(rc2.ships[0]["id"]))
+	if bool(rep_wb["ok"]) or str(rep_wb["reason"]) != "WOULD_BANKRUPT" or rc2.cr != 1000 or int(rc2.ships[0]["hull_pct"]) != 60:
+		return "repair_ship must reject WOULD_BANKRUPT without mutating state: %s" % str(rep_wb)
+	rc2.doomsday.principal_debt = 0
+	var rep_ok: Dictionary = rc2.repair_ship(str(rc2.ships[0]["id"]))
+	if not bool(rep_ok["ok"]) or rc2.cr != 600 or int(rc2.ships[0]["hull_pct"]) != 100:
+		return "repair_ship failed on flagship: %s cr=%d ship=%s" % [str(rep_ok), rc2.cr, str(rc2.ships[0])]
+	return "ok"

@@ -81,6 +81,8 @@ func build(parent: Control, kit: HudKit) -> Panel:
 	nodes["wm_role_lbl"] = kit.label(p, "FleetWingmanRole", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
 	nodes["fence_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
 	nodes["fence_lbl"] = kit.label(p, "FleetFenceClaim", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
+	nodes["repair_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+	nodes["repair_lbl"] = kit.label(p, "FleetHullRepair", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
 	nodes["overburn_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
 	nodes["overburn_lbl"] = kit.label(p, "FleetOverburn", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
 	nodes["cd_rule"] = kit.plate(p, Rect2(), HudTheme.INK)
@@ -288,6 +290,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 		debt_now,
 		rc.cargo.hash(),
 		rc.cargo_capacity,
+		rc.haircut_bps(),
 		rc.docked_at,
 		in_transit,
 		transit_org,
@@ -384,7 +387,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 	var fleet_section: int = loop.fleet_section
 	var ctr_cursor: int = clampi(loop.contract_cursor, 0, maxi(0, station_offers.size() - 1))
 	var cr_cursor: int = clampi(loop.credit_cursor, 0, 1)
-	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, _show_hull_desc, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, InputRemap.active_mode, int(roundf(max_height))]):
+	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, rc.haircut_bps(), status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, _show_hull_desc, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, InputRemap.active_mode, int(roundf(max_height))]):
 		return false
 
 	var p: Panel = panel
@@ -496,6 +499,9 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 		if (nodes["fence_bg"] as Control).visible and (nodes["fence_bg"] as Control).position.y + (nodes["fence_bg"] as Control).size.y > content_limit:
 			(nodes["fence_bg"] as CanvasItem).visible = false
 			(nodes["fence_lbl"] as CanvasItem).visible = false
+		if (nodes["repair_bg"] as Control).visible and (nodes["repair_bg"] as Control).position.y + (nodes["repair_bg"] as Control).size.y > content_limit:
+			(nodes["repair_bg"] as CanvasItem).visible = false
+			(nodes["repair_lbl"] as CanvasItem).visible = false
 		var c_rows_arr: Array = nodes["c_rows"]
 		var c_bgs_arr: Array = nodes["c_bgs"]
 		for ci in c_rows_arr.size():
@@ -924,6 +930,9 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 	var fence_bg: HudKit.Plate = nodes.get("fence_bg") as HudKit.Plate
 	if fence_bg != null and fence_bg.visible and Rect2(fence_bg.position, fence_bg.size).has_point(local_pos):
 		return loop.handle_action(M0Loop.ACT_CLAIM_FENCED_LOT)
+	var repair_bg: HudKit.Plate = nodes.get("repair_bg") as HudKit.Plate
+	if repair_bg != null and repair_bg.visible and Rect2(repair_bg.position, repair_bg.size).has_point(local_pos):
+		return loop.handle_action(M0Loop.ACT_REPAIR_HULL)
 	var ob_bg: HudKit.Plate = nodes.get("overburn_bg") as HudKit.Plate
 	if ob_bg != null and ob_bg.visible and Rect2(ob_bg.position, ob_bg.size).has_point(local_pos):
 		return loop.handle_action(M0Loop.ACT_OVERBURN)
@@ -1065,6 +1074,32 @@ func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, m
 		if i % 2 == 1 or i == manifest.size() - 1:
 			ry += row_max_h + (0.0 if tight else 2.0)
 			row_max_h = 0.0
+	# Hull repair button when docked and selected ship is below 100% integrity (#279).
+	var repair_bg: HudKit.Plate = nodes["repair_bg"]
+	var repair_lbl: Label = nodes["repair_lbl"]
+	var sel_hp: int = FleetView.hull_pct(ship_sel)
+	var show_repair: bool = docked_now and sel_hp < 100
+	repair_bg.visible = show_repair
+	repair_lbl.visible = show_repair
+	if show_repair:
+		var rep_cost: int = (100 - sel_hp) * RunController.WINGMAN_REPAIR_CR_PER_PCT
+		var can_rep: bool = not rc.is_run_over() and not rc.pending_bankruptcy and rc.cr >= rep_cost and not rc._would_bankrupt(rc.cr - rep_cost)
+		var rep_text: String = tr("FLEET_BTN_REPAIR") % Loc.group_digits(rep_cost)
+		var rep_text_w: float = maxf(60.0, rw - 12.0)
+		_kit.fit_text(repair_lbl, rep_text, rep_text_w)
+		var rep_lh: float = HudKit.wrapped_height(repair_lbl, repair_lbl.text, rep_text_w) if repair_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(repair_lbl)
+		var rep_h: float = rep_lh + (2.0 if tight else 6.0)
+		ry += (1.0 if tight else 4.0)
+		repair_bg.position = Vector2(rx, ry)
+		repair_bg.size = Vector2(rw, rep_h)
+		repair_bg.fill = HudTheme.OCHRE if can_rep else HudTheme.PAPER_DEEP
+		repair_bg.edge = HudTheme.INK
+		repair_bg.border = 2.0 if can_rep else 1.0
+		repair_bg.queue_redraw()
+		repair_lbl.add_theme_color_override("font_color", HudTheme.INK if can_rep else HudTheme.SLATE)
+		repair_lbl.position = Vector2(rx + 6.0, ry + (rep_h - rep_lh) * 0.5)
+		repair_lbl.size = Vector2(rep_text_w, rep_lh)
+		ry += rep_h + (1.0 if tight else 3.0)
 	# Ceres Fenced-Loot claim button (#266).
 	var fence_bg: HudKit.Plate = nodes["fence_bg"]
 	var fence_lbl: Label = nodes["fence_lbl"]

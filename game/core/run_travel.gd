@@ -97,22 +97,29 @@ static func depart(rc: RunController, destination: String, mkt: StationMarket = 
 		return check
 	var ins_premium: int = 0
 	var ins_waived: bool = false
+	var bind_insurance: bool = false
 	if insure_cargo:
 		var iq: Dictionary = rc.cargo_insurance_quote()
-		ins_premium = int(iq["premium_cr"])
-		ins_waived = bool(iq["waived"])
-		var base_spend: int = int(check["toll"]) + int(check["fuel_cr"]) + int(check["fuel_fee"])
-		if rc.cr < base_spend + ins_premium:
-			check["ok"] = false
-			check["reason"] = "INSUFFICIENT_CR"
-			return check
-		if ins_premium > 0:
-			var snap: Dictionary = rc.snapshot()
-			snap["cr"] = rc.cr - base_spend - ins_premium
-			if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]):
+		if int(iq["value_cr"]) > 0:
+			bind_insurance = true
+			ins_premium = int(iq["premium_cr"])
+			ins_waived = bool(iq["waived"])
+			var base_spend: int = int(check["toll"]) + int(check["fuel_cr"]) + int(check["fuel_fee"])
+			if rc.cr < base_spend + ins_premium:
 				check["ok"] = false
-				check["reason"] = "WOULD_BANKRUPT"
+				check["reason"] = "INSUFFICIENT_INSURANCE"
+				check["insurance_premium"] = ins_premium
+				check["required_cr"] = base_spend + ins_premium
 				return check
+			if ins_premium > 0:
+				var snap: Dictionary = rc.snapshot()
+				snap["cr"] = rc.cr - base_spend - ins_premium
+				if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]):
+					check["ok"] = false
+					check["reason"] = "WOULD_BANKRUPT"
+					check["insurance_premium"] = ins_premium
+					check["required_cr"] = base_spend + ins_premium
+					return check
 	var dest: String = destination.to_lower().strip_edges()
 	var now: int = rc.sim_clock.total_ticks
 	var fuel_paid: int = 0
@@ -127,7 +134,7 @@ static func depart(rc: RunController, destination: String, mkt: StationMarket = 
 			check["fuel_fee"] = rc.trade_fee(fuel_paid)
 			rc.cr -= fuel_paid + int(check["fuel_fee"])
 	rc.cr -= int(check["toll"])
-	if insure_cargo:
+	if bind_insurance:
 		rc.cr -= ins_premium
 		check["insured"] = true
 		check["insurance_premium"] = ins_premium
@@ -146,7 +153,7 @@ static func depart(rc: RunController, destination: String, mkt: StationMarket = 
 	}
 	if lane != "":
 		rc.transit["lane"] = lane  # saved only for a smuggle lane, so an ordinary voyage saves as before
-	if insure_cargo:
+	if bind_insurance:
 		rc.transit["insured"] = true
 		rc.transit["insurance_premium"] = ins_premium
 	rc.docked_at = ""
@@ -154,7 +161,10 @@ static func depart(rc: RunController, destination: String, mkt: StationMarket = 
 		rc.world.cancel_auctions()  # queued call-auction orders do not follow the ship
 	check["origin"] = str(rc.transit["origin"])
 	check["destination"] = dest
-	rc.transit_departed.emit(transit_info(rc))
+	var emitted: Dictionary = transit_info(rc)
+	if bind_insurance:
+		emitted["insurance_waived"] = ins_waived
+	rc.transit_departed.emit(emitted)
 	return check
 
 

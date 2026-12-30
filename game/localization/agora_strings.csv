@@ -25,6 +25,9 @@ MAP_SHIP_TAG,YOU
 DEPART_IN_TRANSIT,Already under way.
 DEPART_SAME_STATION,You are docked here. Pick another station.
 DEPART_NO_TOLL,Cannot pay the %d CR belt toll.
+DEPART_NO_INSURANCE,Cannot pay the %d CR cargo insurance premium.
+DEPART_NO_ESCORT,Cannot pay the %d CR security escort fee.
+DEPART_WOULD_BANKRUPT,Cannot depart: costs would leave you insolvent.
 DEPART_NO_ROUTE,No route to that station.
 DEPART_REFUSED,Cannot depart right now.
 DEPART_NO_FUEL,"Cannot fuel the trip: %d FUEL burned, %d to buy, %d CR needed."
@@ -834,6 +837,7 @@ FLEET_BTN_WINGMAN_MAX,WINGMEN %d/%d
 FLEET_BTN_TOGGLE_ROLE,ROLE: %s
 FLEET_BTN_FENCE_CLAIM,FENCE: %d %s · %s CR
 FLEET_BTN_OVERBURN,OVERBURN (-%d FUEL OR -%d%% HULL)
+FLEET_BTN_REPAIR,REPAIR HULL · %s CR
 FLEET_REGIME_IND,REGIME: %s
 FLEET_MANDATE_IND,MANDATE: %s
 FLEET_REGIME_MANDATE_IND,%s · %s
@@ -855,6 +859,8 @@ HL_INSURANCE_BOUND,Cargo insurance bound: -%s CR (%d%% loss cover).
 HL_INSURANCE_WAIVED,Cargo insurance bound: waived by Risk Transfer (%d%% cover).
 HL_OVERBURN_DONE,OVERBURN COMPLETE: Cleared %dR delay (%s).
 HL_OVERBURN_REFUSED,Overburn refused: %s
+HL_HULL_REPAIRED,HULL REPAIRED: Integrity restored to %d%% (-%s CR).
+HL_HULL_REPAIR_REFUSED,Hull repair refused: %s
 HL_FENCE_CLAIMED,CERES FENCE: Claimed %d %s for %s CR (+%d heat).
 HL_FENCE_REFUSED,Fence claim refused: %s
 FLEET_SHORT_DESK,SHORT DESK

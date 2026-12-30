@@ -80,6 +80,7 @@ const ACT_DISTRESS_TOW: String = "m0_distress_tow"
 ## Track 4 depth actions (#266): Wingman hulls, Cargo Insurance, Overburn, Ceres Fence.
 const ACT_BUY_WINGMAN: String = "fleet_buy_wingman"
 const ACT_TOGGLE_WINGMAN_ROLE: String = "fleet_toggle_wingman_role"
+const ACT_REPAIR_HULL: String = "fleet_repair_hull"
 const ACT_TOGGLE_INSURANCE: String = "m0_insurance"
 const ACT_OVERBURN: String = "m0_overburn"
 const ACT_CLAIM_FENCED_LOT: String = "m0_claim_fenced"
@@ -151,7 +152,7 @@ const ECONOMY_ACTIONS: Array[String] = [
 ]
 
 const DEPTH_ACTIONS: Array[String] = [
-	ACT_BUY_WINGMAN, ACT_TOGGLE_WINGMAN_ROLE, ACT_TOGGLE_INSURANCE,
+	ACT_BUY_WINGMAN, ACT_TOGGLE_WINGMAN_ROLE, ACT_REPAIR_HULL, ACT_TOGGLE_INSURANCE,
 	ACT_OVERBURN, ACT_CLAIM_FENCED_LOT,
 ]
 
@@ -1301,6 +1302,10 @@ func toggle_wingman_role(wingman_id: String = "") -> Dictionary:
 	return voyage_ctrl.toggle_wingman_role(self, wingman_id)
 
 
+func repair_selected_hull(ship_id: String = "") -> Dictionary:
+	return voyage_ctrl.repair_selected_hull(self, ship_id)
+
+
 func fenced_lots_available() -> Array[Dictionary]:
 	return voyage_ctrl.fenced_lots_available(self)
 
@@ -2240,6 +2245,8 @@ func handle_input(event: InputEvent) -> bool:
 				return dispatch_action(ACT_BUY_WINGMAN)
 			if code == KEY_M and tab == Tab.FLEET:
 				return dispatch_action(ACT_TOGGLE_WINGMAN_ROLE)
+			if code == KEY_R and tab == Tab.FLEET:
+				return dispatch_action(ACT_REPAIR_HULL)
 			if code == KEY_B and tab == Tab.FLEET:
 				return dispatch_action(ACT_SELECT_HULL)
 			if code == KEY_Y and tab == Tab.FLEET:
@@ -2539,6 +2546,8 @@ func dispatch_action(action: String) -> bool:
 				return bool(buy_wingman().get("ok", false))
 			ACT_TOGGLE_WINGMAN_ROLE:
 				return bool(toggle_wingman_role().get("ok", false))
+			ACT_REPAIR_HULL:
+				return bool(repair_selected_hull().get("ok", false))
 			ACT_TOGGLE_INSURANCE:
 				return toggle_insurance()
 			ACT_OVERBURN:

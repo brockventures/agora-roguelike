@@ -76,11 +76,16 @@ func depart_to_selected(loop: M0Loop) -> bool:
 		return false
 	pending_depart_escort = false
 	pending_depart_escort_fee = 0
+	var ins_reserve: int = 0
+	if insurance_enabled:
+		var iq: Dictionary = controller.cargo_insurance_quote()
+		if int(iq.get("value_cr", 0)) > 0 and not bool(iq.get("waived", false)):
+			ins_reserve = int(iq.get("premium_cr", 0))
 	if escort_enabled and not controller.is_in_transit():
 		var eq: Dictionary = escort_quote(loop, hud.active_station)
 		var fee: int = int(eq.get("fee", 0))
 		var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
-		var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+		var reserve: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0)) + ins_reserve
 		var head: int = controller.world.lethal_headroom(controller) if controller.world != null else maxi(0, controller.cr)
 		if bool(eq.get("eligible", false)):
 			if bool(eq.get("affordable", false)) and fee > 0 and controller.cr >= reserve + fee and head >= reserve + fee:
@@ -89,7 +94,7 @@ func depart_to_selected(loop: M0Loop) -> bool:
 			else:
 				escort_enabled = false
 				last_depart_reason = "INSUFFICIENT_CR"
-				last_depart_check = {"ok": false, "reason": "INSUFFICIENT_CR", "escort_fee": fee, "required_cr": reserve + fee}
+				last_depart_check = {"ok": false, "reason": "INSUFFICIENT_CR", "escort_fee": fee, "insurance_premium": ins_reserve, "toll": int(plan.get("toll", 0)), "required_cr": reserve + fee}
 				if hud.tactile_audio != null:
 					hud.tactile_audio.play_sfx(TactileAudio.NAV_BUMP)
 				return false
@@ -160,6 +165,15 @@ func storm_delay_info(loop: M0Loop) -> Dictionary:
 	var need_hull: int = int(cost["hull_pct"])
 	var have_fuel: int = maxi(0, int(controller.cargo.get("FUEL", 0)))
 	var have_hull: int = int(controller.ships[0].get("hull_pct", 100)) if (not controller.ships.is_empty() and controller.ships[0] is Dictionary) else 100
+	var can_fuel: bool = false
+	if delay_r > 0 and have_fuel >= need_fuel:
+		var fuel_cargo: Dictionary = controller.cargo.duplicate(true)
+		var rem_fuel: int = have_fuel - need_fuel
+		if rem_fuel > 0:
+			fuel_cargo["FUEL"] = rem_fuel
+		else:
+			fuel_cargo.erase("FUEL")
+		can_fuel = not controller._would_bankrupt(controller.cr, {"cargo": fuel_cargo})
 	return {
 		"active": delay_r > 0,
 		"delay_rounds": delay_r,
@@ -167,7 +181,7 @@ func storm_delay_info(loop: M0Loop) -> Dictionary:
 		"hull_pct": need_hull,
 		"have_fuel": have_fuel,
 		"have_hull": have_hull,
-		"can_fuel": delay_r > 0 and have_fuel >= need_fuel,
+		"can_fuel": can_fuel,
 		"can_hull": delay_r > 0 and have_hull > need_hull,
 	}
 
@@ -283,7 +297,29 @@ func toggle_wingman_role(loop: M0Loop, wingman_id: String = "") -> Dictionary:
 	return res
 
 
-## Ceres black-market fenced raid cargo lots available now (#266).
+## Repairs the selected hull (flagship or auxiliary wingman) back to 100% integrity (#279).
+func repair_selected_hull(loop: M0Loop, ship_id: String = "") -> Dictionary:
+	var controller: RunController = loop.controller
+	if controller == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	var target_id: String = ship_id.strip_edges()
+	if target_id == "" and not controller.ships.is_empty():
+		var idx: int = loop.selected_hull()
+		var ship = controller.ships[idx]
+		if ship is Dictionary:
+			target_id = str((ship as Dictionary).get("id", ""))
+	var res: Dictionary = controller.repair_ship(target_id)
+	if bool(res.get("ok", false)):
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_HULL_REPAIRED", [int(res.get("hull_pct", 100)), Loc.group_digits(int(res.get("cost_cr", 0)))], "MARKET", "INFO")
+			if loop.hud.tactile_audio != null:
+				loop.hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
+		loop.action_handled.emit(M0Loop.ACT_REPAIR_HULL)
+	else:
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_HULL_REPAIR_REFUSED", [M0Loop.fleet_reason_arg(str(res.get("reason", "INVALID")))], "MARKET", "WARNING")
+		loop._bump()
+	return res
 func fenced_lots_available(loop: M0Loop) -> Array[Dictionary]:
 	var controller: RunController = loop.controller
 	if controller == null or controller.fenced_lots.is_empty() or controller.is_in_transit() or controller.docked_at != Piracy.FENCE_STATION:
@@ -348,6 +384,10 @@ func escort_quote(loop: M0Loop, dest: String = "") -> Dictionary:
 		var plan: Dictionary = controller.can_depart(target, loop.market, loop.hud.active_lane if loop.hud != null else "")
 		if int(plan.get("rounds", 0)) > 0:
 			reserve = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	if insurance_enabled:
+		var iq: Dictionary = controller.cargo_insurance_quote()
+		if int(iq.get("value_cr", 0)) > 0 and not bool(iq.get("waived", false)):
+			reserve += int(iq.get("premium_cr", 0))
 	var avail: int = maxi(0, controller.cr - reserve)
 	var eq: Dictionary = Piracy.escort_quote(com, qty, avail, val)
 	var eligible: bool = val >= Corridors.min_hold_value() and int(eq["fee"]) > 0
@@ -387,8 +427,21 @@ func depart_message(loop: M0Loop) -> String:
 			return Loc.t("DEPART_IN_TRANSIT")
 		"SAME_STATION":
 			return Loc.t("DEPART_SAME_STATION")
+		"INSUFFICIENT_INSURANCE":
+			return Loc.t("DEPART_NO_INSURANCE") % int(last_depart_check.get("insurance_premium", 0))
+		"WOULD_BANKRUPT":
+			return Loc.t("DEPART_WOULD_BANKRUPT")
 		"INSUFFICIENT_CR":
-			return Loc.t("DEPART_NO_TOLL") % Transit.calculate_toll(loop.controller.docked_at, dest, 0.0, loop.controller.toll_discount_bps())
+			var escort_fee: int = int(last_depart_check.get("escort_fee", 0))
+			var toll_cr: int = int(last_depart_check.get("toll", Transit.calculate_toll(loop.controller.docked_at, dest, 0.0, loop.controller.toll_discount_bps())))
+			var ins_prem: int = int(last_depart_check.get("insurance_premium", 0))
+			if escort_fee > 0 and toll_cr <= 0:
+				return Loc.t("DEPART_NO_ESCORT") % escort_fee
+			if ins_prem > 0 and toll_cr <= 0:
+				return Loc.t("DEPART_NO_INSURANCE") % ins_prem
+			if toll_cr <= 0 and int(last_depart_check.get("required_cr", 0)) > 0:
+				return Loc.t("DEPART_NO_ESCORT") % int(last_depart_check.get("required_cr", 0))
+			return Loc.t("DEPART_NO_TOLL") % toll_cr
 		"INSUFFICIENT_FUEL":
 			return Loc.t("DEPART_NO_FUEL") % [int(last_depart_check.get("fuel_units", 0)), int(last_depart_check.get("fuel_buy", 0)), int(last_depart_check.get("fuel_cr", 0)) + int(last_depart_check.get("fuel_fee", 0)) + int(last_depart_check.get("toll", 0))]
 		"NO_ROUTE":

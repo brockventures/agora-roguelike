@@ -195,13 +195,15 @@ static func assign_wingman_role(rc: RunController, wingman_id: String, new_role:
 	return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
 
 
-static func repair_wingman(rc: RunController, wingman_id: String) -> Dictionary:
+static func repair_ship(rc: RunController, ship_id: String) -> Dictionary:
 	if rc.is_run_over() or rc.pending_bankruptcy:
 		return {"ok": false, "reason": "RUN_OVER"}
 	if rc.is_in_transit():
 		return {"ok": false, "reason": "IN_TRANSIT"}
+	if ship_id == "":
+		return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
 	for s in rc.ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("id", "")) == wingman_id:
+		if s is Dictionary and str(s.get("id", "")) == ship_id:
 			var pct: int = clampi(int(s.get("hull_pct", 100)), 0, 100)
 			if pct >= 100:
 				return {"ok": false, "reason": "FULL_HULL"}
@@ -209,9 +211,22 @@ static func repair_wingman(rc: RunController, wingman_id: String) -> Dictionary:
 			var cost: int = missing * RunController.WINGMAN_REPAIR_CR_PER_PCT
 			if rc.cr < cost:
 				return {"ok": false, "reason": "INSUFFICIENT_CR", "cost_cr": cost}
+			if rc._would_bankrupt(rc.cr - cost):
+				return {"ok": false, "reason": "WOULD_BANKRUPT", "cost_cr": cost}
 			rc.cr -= cost
 			s["hull_pct"] = 100
 			return {"ok": true, "reason": "", "cost_cr": cost, "hull_pct": 100, "ship": (s as Dictionary).duplicate(true)}
+	return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
+
+
+static func repair_wingman(rc: RunController, wingman_id: String) -> Dictionary:
+	if rc.is_run_over() or rc.pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER"}
+	if rc.is_in_transit():
+		return {"ok": false, "reason": "IN_TRANSIT"}
+	for s in rc.ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("id", "")) == wingman_id:
+			return repair_ship(rc, wingman_id)
 	return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
 
 

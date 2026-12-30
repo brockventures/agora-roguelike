@@ -568,3 +568,93 @@ func test_pressing_a_for_the_docked_station_does_nothing() -> String:
 		r = "expected a SAME_STATION refusal, got '%s'" % m.loop.last_depart_reason
 	m.free()
 	return r
+
+
+func test_insurance_empty_hold_waived_headline_escort_reserve_and_messages() -> String:
+	# 1. Empty hold with insure_cargo=true must NOT bind insurance.
+	var ctx_e := _loop(41, "mars")
+	var rc_e: RunController = ctx_e["rc"]
+	rc_e.cargo = {}
+	var dep_e: Dictionary = rc_e.depart("earth", null, "", true)
+	if not bool(dep_e["ok"]):
+		return "empty hold insured departure failed: %s" % str(dep_e)
+	if dep_e.has("insured") or rc_e.transit.has("insured") or rc_e.transit.has("insurance_waived"):
+		return "empty hold must not bind insurance: dep=%s transit=%s" % [str(dep_e), str(rc_e.transit)]
+
+	# 2. Risk Transfer policy emits transient insurance_waived without polluting rc.transit save keys.
+	var ctx_w := _loop(42, "mars")
+	var rc_w: RunController = ctx_w["rc"]
+	var hud_w: OrbitalHUD = ctx_w["hud"]
+	var lp_w: M0Loop = ctx_w["loop"]
+	rc_w.attach_policies()
+	rc_w.policies.picks.append("risk_transfer")
+	rc_w.cargo = {"MACHINERY": 20}
+	rc_w.cr = 10000
+	var emitted: Array = []
+	rc_w.transit_departed.connect(func(info): emitted.append(info))
+	lp_w.insurance_enabled = true
+	hud_w.set_station("earth")
+	if not lp_w.depart_to_selected():
+		return "waived insured departure failed: %s" % lp_w.last_depart_reason
+	if rc_w.transit.has("insurance_waived"):
+		return "rc.transit must not persist transient insurance_waived key: %s" % str(rc_w.transit)
+	if emitted.is_empty() or not bool(emitted[0].get("insurance_waived", false)):
+		return "transit_departed must carry transient insurance_waived=true: %s" % str(emitted)
+	var saw_waived_hl := false
+	for item in hud_w.galnet_headlines:
+		if str(item.get("key", "")) == "HL_INSURANCE_WAIVED":
+			saw_waived_hl = true
+	if not saw_waived_hl:
+		return "expected HL_INSURANCE_WAIVED headline on Risk Transfer departure"
+
+	# 3. escort_quote() and depart_to_selected() reserve insurance premium with no recursion.
+	var ctx_r := _loop(43, "mars")
+	var rc_r: RunController = ctx_r["rc"]
+	var hud_r: OrbitalHUD = ctx_r["hud"]
+	var lp_r: M0Loop = ctx_r["loop"]
+	rc_r.cargo = {"MACHINERY": 80}
+	hud_r.set_station("earth")
+	var plan: Dictionary = rc_r.can_depart("earth", lp_r.market)
+	var base_cost: int = int(plan.get("toll", 0)) + int(plan.get("fuel_cr", 0)) + int(plan.get("fuel_fee", 0))
+	var iq: Dictionary = rc_r.cargo_insurance_quote()
+	var prem: int = int(iq["premium_cr"])
+	var fee: int = Piracy.escort_fee("MACHINERY", 80)
+	rc_r.cr = base_cost + prem + fee - 5
+	lp_r.insurance_enabled = true
+	lp_r.escort_enabled = true
+	var eq_both: Dictionary = lp_r.escort_quote("earth")
+	var iq_both: Dictionary = lp_r.cargo_insurance_quote("earth")
+	if bool(eq_both.get("affordable", true)) or bool(iq_both.get("affordable", true)):
+		return "both quotes must be unaffordable when cr is 5 short of fuel+ins+escort: eq=%s iq=%s" % [str(eq_both), str(iq_both)]
+	if lp_r.depart_to_selected():
+		return "departure must fail when cr cannot cover fuel+insurance+escort"
+	var esc_msg: String = lp_r.depart_message()
+	if esc_msg.contains("0 CR belt toll") or not esc_msg.contains(str(fee)):
+		return "inner-route escort refusal message wrong: '%s'" % esc_msg
+
+	# 4. INSUFFICIENT_INSURANCE and WOULD_BANKRUPT messages never print 0 CR belt toll.
+	rc_r.transit = {}
+	rc_r.docked_at = "mars"
+	rc_r.cr = base_cost + prem - 1
+	lp_r.escort_enabled = false
+	lp_r.insurance_enabled = true
+	if lp_r.depart_to_selected() or lp_r.last_depart_reason != "INSUFFICIENT_INSURANCE":
+		return "expected INSUFFICIENT_INSURANCE refusal, got '%s'" % lp_r.last_depart_reason
+	var ins_msg: String = lp_r.depart_message()
+	if ins_msg.contains("0 CR belt toll") or not ins_msg.contains(str(prem)):
+		return "insurance refusal message wrong: '%s'" % ins_msg
+
+	# Force WOULD_BANKRUPT on insured departure via debt near liquidation value.
+	var liq: int = int(rc_r.assess()["liquidation_value"])
+	rc_r.cr = base_cost + prem + 10
+	liq = int(rc_r.assess()["liquidation_value"])
+	rc_r.doomsday.principal_debt = liq - 1
+	var dep_wb: Dictionary = rc_r.depart("earth", lp_r.market, "", true)
+	if bool(dep_wb["ok"]) or str(dep_wb["reason"]) != "WOULD_BANKRUPT":
+		return "expected WOULD_BANKRUPT on insured departure, got %s" % str(dep_wb)
+	lp_r.last_depart_reason = "WOULD_BANKRUPT"
+	lp_r.last_depart_check = dep_wb
+	var wb_msg: String = lp_r.depart_message()
+	if wb_msg.contains("0 CR belt toll") or not wb_msg.to_lower().contains("insolvent"):
+		return "WOULD_BANKRUPT depart_message wrong: '%s'" % wb_msg
+	return "ok"
