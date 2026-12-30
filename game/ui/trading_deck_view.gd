@@ -377,7 +377,7 @@ func update_ladder_focus() -> void:
 	sidebar_focus_bar.visible = on and ladder.has("cursor_rect")
 	if sidebar_focus_bar.visible:
 		var r: Rect2 = ladder["cursor_rect"]
-		if sidebar_focus_bar.size != r.size:
+		if Rect2(sidebar_focus_bar.position, sidebar_focus_bar.size) != r:
 			HudTheme.place_focus_bar(sidebar_focus_bar, r)
 
 
@@ -1512,5 +1512,5 @@ func update_market_highlight() -> void:
 	if market_highlight == null or not board.has("sel_rect"):
 		return
 	var r: Rect2 = board["sel_rect"]
-	if market_highlight.size != r.size:
+	if Rect2(market_highlight.position, market_highlight.size) != r:
 		HudTheme.place_focus_bar(market_highlight, r)

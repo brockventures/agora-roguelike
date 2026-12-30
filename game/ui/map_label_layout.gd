@@ -7,15 +7,15 @@ extends RefCounted
 ## Font size of the tactical map's station names at 100% text scale.
 const MAP_FONT_SIZE: int = 14
 const MAP_LABEL_LINE_GAP: float = 2.0
-## Docked station dashed ring is drawn at STATION_NODE_RADIUS_PX + 13.0; keep labels outside +14.0.
-const DOCKED_RING_CLEARANCE_PX: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0
-## Extra clearance beyond Sol's disc so the SOL tag clears its upper Dyson arc.
-const SOL_LABEL_CLEARANCE_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 8.0
+## Docked station dashed ring outer ink casing reaches ~44 px from center; keep labels outside +18.0 (45.0).
+const DOCKED_RING_CLEARANCE_PX: float = SolTacticalMap.STATION_NODE_RADIUS_PX + 18.0
+## Extra clearance beyond Sol's disc so the SOL tag clears its Dyson scaffolding (~70 px vertically).
+const SOL_LABEL_CLEARANCE_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 28.0
 ## Extra margin around BoardPanel so nearby map labels never graze its border or shadow.
 const BOARD_EXCLUSION_MARGIN_PX: float = 10.0
-## Sol's rendered corona footprint around its center (asymmetric art extends right).
-const SOL_CORONA_RIGHT_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 20.0
-const SOL_CORONA_PAD_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 12.0
+## Sol's rendered corona and Dyson scaffolding footprint around its center (~73 px right, ~70 px vertical).
+const SOL_CORONA_RIGHT_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 32.0
+const SOL_CORONA_PAD_PX: float = SolTacticalMap.SOL_NODE_RADIUS_PX + 28.0
 
 var map_panel: Panel = null
 
@@ -201,7 +201,7 @@ static func wrap_label_in_two(text: String) -> PackedStringArray:
 ## The spots tried around a node for a label of width `wd`, in order: the eight around it,
 ## then rows further above and below, then stepped out sideways (leader offsets).
 static func map_label_spots(wd: float, height: float, reach: int = 0, is_docked: bool = false) -> Array:
-	var near: float = (SolTacticalMap.STATION_NODE_RADIUS_PX + 15.0) if is_docked else (SolTacticalMap.STATION_NODE_RADIUS_PX + 4.0)
+	var near: float = (SolTacticalMap.STATION_NODE_RADIUS_PX + 20.0) if is_docked else (SolTacticalMap.STATION_NODE_RADIUS_PX + 4.0)
 	var spots: Array = [Vector2(near, 5.0), Vector2(-near - wd, 5.0), Vector2(-wd * 0.5, -near - 6.0), Vector2(-wd * 0.5, near + 16.0),
 		Vector2(near - 4.0, -near), Vector2(near - 4.0, near + 14.0), Vector2(-near + 4.0 - wd, -near), Vector2(-near + 4.0 - wd, near + 14.0)]
 	for lift in range(1, 4 + reach):
@@ -212,6 +212,23 @@ static func map_label_spots(wd: float, height: float, reach: int = 0, is_docked:
 		spots.append(Vector2(near + 10.0, 5.0 + (height + 2.0) * float(lift)))
 		spots.append(Vector2(-near - 10.0 - wd, 5.0 - (height + 2.0) * float(lift)))
 		spots.append(Vector2(-near - 10.0 - wd, 5.0 + (height + 2.0) * float(lift)))
+	if reach > 0:
+		# Fallback two-line search: shift horizontally when a card or neighbor flanks one side,
+		# and extend vertical rows far enough to clear Sol's full Dyson corona and SOL tag.
+		var shift_xs: Array[float] = [-near * 0.5, near * 0.5 - wd, 0.0, -wd]
+		for lift in range(0, 4 + reach):
+			var dy_up: float = -near - 6.0 - (height + 2.0) * float(lift)
+			var dy_dn: float = near + 16.0 + (height + 2.0) * float(lift)
+			for sx in shift_xs:
+				spots.append(Vector2(sx, dy_dn))
+				spots.append(Vector2(sx, dy_up))
+		for lift in range(4 + reach, 8 + reach):
+			var dy_dn2: float = near + 16.0 + (height + 2.0) * float(lift)
+			spots.append(Vector2(-wd * 0.5, dy_dn2))
+			for sx in shift_xs:
+				spots.append(Vector2(sx, dy_dn2))
+			spots.append(Vector2(near + 10.0, dy_dn2))
+			spots.append(Vector2(-near - 10.0 - wd, dy_dn2))
 	return spots
 
 

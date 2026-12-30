@@ -826,3 +826,32 @@ func test_w20_wcag_contrast_and_hot_path_micro_opts() -> String:
 	if not map_src.contains("Color(HudTheme.RUST_DARK.r, HudTheme.RUST_DARK.g, HudTheme.RUST_DARK.b, ship_a)"):
 		return "Map transit beacon pulse ring missing HudTheme.RUST_DARK"
 	return "ok"
+
+
+func test_trading_deck_focus_bars_update_on_equal_size_move() -> String:
+	var scene := _scene()
+	var view: TradingDeckView = scene.trading_deck_view
+	# Order ladder focus bar must reposition even when consecutive rows share identical size.
+	view.ladder["on_ladder"] = true
+	view.ladder["shape"] = [2, 2]
+	var l_r1 := Rect2(12.0, 80.0, 260.0, 28.0)
+	var l_r2 := Rect2(12.0, 110.0, 260.0, 28.0)
+	view.ladder["cursor_rect"] = l_r1
+	view.update_ladder_focus()
+	view.ladder["cursor_rect"] = l_r2
+	view.update_ladder_focus()
+	var l_ok: bool = Rect2(view.sidebar_focus_bar.position, view.sidebar_focus_bar.size) == l_r2
+	# Market quote board highlight must reposition even when consecutive rows share identical size.
+	var m_r1 := Rect2(16.0, 120.0, 420.0, 32.0)
+	var m_r2 := Rect2(16.0, 156.0, 420.0, 32.0)
+	view.board["sel_rect"] = m_r1
+	view.update_market_highlight()
+	view.board["sel_rect"] = m_r2
+	view.update_market_highlight()
+	var m_ok: bool = Rect2(view.market_highlight.position, view.market_highlight.size) == m_r2
+	scene.free()
+	if not l_ok:
+		return "sidebar_focus_bar did not move to equal-size rect %s" % str(l_r2)
+	if not m_ok:
+		return "market_highlight did not move to equal-size rect %s" % str(m_r2)
+	return "ok"

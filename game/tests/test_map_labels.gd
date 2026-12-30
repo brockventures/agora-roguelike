@@ -357,23 +357,34 @@ func test_map_labels_suppressed_behind_fleet_panel_and_board_panel() -> String:
 
 
 func test_docked_ring_and_sol_dyson_arc_clearance() -> String:
-	if not is_equal_approx(TacticalMapView.DOCKED_RING_CLEARANCE_PX, SolTacticalMap.STATION_NODE_RADIUS_PX + 14.0):
-		return "DOCKED_RING_CLEARANCE_PX must equal STATION_NODE_RADIUS_PX + 14.0"
-	if not is_equal_approx(TacticalMapView.SOL_LABEL_CLEARANCE_PX, SolTacticalMap.SOL_NODE_RADIUS_PX + 8.0):
-		return "SOL_LABEL_CLEARANCE_PX must equal SOL_NODE_RADIUS_PX + 8.0"
+	if not is_equal_approx(TacticalMapView.DOCKED_RING_CLEARANCE_PX, SolTacticalMap.STATION_NODE_RADIUS_PX + 18.0):
+		return "DOCKED_RING_CLEARANCE_PX must equal STATION_NODE_RADIUS_PX + 18.0"
+	if not is_equal_approx(TacticalMapView.SOL_LABEL_CLEARANCE_PX, SolTacticalMap.SOL_NODE_RADIUS_PX + 28.0):
+		return "SOL_LABEL_CLEARANCE_PX must equal SOL_NODE_RADIUS_PX + 28.0"
+	if not is_equal_approx(MapLabelLayout.SOL_CORONA_PAD_PX, SolTacticalMap.SOL_NODE_RADIUS_PX + 28.0):
+		return "SOL_CORONA_PAD_PX must equal SOL_NODE_RADIUS_PX + 28.0"
+	if not is_equal_approx(MapLabelLayout.SOL_CORONA_RIGHT_PX, SolTacticalMap.SOL_NODE_RADIUS_PX + 32.0):
+		return "SOL_CORONA_RIGHT_PX must equal SOL_NODE_RADIUS_PX + 32.0"
+	var docked_spots: Array = MapLabelLayout.map_label_spots(60.0, 14.0, 0, true)
+	if not is_equal_approx(Vector2(docked_spots[0]).x, SolTacticalMap.STATION_NODE_RADIUS_PX + 20.0):
+		return "docked map_label_spots near offset must equal STATION_NODE_RADIUS_PX + 20.0"
 	var scene := _scene(84)
 	var sun: Vector2 = scene._map_center()
 	var bounds: Rect2 = scene._map_label_bounds()
 	var mars_disc := sun + Vector2(180.0, 0.0)
 	var discs: Dictionary = {"mars": mars_disc}
-	# A box sitting inside the docked dashed ring (distance 32 px < 41 px) must be rejected even for its own label.
-	var ring_box := Rect2(mars_disc + Vector2(32.0, -6.0), Vector2(80.0, 14.0))
+	# A box sitting inside the docked dashed ring outer casing (distance 42 px < 45 px) must be rejected even for its own label.
+	var ring_box := Rect2(mars_disc + Vector2(42.0, -6.0), Vector2(80.0, 14.0))
 	var ring_rejected_own: bool = not scene._map_label_fits(ring_box, "mars", discs, [], bounds, "mars")
 	var ring_allowed_undocked: bool = scene._map_label_fits(ring_box, "mars", discs, [], bounds, "")
-	# A box sitting inside Sol's Dyson arc clearance (distance 49 px < 52 px) must be rejected.
-	var sol_box_tight := Rect2(sun + Vector2(-20.0, -49.0 - 10.0), Vector2(40.0, 10.0))
+	# A box sitting inside Sol's Dyson scaffolding clearance (distance 69 px < 72 px) must be rejected.
+	var sol_box_tight := Rect2(sun + Vector2(-20.0, -69.0 - 10.0), Vector2(40.0, 10.0))
 	var sol_rejected: bool = not scene._map_label_fits(sol_box_tight, "", discs, [], bounds, "mars")
 	# Check live layouts for docked mars (ARCADIA FOUNDRIES · DOCKED) and SOL across rounds.
+	var corona_box := Rect2(
+		sun - Vector2(MapLabelLayout.SOL_CORONA_PAD_PX, MapLabelLayout.SOL_LABEL_CLEARANCE_PX),
+		Vector2(MapLabelLayout.SOL_CORONA_PAD_PX + MapLabelLayout.SOL_CORONA_RIGHT_PX, MapLabelLayout.SOL_LABEL_CLEARANCE_PX + MapLabelLayout.SOL_CORONA_PAD_PX)
+	)
 	var found: Array = []
 	scene.loop.dock_at("mars")
 	scene.hud.set_station("mars")
@@ -388,11 +399,13 @@ func test_docked_ring_and_sol_dyson_arc_clearance() -> String:
 		if boxes.has("sol"):
 			if SolTacticalMap.circle_hits_rect(sun, TacticalMapView.SOL_LABEL_CLEARANCE_PX, boxes["sol"]):
 				found.append("round %d: SOL label %s intrudes on Dyson arc clearance" % [r, str(boxes["sol"])])
+			if corona_box.intersects(boxes["sol"]):
+				found.append("round %d: SOL label %s intrudes on Dyson corona box %s" % [r, str(boxes["sol"]), str(corona_box)])
 	scene.free()
 	if not ring_rejected_own or not ring_allowed_undocked:
 		return "map_label_fits docked ring check wrong: rejected_own=%s allowed_undocked=%s" % [str(ring_rejected_own), str(ring_allowed_undocked)]
 	if not sol_rejected:
-		return "map_label_fits did not reject box inside SOL_NODE_RADIUS_PX + 8.0"
+		return "map_label_fits did not reject box inside SOL_NODE_RADIUS_PX + 28.0"
 	return "ok" if found.is_empty() else "; ".join(PackedStringArray(found))
 
 
