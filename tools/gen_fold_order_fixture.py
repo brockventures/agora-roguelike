@@ -31,7 +31,12 @@ CRISIS = [
     {"station": "mars", "commodity": "ORE", "depth_bps": 6667, "spread_bps": 15000, "price_bps": -100},
     {"station": "*", "commodity": "*", "depth_bps": 9101, "spread_bps": 9101},
 ]
-BASE = {"earth": {"FRAG": 20.2}, "mars": {"ORE": 16.5, "FUEL": 16.5, "FRAG": 12.8}}
+BASE = {"earth": {"FRAG": 23.0}, "mars": {"ORE": 15.0, "FUEL": 16.5, "FRAG": 13.0}}
+# Matches StationMarket.BID_DEPTH_* / ASK_DEPTH_* in game/core/station_market.gd
+BID_DEPTH_BASE = 28
+BID_DEPTH_STEP = 18
+ASK_DEPTH_BASE = 24
+ASK_DEPTH_STEP = 16
 BOOKS = [("mars", "ORE"), ("mars", "FUEL"), ("earth", "FRAG"), ("mars", "FRAG")]
 
 
@@ -62,7 +67,7 @@ def ladder(groups, st, c):
     fx = fold(groups, st, c)
     base = BASE[st][c]
     if fx["price_bps"] != 0:
-        base *= (10000 + fx["price_bps"]) / 10000.0
+        base *= max(1000, 10000 + fx["price_bps"]) / 10000.0
     half = max(1, rnd(base * 0.02))
     if fx["spread_bps"] != 10000:
         half = max(1, rnd(half * fx["spread_bps"] / 10000.0))
@@ -71,11 +76,11 @@ def ladder(groups, st, c):
     best_ask = best_bid + 2 * half
     asks, bids = [], []
     for i in range(5):
-        bids.append([max(1, best_bid - i * half), max(1, (15 + (i + 1) * 8) * fx["depth_bps"] // 10000)])
+        bids.append([max(1, best_bid - i * half), max(1, (BID_DEPTH_BASE + (i + 1) * BID_DEPTH_STEP) * fx["depth_bps"] // 10000)])
         px = best_ask + i * half
         if fx["ask_price_bps"] != 0:
             px = max(1, rnd(px * (10000 + fx["ask_price_bps"]) / 10000.0))
-        asks.append([px, max(1, (12 + (i + 1) * 7) * fx["depth_bps"] // 10000)])
+        asks.append([px, max(1, (ASK_DEPTH_BASE + (i + 1) * ASK_DEPTH_STEP) * fx["depth_bps"] // 10000)])
     return {"asks": asks, "bids": bids}
 
 
