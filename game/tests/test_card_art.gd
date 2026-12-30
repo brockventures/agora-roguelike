@@ -112,6 +112,33 @@ func test_all_eleven_crisis_deck_cards_load_and_have_4x3_aspect() -> String:
 func test_station_overview_cards_load_and_have_4x3_aspect() -> String:
 	var stations: Array[String] = ["ceres", "earth", "luna", "mars"]
 	for st in stations:
+		var path: String = "res://assets/card_art/card_%s.png" % st
+		if not ResourceLoader.exists(path):
+			return "%s art asset must exist" % path
+		var src_sz: Vector2i = _png_size(path)
+		if src_sz != Vector2i(1152, 864):
+			return "%s must be 1152x864 master (got %dx%d)" % [path, src_sz.x, src_sz.y]
+		var buf: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		if buf.size() < 26 or buf[25] != 6:
+			return "%s must be RGBA PNG (color type 6, got %d)" % [path, buf[25] if buf.size() >= 26 else -1]
+		var img := Image.new()
+		var err: Error = img.load_png_from_buffer(buf)
+		if err != OK or img.is_empty():
+			return "failed to load source image %s (err=%d)" % [path, err]
+		if img.get_width() != 1152 or img.get_height() != 864:
+			return "%s decoded dimensions must be 1152x864 (got %dx%d)" % [path, img.get_width(), img.get_height()]
+		if img.get_format() != Image.FORMAT_RGBA8:
+			return "%s decoded format must be FORMAT_RGBA8 (got %d)" % [path, img.get_format()]
+		var corners: Array[Vector2i] = [
+			Vector2i(0, 0),
+			Vector2i(img.get_width() - 1, 0),
+			Vector2i(0, img.get_height() - 1),
+			Vector2i(img.get_width() - 1, img.get_height() - 1),
+		]
+		for pt in corners:
+			var a: float = img.get_pixelv(pt).a
+			if a > 0.05:
+				return "%s corner (%d,%d) alpha must be <= 0.05 (got %.3f)" % [path, pt.x, pt.y, a]
 		var card_key: String = "station_%s" % st
 		var tex: Texture2D = CardArt.texture(card_key)
 		if tex == null:
