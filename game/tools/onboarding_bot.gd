@@ -197,6 +197,22 @@ func _answer_overlay() -> bool:
 		main.loop.decline_contract()
 	elif ov == M0Loop.OVERLAY_POLICY:
 		return _answer_policy()
+	elif ov == M0Loop.OVERLAY_SALVAGE:
+		var sres: Dictionary = main.loop.resolve_salvage_choice("ignore")
+		if not bool(sres.get("ok", false)):
+			return _fail("salvage ignore failed (%s) at tick %d" % [str(sres.get("reason", "")), _ticks()])
+	elif ov == M0Loop.OVERLAY_PIRACY:
+		var opts: Dictionary = main.loop.piracy_options()
+		if opts.is_empty():
+			return _fail("empty piracy options at tick %d" % _ticks())
+		var choices: Dictionary = opts.get("choices", {})
+		for choice in Piracy.CHOICES:
+			if bool((choices.get(choice, {}) as Dictionary).get("enabled", false)):
+				var pres: Dictionary = main.loop.resolve_piracy_choice(choice)
+				if not bool(pres.get("ok", false)):
+					return _fail("piracy choice '%s' failed (%s) at tick %d" % [choice, str(pres.get("reason", "")), _ticks()])
+				return true
+		return _fail("no enabled piracy choice at tick %d" % _ticks())
 	elif ov != M0Loop.OVERLAY_NONE:
 		return _fail("unexpected overlay '%s' at tick %d" % [ov, _ticks()])
 	return true

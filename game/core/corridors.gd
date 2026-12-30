@@ -445,7 +445,7 @@ static func hazard(w: Barons, rc: RunController, info: Dictionary, round_num: in
 			rc.transit["insurance_payout"] = int(rc.transit.get("insurance_payout", 0)) + ins_payout
 	if delay > 0:
 		rc.transit["arrive_tick"] = int(rc.transit["arrive_tick"]) + delay * rc.ticks_per_round
-		rc.transit["delay_rounds"] = delay
+		rc.transit["delay_rounds"] = int(rc.transit.get("delay_rounds", 0)) + delay
 	var ev: Dictionary = {"kind": "corridor_hazard", "delay": delay, "lost": taken, "requested": lost, "commodity": str(hold["commodity"]),
 		"origin": origin, "destination": dest, "station": origin}
 	if ins_payout > 0:

@@ -545,7 +545,8 @@ func accept_contract(contract_or_id, current_round: int = 0, run_over: bool = fa
 		entry_dict["posted_round"] = orig_posted
 	# Refresh board/explicitly-posted offer deadlines relative to accepted_round so offers
 	# sitting on the board still grant their full delivery window upon acceptance.
-	if rnd > orig_posted and (from_board or orig_posted > 0):
+	# Synodic Flash Contracts retain their original alignment-window deadline.
+	if str(entry_dict.get("lot_type", "")) != LOT_FLASH and rnd > orig_posted and (from_board or orig_posted > 0):
 		var lead_rounds: int = maxi(1, orig_deadline - orig_posted)
 		entry_dict["deadline_round"] = mini(MAX_LOADED_ROUND, rnd + lead_rounds)
 	var st: String = current_station.strip_edges().to_lower()

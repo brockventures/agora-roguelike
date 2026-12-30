@@ -2129,3 +2129,55 @@ func test_release_sfx_tracks_pressed_actions_and_ignores_blocked_releases() -> S
 	return "ok"
 
 
+func test_onboarding_bot_handles_piracy_and_salvage_overlays() -> String:
+	var bot_script = load("res://tools/onboarding_bot.gd")
+	var bot = bot_script.new(7, false)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: MainScene = packed.instantiate()
+	main.start_new_run(7)
+	bot.main = main
+	var lp: M0Loop = main.loop
+	var rc: RunController = main.controller
+
+	# 1. OVERLAY_SALVAGE is ignored cleanly.
+	rc.docked_at = "ceres"
+	if not lp.open_salvage_encounter("ceres") or lp.overlay_state != M0Loop.OVERLAY_SALVAGE:
+		bot.free_main()
+		return "setup: failed to open OVERLAY_SALVAGE"
+	var ok_salvage: bool = bot._answer_overlay() and lp.overlay_state == M0Loop.OVERLAY_NONE and bot.error == ""
+	if not ok_salvage:
+		var err_s: String = bot.error
+		bot.free_main()
+		return "onboarding_bot failed to clear OVERLAY_SALVAGE: %s" % err_s
+
+	# 2. OVERLAY_PIRACY with affordable ransom pays and clears overlay.
+	rc.cr = 10000
+	rc.cargo = {"MACHINERY": 80}
+	var desk1 := Piracy.new([1.0, 1.0], null, null, 277)
+	var roll1 = desk1.roll_departure("ob-pir-1", StationMarket.PLAYER_ID, "mars", "ceres", true, "MACHINERY", 80, false, 1)
+	var pend1: Dictionary = {"desk": desk1, "demand": roll1["demand"], "transit_id": "ob-pir-1", "origin": "mars", "destination": "ceres", "commodity": "MACHINERY", "value": int(roll1["cargo_value"]), "round_num": 1}
+	if not lp.open_piracy_encounter(pend1) or lp.overlay_state != M0Loop.OVERLAY_PIRACY:
+		bot.free_main()
+		return "setup: failed to open OVERLAY_PIRACY (pay)"
+	var ok_pir1: bool = bot._answer_overlay() and lp.overlay_state == M0Loop.OVERLAY_NONE and str(lp.encounter_ctrl.last_piracy_result.get("status", "")) == "paid"
+	if not ok_pir1:
+		var err_p1: String = bot.error
+		bot.free_main()
+		return "onboarding_bot failed to pay OVERLAY_PIRACY: %s res=%s" % [err_p1, str(lp.encounter_ctrl.last_piracy_result)]
+
+	# 3. OVERLAY_PIRACY with 0 CR falls back to first enabled option (surrender).
+	rc.cr = 0
+	var desk2 := Piracy.new([1.0, 1.0], null, null, 278)
+	var roll2 = desk2.roll_departure("ob-pir-2", StationMarket.PLAYER_ID, "mars", "ceres", true, "MACHINERY", 80, false, 2)
+	var pend2: Dictionary = {"desk": desk2, "demand": roll2["demand"], "transit_id": "ob-pir-2", "origin": "mars", "destination": "ceres", "commodity": "MACHINERY", "value": int(roll2["cargo_value"]), "round_num": 2}
+	if not lp.open_piracy_encounter(pend2) or lp.overlay_state != M0Loop.OVERLAY_PIRACY:
+		bot.free_main()
+		return "setup: failed to open OVERLAY_PIRACY (surrender)"
+	var ok_pir2: bool = bot._answer_overlay() and lp.overlay_state == M0Loop.OVERLAY_NONE and str(lp.encounter_ctrl.last_piracy_result.get("status", "")) == "surrendered"
+	var err_p2: String = bot.error
+	bot.free_main()
+	if not ok_pir2:
+		return "onboarding_bot failed to surrender OVERLAY_PIRACY when broke: %s res=%s" % [err_p2, str(lp.encounter_ctrl.last_piracy_result)]
+	return "ok"
+
+

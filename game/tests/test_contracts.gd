@@ -939,3 +939,65 @@ func test_generate_flash_offer_profitable_corridors_and_reachable_deadlines() ->
 	if not d_short.generate_flash_offer({"corridor_id": "bad", "routes": [["earth", "earth"], ["pluto", "earth"]]}, 1, 4).is_empty():
 		return "invalid-only routes must return {}"
 	return "ok"
+
+
+func test_accept_contract_preserves_flash_deadline_round() -> String:
+	var desk := Contracts.new()
+	var flash_offer: Dictionary = desk.post_offer(
+		Contracts.make_contract("ORE", 30, "earth", "mars", 1500, 375, 9, "flash_r4", 4, Contracts.LOT_FLASH),
+		4
+	)
+	var acc_flash: Dictionary = desk.accept_contract(str(flash_offer["id"]), 7, false, "earth")
+	if not bool(acc_flash.get("ok", false)):
+		return "failed to accept flash offer at round 7: %s" % str(acc_flash)
+	if int(acc_flash["contract"]["deadline_round"]) != 9:
+		return "flash contract deadline_round was extended past alignment window: got %d, want 9" % int(acc_flash["contract"]["deadline_round"])
+
+	var direct_flash: Dictionary = Contracts.make_contract("FOOD", 20, "mars", "ceres", 1200, 300, 9, "flash_dir", 4, Contracts.LOT_FLASH)
+	var acc_dir: Dictionary = desk.accept_contract(direct_flash, 7, false, "mars")
+	if not bool(acc_dir.get("ok", false)) or int(acc_dir["contract"]["deadline_round"]) != 9:
+		return "direct flash dict deadline_round was extended: %s" % str(acc_dir)
+
+	var std_desk := Contracts.new()
+	var std_offer: Dictionary = std_desk.post_offer(
+		Contracts.make_contract("FUEL", 25, "luna", "mars", 1000, 250, 9, "std_r4", 4, Contracts.LOT_STANDARD),
+		4
+	)
+	var acc_std: Dictionary = std_desk.accept_contract(str(std_offer["id"]), 7, false, "luna")
+	if not bool(acc_std.get("ok", false)) or int(acc_std["contract"]["deadline_round"]) != 12:
+		return "standard contract deadline_round should still refresh from accepted_round (7+5=12): %s" % str(acc_std)
+	return "ok"
+
+
+func test_fulfill_at_station_audited_propagates_streak_bonus_cr() -> String:
+	var rc := RunController.new(null, 277, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	# Empty path must include streak_bonus_cr: 0.
+	var empty_res: Dictionary = rc.fulfill_at_station("earth")
+	if not empty_res.has("streak_bonus_cr") or int(empty_res["streak_bonus_cr"]) != 0:
+		return "empty fulfill_at_station result missing streak_bonus_cr=0: %s" % str(empty_res)
+
+	rc.crisis_deck = CrisisDeck.new(277)
+	rc.crisis_deck.inject(
+		{"id": "audit_streak", "kind": "audit", "tier": "early", "name": "Audit", "duration_rounds": [5, 5], "effects": {}},
+		1, "earth", "", CrisisDeck.ORIGIN_RANDOM, {"fee_bps": 1000, "trade_cap_qty": 30}
+	)
+	rc.attach_contracts()
+	rc.contracts.fulfilled_count = 2
+	rc.docked_at = "earth"
+	rc.cr = 1000
+	rc.cargo = {"ORE": 20}
+	rc.accept_contract(Contracts.make_contract("ORE", 10, "ceres", "earth", 1000, 250, 10, "aud_s3"))
+	rc.accept_contract(Contracts.make_contract("ORE", 10, "ceres", "earth", 1000, 250, 10, "aud_s4"))
+	rc.contracts.mark_origin_visited("ceres")
+
+	# #3: 1000 + 50 streak = 1050; #4: 1000 + 100 streak = 1100; gross=2150, fee=215, net=1935, streak_bonus_cr=150.
+	var res: Dictionary = rc.fulfill_at_station("earth", true)
+	if int(res.get("count", 0)) != 2:
+		return "expected 2 audited fulfillments, got %s" % str(res)
+	if not res.has("streak_bonus_cr") or int(res["streak_bonus_cr"]) != 150:
+		return "audited fulfill_at_station dropped streak_bonus_cr (want 150): %s" % str(res)
+	if int(res.get("gross_reward_cr", 0)) != 2150 or int(res.get("fee_cr", 0)) != 215 or int(res.get("reward_cr", 0)) != 1935:
+		return "audited streak payout/fee mismatch: %s" % str(res)
+	if rc.cr != 2935:
+		return "expected cr=2935 after audited streak fulfillments, got %d" % rc.cr
+	return "ok"

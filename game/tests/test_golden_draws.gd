@@ -74,6 +74,8 @@ const KNOWN_DIVERGENCES := {
 	"piracy_respond_fight_lost": {
 		"fenced_at": "referee stores the fence account ('depot_ceres' when depots are on, null when off, "
 			+ "_fence_account in piracy.py); piracy.gd always writes the station name 'ceres'",
+		"qty_taken": "referee commit 587b07f takes FIGHT_LOSS of manifest_qty (500 -> 250); "
+			+ "piracy.gd intentionally uses maxi(manifest_qty, cargo_qty) (1000 -> 500) to close the mixed-cargo zero-loss exploit (#277)",
 	},
 }
 

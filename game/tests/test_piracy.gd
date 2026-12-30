@@ -244,7 +244,7 @@ func test_fight_escape_draws_from_raided_vessel_id() -> String:
 
 	return "ok"
 
-func test_fight_loss_base_uses_manifest_qty_not_hold_qty() -> String:
+func test_fight_loss_base_uses_total_hold_qty_not_manifest_qty() -> String:
 	var desk := Piracy.new([1.0, 1.0], null, null, 88)
 	# Manifest is 40 units, hold has 100 units
 	desk.roll_departure("tx-loss-base", "amos", "ceres", "mars", true, "FRAG", 40, false, 1, "amos/1", null, 100)
@@ -256,10 +256,83 @@ func test_fight_loss_base_uses_manifest_qty_not_hold_qty() -> String:
 	var p: Dictionary = resp["payload"]
 	if p["status"] != "lost":
 		return "expected lost fight status"
-	# 50% of 40 manifest units = 20 units (not 50% of 100 hold units = 50)
-	if p["qty_taken"] != 20:
-		return "expected 20 units lost from manifest qty, got %d" % p["qty_taken"]
+	# 50% of 100 total hold units = 50 units (not 50% of 40 manifest units = 20)
+	if p["qty_taken"] != 50:
+		return "expected 50 units lost from total hold qty, got %d" % p["qty_taken"]
 
+	return "ok"
+
+
+func test_fight_mixed_cargo_exploit_uses_total_hold_qty() -> String:
+	var desk := Piracy.new([1.0, 1.0], null, null, 277)
+	# 1 MACHINERY (manifest_qty=1) + 99 ORE -> total cargo_qty=100; Fight loss must quote & take 50, not 0.
+	var hold_val: int = Piracy.cargo_value("MACHINERY", 1) + Piracy.cargo_value("ORE", 99)
+	desk.roll_departure("tx-mixed", "player", "mars", "ceres", true, "MACHINERY", 1, false, 1, "player/1", hold_val, 100)
+	var opts: Dictionary = desk.resolution_options("tx-mixed", 10000)
+	if int(opts["choices"]["fight"]["loss_qty"]) != 50:
+		return "expected quoted fight loss_qty 50 for mixed 1+99 cargo, got %d" % int(opts["choices"]["fight"]["loss_qty"])
+	desk.bags.force("escape", false)
+	var resp: Dictionary = desk.respond("player", "tx-mixed", "fight")
+	if resp["kind"] != "piracy_respond_ok":
+		return "expected piracy_respond_ok"
+	var p: Dictionary = resp["payload"]
+	if p["status"] != "lost" or int(p["qty_taken"]) != 50:
+		return "expected lost fight qty_taken 50 for mixed 1+99 cargo, got %s" % str(p)
+	return "ok"
+
+
+func test_hazard_runs_before_raid_and_delays_add_cleanly() -> String:
+	var saved_data: Dictionary = Corridors.data().duplicate(true)
+	Corridors.data()["lanes"]["ceres:mars"]["piracy_bps"] = 1000000
+	Corridors.data()["hazard"]["delay_bps"] = 10000
+	Corridors.data()["hazard"]["loss_bps"] = 10000
+	var prev_interactive: bool = Corridors.interactive_mode
+	var rc := RunController.new(null, 277, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
+	rc.world = Barons.for_new_run()
+	for k in ["bounty_chance_bps", "react_chance_bps", "decide_chance_bps"]:
+		rc.world.data["rivals"][k] = 0
+	rc.cr = 20000
+	rc.docked_at = "mars"
+	rc.cargo = {"MACHINERY": 80}
+	var m := StationMarket.new()
+	m.set_world(rc.world)
+	var dep: Dictionary = rc.depart("ceres")
+	if not bool(dep["ok"]):
+		Corridors._data = saved_data
+		return "setup: depart failed"
+	var arrive0: int = int(rc.transit["arrive_tick"])
+	Corridors.interactive_mode = true
+	Corridors.last_pending_raid = {}
+	var evs: Array = rc.world.react_to_departure(rc, m, rc.transit_info())
+	var pending: Dictionary = Corridors.last_pending_raid
+	Corridors.last_pending_raid = {}
+	Corridors.interactive_mode = prev_interactive
+	Corridors._data = saved_data
+
+	if evs.is_empty() or str(evs[0].get("kind", "")) != "corridor_hazard":
+		return "expected corridor_hazard to run before raid and emit first: %s" % str(evs)
+	var hz_delay: int = int(evs[0]["delay"])
+	var hz_lost: int = int(evs[0]["lost"])
+	if hz_delay <= 0 or hz_lost <= 0:
+		return "expected forced hazard delay and cargo loss: %s" % str(evs[0])
+	if pending.is_empty():
+		return "expected pending raid in interactive_mode"
+	var post_hz_qty: int = rc.get_total_cargo()
+	var post_hz_val: int = int(Corridors.hold_value(rc)["value"])
+	var demand: Dictionary = pending["demand"]
+	if int(demand["cargo_qty"]) != post_hz_qty or int(pending["value"]) != post_hz_val:
+		return "pending raid did not quote against post-hazard hold: demand_qty=%d post_qty=%d demand_val=%d post_val=%d" % [int(demand["cargo_qty"]), post_hz_qty, int(pending["value"]), post_hz_val]
+	(pending["desk"] as Piracy).bags.force("escape", false)
+	var settled: Dictionary = Corridors.settle_pending_raid(rc.world, rc, pending, "fight", evs)
+	if not bool(settled["ok"]) or str(settled["status"]) != "lost":
+		return "expected fight loss settlement: %s" % str(settled)
+	var raid_delay: int = int(settled["delay"])
+	if raid_delay <= 0:
+		return "expected fight loss delay > 0"
+	if int(rc.transit.get("delay_rounds", 0)) != hz_delay + raid_delay:
+		return "expected additive delay_rounds %d + %d, got %d" % [hz_delay, raid_delay, int(rc.transit.get("delay_rounds", 0))]
+	if int(rc.transit["arrive_tick"]) != arrive0 + (hz_delay + raid_delay) * rc.ticks_per_round:
+		return "arrive_tick mismatch after additive delays: %d vs %d" % [int(rc.transit["arrive_tick"]), arrive0 + (hz_delay + raid_delay) * rc.ticks_per_round]
 	return "ok"
 
 func test_privateer_trace_fine_capped_at_sponsor_cr() -> String:

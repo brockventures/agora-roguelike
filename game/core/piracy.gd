@@ -503,7 +503,7 @@ func respond(agent_id: String, transit_id: String, choice_str: String, available
 			status = "escaped"
 		else:
 			status = "lost"
-			var loss_base: int = int(row.get("manifest_qty", row["cargo_qty"]))
+			var loss_base: int = maxi(int(row.get("manifest_qty", 0)), int(row["cargo_qty"]))
 			qty_taken = int(float(loss_base) * FIGHT_LOSS)
 			delay = d
 			fenced = FENCE_STATION
@@ -673,7 +673,7 @@ func resolution_options(transit_id: String, available_cr: int = 0) -> Dictionary
 		return {}
 	var ransom: int = int(row["ransom"])
 	var surrender_qty: int = int(row["surrender_qty"])
-	var loss_base: int = int(row.get("manifest_qty", row["cargo_qty"]))
+	var loss_base: int = maxi(int(row.get("manifest_qty", 0)), int(row["cargo_qty"]))
 	var fight_loss_qty: int = int(float(loss_base) * FIGHT_LOSS)
 	var can_pay: bool = available_cr >= ransom
 	return {

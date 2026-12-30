@@ -194,9 +194,10 @@ func advance_rivals(round_num: int, rc: RunController, market: StationMarket) ->
 
 ## The player's departure, seen by idle fleets (decision 9.5). See Rivals.react.
 func react_to_departure(rc: RunController, market: StationMarket, info: Dictionary) -> Array:
-	var events: Array = Rivals.react(self, rc, market, info)
+	var events: Array = []
 	if market != null:
 		Corridors.hazard(self, rc, info, rc.get_current_round(), events)
+	events.append_array(Rivals.react(self, rc, market, info))
 	return events
 
 

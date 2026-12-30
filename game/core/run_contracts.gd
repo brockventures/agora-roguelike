@@ -31,6 +31,7 @@ static func fulfill_at_station(rc: RunController, station: String = "", allow_pa
 		"fulfilled": empty_fulfilled,
 		"partial": empty_partial,
 		"reward_cr": 0,
+		"streak_bonus_cr": 0,
 		"count": 0,
 	}
 	if rc.contracts == null or not rc.contracts.has_active() or rc.is_run_over() or rc.is_in_transit() or rc.docked_at == "":
@@ -49,6 +50,7 @@ static func fulfill_at_station(rc: RunController, station: String = "", allow_pa
 		var fulfilled_list: Array[Dictionary] = []
 		var partial_list: Array[Dictionary] = []
 		var total_reward: int = 0
+		var total_streak_bonus: int = 0
 		var rnd: int = rc.get_current_round()
 		var rem_cap: int = cap_rem
 		for c in orig_active:
@@ -76,6 +78,7 @@ static func fulfill_at_station(rc: RunController, station: String = "", allow_pa
 				delivered_units += moved
 				rem_cap -= moved
 			total_reward += int(sub.get("reward_cr", 0))
+			total_streak_bonus += int(sub.get("streak_bonus_cr", 0))
 			for fc in sub.get("fulfilled", []):
 				fulfilled_list.append(fc)
 			for pc in sub.get("partial", []):
@@ -87,6 +90,7 @@ static func fulfill_at_station(rc: RunController, station: String = "", allow_pa
 			"fulfilled": fulfilled_list,
 			"partial": partial_list,
 			"reward_cr": total_reward,
+			"streak_bonus_cr": total_streak_bonus,
 			"count": fulfilled_list.size(),
 		}
 	else:
