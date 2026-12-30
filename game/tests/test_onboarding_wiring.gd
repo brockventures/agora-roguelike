@@ -489,7 +489,7 @@ func test_round_burn_pulse_and_checklist_wiring() -> String:
 		m.free()
 		return "Run-1 Severance lift wrong: lift1=%d pts=%d dup=%d" % [lift1, prof.severance_points, lift_dup]
 	var m2 := _main(true, 11, true)
-	m2.controller.corp_number = 2
+	m2.controller.profile.runs_completed = 1
 	m2._onb_sync_context()
 	var empty_run2: bool = m2.get_flight_checklist_notes().is_empty()
 	var lift_run2: int = m2.onboarding.apply_first_run_severance_lift(prof, 10)
@@ -706,3 +706,66 @@ func test_onb_hold_submit_release_emits_no_click_up() -> String:
 	var normal_rel_ok: bool = m.handle_input(rel_a) and heard.has(TactileAudio.KEY_CLICK_UP)
 	m.free()
 	return "ok" if normal_rel_ok else "subsequent normal ACT_SUBMIT release did not emit KEY_CLICK_UP: %s" % str(heard)
+
+
+func test_first_run_severance_lift_via_real_doomsday_collapse() -> String:
+	# 1. Fresh Run 1 ending via real doomsday collapse (loop.advance()).
+	# Keep starting CR (5,000 -> ~40 natural Severance < 100) so the +100 lift must trigger.
+	var m := _main(true)
+	var rc: RunController = m.controller
+	rc.cr = 5000
+	rc.doomsday.ticks_remaining = 1
+	var steps: int = 0
+	while not rc.is_collapsed() and steps < 20:
+		m.loop.advance(FRAME)
+		steps += 1
+	var collapsed_ok: bool = rc.is_collapsed()
+	var run1_pts: int = rc.profile.severance_points
+	var run1_lifted: bool = rc.profile.first_run_lift_granted
+	var run1_num: int = m.onboarding._run_number
+	m.free()
+	if not collapsed_ok:
+		return "loop.advance() did not collapse Run 1 within 20 frames"
+	if run1_pts < 100 or not run1_lifted:
+		return "Run-1 real collapse missed +100 lift: pts=%d lifted=%s run_num=%d" % [run1_pts, str(run1_lifted), run1_num]
+
+	# 2. Run 1 after a Chapter 11 filing stays Run 1 and grants the lift on real collapse.
+	var m_ch11 := _main(true)
+	var rc_ch11: RunController = m_ch11.controller
+	rc_ch11.pending_bankruptcy = true
+	var report: Dictionary = rc_ch11.file_bankruptcy()
+	m_ch11._onb_sync_context()
+	var post_filing_num: int = m_ch11.onboarding._run_number
+	rc_ch11.sim_clock.set_paused(false)
+	rc_ch11.doomsday.ticks_remaining = 1
+	steps = 0
+	while not rc_ch11.is_collapsed() and steps < 20:
+		m_ch11.loop.advance(FRAME)
+		steps += 1
+	var ch11_pts: int = rc_ch11.profile.severance_points
+	var ch11_lifted: bool = rc_ch11.profile.first_run_lift_granted
+	var ch11_num: int = m_ch11.onboarding._run_number
+	m_ch11.free()
+	if report.is_empty():
+		return "file_bankruptcy() returned empty report"
+	if post_filing_num != 1:
+		return "expected run_number=1 after Ch.11 filing in Run 1, got %d" % post_filing_num
+	if ch11_pts < 100 or not ch11_lifted:
+		return "Run-1 collapse after Ch.11 missed +100 lift: pts=%d lifted=%s run_num=%d" % [ch11_pts, str(ch11_lifted), ch11_num]
+
+	# 3. Run 2 collapse does not grant the first-run lift.
+	var m2 := _main(true)
+	var rc2: RunController = m2.controller
+	rc2.profile.runs_completed = 1
+	rc2.cr = 5000
+	rc2.doomsday.ticks_remaining = 1
+	steps = 0
+	while not rc2.is_collapsed() and steps < 20:
+		m2.loop.advance(FRAME)
+		steps += 1
+	var run2_lifted: bool = rc2.profile.first_run_lift_granted
+	var run2_num: int = m2.onboarding._run_number
+	m2.free()
+	if run2_lifted:
+		return "Run 2 collapse must not grant first-run severance lift (run_num=%d)" % run2_num
+	return "ok"

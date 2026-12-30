@@ -160,6 +160,16 @@ var drone_player: AudioStreamPlayer:
 		return audio_driver.drone_player
 	set(v):
 		audio_driver.drone_player = v
+var _voice_order: Array[int]:
+	get:
+		return audio_driver._voice_order
+	set(v):
+		audio_driver._voice_order = v
+var _voice_priority: Array[bool]:
+	get:
+		return audio_driver._voice_priority
+	set(v):
+		audio_driver._voice_priority = v
 var market_highlight: ColorRect:
 	get:
 		return trading_deck_view.market_highlight

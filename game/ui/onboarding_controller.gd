@@ -90,7 +90,9 @@ func sync_context(onboarding: Onboarding, loop: M0Loop, controller: RunControlle
 		ctx["fills"] = loop.total_fills
 	var run_num: int = controller.corp_number
 	if controller.profile != null:
-		run_num = maxi(run_num, controller.profile.runs_completed + 1)
+		var banked_now: int = 1 if (controller._banked_corp == controller.corp_number and controller.end_reason != "bankruptcy") else 0
+		var completed_non_filing: int = maxi(0, controller.profile.runs_completed - banked_now - controller.profile.bankruptcies_filed)
+		run_num = completed_non_filing + 1
 	onboarding.set_run_number(run_num)
 	onboarding.set_context(ctx)
 
