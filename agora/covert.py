@@ -11,12 +11,11 @@ Ryan & Amos, #the-banana-stand 2026-09-23:
   matrix with a 30-round linear cooling decay window.
 """
 
-import math
-import os
 import random
 from typing import Any, Dict, List, Optional, Tuple
 
 from agora.bag import Bags
+from agora.desk_utils import reject as _reject
 
 # #186 (covert economics). Now the saboteur keeps what it takes
 # (SABOTAGE_LOOT_SHARE 1.0) and costs/yields are calibrated to make covert ops
@@ -77,10 +76,6 @@ CREATE TABLE IF NOT EXISTS covert_rumors (
     round       INTEGER NOT NULL
 );
 """
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {'v': 1, 'kind': 'reject', 'payload': {'reason': reason, 'detail': detail}}
 
 
 class CovertDesk:

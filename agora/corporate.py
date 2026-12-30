@@ -30,6 +30,8 @@ import math
 import os
 from typing import Any, Dict, List, Optional
 
+from agora.desk_utils import reject as _reject
+
 AUCTION_CAP = 100
 DISCOUNT = 0.7
 PRICE_FLOOR = 10
@@ -39,10 +41,6 @@ TAKEOVER_SHARES = 501  # baseline 50.1% threshold on 1,000 genesis shares; dynam
 
 def env_corporate() -> bool:
     return os.environ.get("AGORA_CORPORATE", "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {"v": 1, "kind": "reject", "payload": {"reason": reason, "detail": detail}}
 
 
 def _safe_int(val: Any, name: str, min_val: Optional[int] = None, max_val: int = 2**62) -> int:
@@ -1142,10 +1140,6 @@ class CorporateDesk:
         """Cancel an open loan offer and refund escrowed principal (#164)."""
         with self.ref.lock, self.ref.conn:
             return self._cancel_loan_offer_locked(lender, offer_id)
-
-    def issue_predatory_loan(self, lender: str, borrower: str, principal: int, interest_rate: float = 0.20, due_rounds: int = 5) -> Dict[str, Any]:
-        """Backward-compatible helper creating a loan offer (#164)."""
-        return self.create_loan_offer(lender, borrower, principal, interest_rate=interest_rate, due_rounds=due_rounds)
 
     def buy_distressed_debt(self, buyer: str, debtor: str, amount: int) -> Dict[str, Any]:
         """Purchase distressed referee debt from SYSTEM; converts into a structured debt claim (#164)."""

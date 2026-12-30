@@ -29,7 +29,6 @@ DEFAULT_MODEL = "gemini-2.5-flash-image"
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 BATCHES = ("6.3", "6.4", "6.5")
 CARD_BATCH = "6.5"
-REVIEW_STATES = ("pending", "approved", "rejected")
 ASPECT_TOLERANCE = 0.02
 
 TEXT_FREE = ("The image contains absolutely no text of any kind: no letters, words, numbers, "

@@ -6,38 +6,14 @@ and call auction reopen matching for Issue #24.
 """
 
 import json
-import math
 import time
-from dataclasses import dataclass, asdict
 from typing import Dict, Any, List, Optional, Tuple
 
-from agora.order_book import Order, Trade
+from agora.order_book import Order
 
 
 DEFAULT_BAND_PCT = 0.10         # Rolling +-10% price bands
 DEFAULT_HALT_DURATION = 2       # 2-round discrete trading halt
-
-
-@dataclass
-class CircuitBreakerHalt:
-    halt_id: str
-    station_id: str
-    instrument: str
-    halt_round: int
-    reopen_round: int
-    trigger_price: float
-    lower_limit: float
-    upper_limit: float
-    vwap: float
-    reason: str
-    status: str  # 'halted', 'reopened', 'cancelled'
-    reopen_price: Optional[float] = None
-    reopen_volume: int = 0
-    created_at: Optional[str] = None
-    updated_at: Optional[str] = None
-
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
 
 
 def find_clearing_price(bids: List[Order], asks: List[Order], ref_price: float) -> Tuple[Optional[int], int]:

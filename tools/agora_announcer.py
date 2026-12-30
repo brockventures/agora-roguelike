@@ -16,12 +16,11 @@ import sys
 import time
 import json
 import re
-import uuid
 import argparse
 import urllib.request
 import urllib.parse
 import urllib.error
-from typing import Dict, Any, Optional, Set, Tuple, List
+from typing import Optional, Set, Tuple, List
 from agora.spatial import COMMODITIES, COMMODITY_ALIASES, normalize_commodity
 
 DEFAULT_CHANNEL_ID = "1534436119888793750"  # #the-banana-stand
@@ -39,7 +38,6 @@ for env_path in ("/workspace/.env",):
             pass
 
 DEFAULT_ROBOT_ROLE_ID = "1543462881624858624"  # @Robot
-DEFAULT_TEAM_ROLE_ID = "1543462881624858624"   # @Robot
 DEFAULT_TARGET_TAG = f"<@&{DEFAULT_ROBOT_ROLE_ID}>"
 
 REFEREE_BASE_URL = os.environ.get("AGORA_BASE_URL", "https://agora-banana-production.up.railway.app")
@@ -95,11 +93,6 @@ TRADE_COMMODITY_PATTERN = rf"(?:{GOODS_TRANSFER_PATTERN}|EQ_[A-Za-z0-9_]+|EQ\s+[
 
 TRADE_PATTERN = re.compile(
     rf"\b(BUY|BID|SELL|ASK)\s+(\d+)\s+({TRADE_COMMODITY_PATTERN})\b(?:[^\d]*?(\d+))?(?:.*?\b(?:AT|IN|STATION)\s+([A-Za-z]+))?",
-    re.IGNORECASE
-)
-
-TRANSIT_PATTERN = re.compile(
-    r"\b(?:MOVE|TRANSIT|FLY|WARP|GO)\s+(?:TO\s+)?([A-Za-z]+)(?:\s+(?:WITH|CARRYING|LOAD)\s+(\d+)\s+([A-Za-z]+))?",
     re.IGNORECASE
 )
 

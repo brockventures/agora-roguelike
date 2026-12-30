@@ -20,7 +20,6 @@ if ROOT not in sys.path:
 import agora.spatial as S
 import agora.hazards as H
 import agora.piracy as P
-import agora.upgrades as U
 from agora.referee import AgoraReferee
 
 REFEREE_COMMIT = '587b07f'

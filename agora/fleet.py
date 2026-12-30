@@ -83,6 +83,7 @@ scrapped when it lands.
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from agora.desk_utils import reject as _reject
 from agora.spatial import COMMODITIES, STATIONS
 
 GOODS = frozenset(COMMODITIES) | frozenset({'BANANA'})
@@ -153,10 +154,6 @@ def hold_station(acct: str) -> Optional[str]:
 def ship_number(vessel_id: str) -> Optional[int]:
     m = _SHIP_RE.match(vessel_id or '')
     return int(m.group(1)) if m else None
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {'v': 1, 'kind': 'reject', 'payload': {'reason': reason, 'detail': detail}}
 
 
 class FleetDesk:
@@ -272,9 +269,6 @@ class FleetDesk:
             if self.ref.standing.allows(agent, STANDING_GATES[n]):
                 cap = n
         return min(cap, MAX_SHIPS)
-
-    def next_price(self, agent: str) -> Optional[int]:
-        return SHIP_PRICES.get(len(self.ships(agent)) + 1)
 
     def book_value(self, agent: str) -> int:
         """What bought ships add to net worth: BOOK_PCT of each one's price."""

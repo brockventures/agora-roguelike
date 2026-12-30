@@ -66,7 +66,6 @@ reach without distress sales.
 """
 
 import math
-import os
 import random
 from typing import Any, Dict, List, Optional
 
@@ -89,7 +88,6 @@ MAX_DEPTH = 80
 VOLUME_ROUNDS = 20
 VOLUME_K = 1.0
 # Periodic liquidity replenishment from SYSTEM to prevent cash depletion (#179)
-REPLENISH_ROUNDS = 100
 REPLENISH_FLOOR = 25_000
 # Price impact (Ryan, #agent-chat 2026-09-23 08:26: "buying the stock should
 # make the price go up"): each share the exchange sold since last round
@@ -97,13 +95,6 @@ REPLENISH_FLOOR = 25_000
 # side of DEPTH shares moves the price IMPACT (5%). The move persists and
 # decays only through reversion toward NAV.
 IMPACT = 0.05
-
-def _env_exchange_momentum() -> float:
-    try:
-        v = os.environ.get("AGORA_EXCHANGE_MOMENTUM", "")
-        return float(v) if v else 0.0
-    except ValueError:
-        return 0.0
 
 DEFAULT_MOMENTUM = 0.0
 

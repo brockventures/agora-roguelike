@@ -8,6 +8,7 @@ docking tariffs on rivals, and secure idle fee exemptions.
 """
 
 from typing import Any, Dict, List, Optional, Tuple
+from agora.desk_utils import reject as _reject
 from agora.spatial import STATIONS
 
 TOKEN_COST_CR = 500
@@ -68,10 +69,6 @@ SCHEMA = [
     )
     """
 ]
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {'v': 1, 'kind': 'reject', 'payload': {'reason': reason, 'detail': detail}}
 
 
 class LobbyingDesk:

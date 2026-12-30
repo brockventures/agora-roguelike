@@ -37,6 +37,8 @@ agora/exchange.py SHOCKS).
 import os
 from typing import Any, Dict, List
 
+from agora.desk_utils import reject as _reject
+
 CAPITAL_PCT = 0.5
 
 # Per tier: prices, odds factors, and the round the tier goes on sale.
@@ -151,10 +153,6 @@ CREATE TABLE IF NOT EXISTS fleet_upgrades (
     PRIMARY KEY (agent_id, kind)
 )
 """
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {'v': 1, 'kind': 'reject', 'payload': {'reason': reason, 'detail': detail}}
 
 
 class UpgradeDesk:

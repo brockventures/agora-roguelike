@@ -22,7 +22,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from agora.fog import FogEngine
 from agora.galnet import GalNetEngine
 from agora.referee import AgoraReferee
-from agora.spatial import get_alignment_windows
 
 
 WS_MAGIC_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"

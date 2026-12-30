@@ -20,7 +20,7 @@ import os
 import time
 import urllib.parse
 import uuid
-from http.server import ThreadingHTTPServer, HTTPServer, BaseHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Optional, Dict
 from agora.referee import AgoraReferee, REACTIVE_SHELF_SKEW
 from agora.exchange import DEFAULT_VOL

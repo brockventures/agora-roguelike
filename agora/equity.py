@@ -9,8 +9,7 @@ and margin liquidation protocols for Task #23.
 import json
 import math
 import time
-from dataclasses import dataclass, asdict
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 
 
 FLEET_EQUITIES = {
@@ -49,24 +48,6 @@ AGENT_BY_SYMBOL = {v["symbol"]: k for k, v in FLEET_EQUITIES.items()}
 DEFAULT_BORROW_FEE_RATE = 0.02       # 2.0% per round paid directly to lender
 INITIAL_MARGIN_RATIO = 1.20          # 120% CR collateral required to borrow
 MAINTENANCE_MARGIN_RATIO = 1.05      # 105% minimum collateral maintenance margin
-
-
-@dataclass
-class EquityLoan:
-    loan_id: str
-    borrower_id: str
-    lender_id: str
-    equity_symbol: str
-    shares: int
-    collateral_cr: int
-    fee_rate: float
-    start_round: int
-    status: str
-    created_at: str
-    closed_at: Optional[str] = None
-
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
 
 
 class SyndicateEquityEngine:

@@ -23,6 +23,7 @@ import os
 import uuid
 from typing import Any, Dict, List, Optional
 
+from agora.desk_utils import reject as _reject
 from agora.spatial import STATIONS, COMMODITIES
 
 PICKUP_ROUNDS = 12
@@ -50,10 +51,6 @@ CREATE TABLE IF NOT EXISTS station_escrow (
     buyer_vessel     TEXT
 )
 """
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {'v': 1, 'kind': 'reject', 'payload': {'reason': reason, 'detail': detail}}
 
 
 class PeerDesk:

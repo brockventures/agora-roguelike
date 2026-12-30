@@ -147,10 +147,6 @@ class HazardEngine:
             "SELECT * FROM transit_hazards WHERE round >= ? ORDER BY round DESC, transit_id", (since_round,))]
 
 
-CME_RELAY_CORRIDORS = {
-    ("earth", "mars"), ("mars", "earth"),
-    ("luna", "mars"), ("mars", "luna"),
-}
 CME_STATIONS = {"earth", "luna", "mars"}
 
 

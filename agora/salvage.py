@@ -8,58 +8,7 @@ and competitive derelict cargo salvage claims for Issue #22.
 
 import json
 import time
-from dataclasses import dataclass, asdict
-from typing import Dict, Any, List, Optional, Tuple
-
-
-@dataclass
-class DistressBeacon:
-    beacon_id: str
-    agent_id: str
-    location: str
-    origin: Optional[str]
-    destination: Optional[str]
-    transit_id: Optional[str]
-    round_declared: int
-    reason: str
-    cargo_bounty: Dict[str, int]
-    status: str
-    rescued_by: Optional[str] = None
-    salvaged_by: Optional[str] = None
-    created_at: Optional[str] = None
-    updated_at: Optional[str] = None
-
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass
-class RescueRFQ:
-    rfq_id: str
-    beacon_id: str
-    agent_id: str
-    fuel_needed: int
-    max_reward_cr: int
-    status: str
-    created_at: Optional[str] = None
-
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass
-class RescueQuote:
-    quote_id: str
-    rfq_id: str
-    beacon_id: str
-    rescuer_id: str
-    fuel_offered: int
-    price_cr: int
-    status: str
-    created_at: Optional[str] = None
-
-    def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+from typing import Dict, Any, List, Optional
 
 
 class DerelictSalvageEngine:

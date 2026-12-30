@@ -14,7 +14,7 @@ import threading
 from typing import Optional, Dict, Any, Tuple, List
 from pathlib import Path
 
-from agora.order_book import OrderBook, Order, Trade
+from agora.order_book import OrderBook, Order
 from agora.galnet import GalNetEngine, env_galnet_auto_step
 from agora.peer import PeerDesk, env_peer_trades
 from agora.contracts import ContractDesk, env_contracts
@@ -30,12 +30,11 @@ from agora.lobbying import LobbyingDesk
 STOCK_EXCHANGE_STATION = 'ceres'  # the one book every fleet stock trades on
 
 from agora.spatial import (
-    StationPriceEngine, STATIONS, COMMODITIES, BASE_PRICES, get_route, ROUTES,
-    get_alignment_windows, PERISHABLE_COMMODITIES, COMMODITY_ALIASES, normalize_commodity
+    StationPriceEngine, STATIONS, COMMODITIES, BASE_PRICES, get_route,
+    get_alignment_windows, PERISHABLE_COMMODITIES, normalize_commodity
 )
 from agora.equity import (
-    SyndicateEquityEngine, FLEET_EQUITIES, EQUITY_SYMBOLS,
-    AGENT_BY_SYMBOL, DEFAULT_BORROW_FEE_RATE
+    SyndicateEquityEngine, FLEET_EQUITIES, EQUITY_SYMBOLS
 )
 from agora.salvage import DerelictSalvageEngine
 from agora.circuit_breaker import CircuitBreakerEngine, DEFAULT_BAND_PCT
@@ -1372,16 +1371,6 @@ class AgoraReferee:
         )
         row = cur.fetchone()
         return row[0] if row else 'CR'
-
-    def get_commodity_instrument(self, agent_id: str = 'amos') -> str:
-        cur = self.conn.cursor()
-        cur.execute(
-            "SELECT instrument FROM accounts WHERE agent_id = ? AND instrument IN ('FRAG', 'BANANA') "
-            "ORDER BY CASE instrument WHEN 'FRAG' THEN 1 WHEN 'BANANA' THEN 2 ELSE 3 END LIMIT 1",
-            (agent_id,)
-        )
-        row = cur.fetchone()
-        return row[0] if row else 'FRAG'
 
     def get_book_snapshot(self, station_id: Optional[str] = None, instrument: Optional[str] = None) -> Dict[str, Any]:
         if station_id:

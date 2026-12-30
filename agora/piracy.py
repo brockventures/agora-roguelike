@@ -80,6 +80,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fractions import Fraction
 
 from agora.bag import Bags, MAX_N
+from agora.desk_utils import reject as _reject
 from agora.galnet import GalNetNewsEvent
 from agora.spatial import STATIONS, COMMODITIES, BASE_PRICES, BELT_ROUTES
 
@@ -216,10 +217,6 @@ def parse_piracy(v: Any) -> Optional[Tuple[float, float]]:
 
 def env_piracy() -> Optional[Tuple[float, float]]:
     return parse_piracy(os.environ.get('AGORA_PIRACY'))
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {'v': 1, 'kind': 'reject', 'payload': {'reason': reason, 'detail': detail}}
 
 
 def cargo_value(commodity: str, qty: int) -> int:

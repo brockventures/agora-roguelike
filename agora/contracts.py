@@ -31,6 +31,7 @@ import os
 import random
 from typing import Any, Dict, List, Optional
 
+from agora.desk_utils import reject as _reject
 from agora.spatial import STATIONS, BASE_PRICES
 
 POST_EVERY = 4
@@ -84,10 +85,6 @@ CREATE TABLE IF NOT EXISTS station_contracts (
     lot_type       TEXT NOT NULL DEFAULT 'standard'
 )
 """
-
-
-def _reject(reason: str, detail: str) -> Dict[str, Any]:
-    return {'v': 1, 'kind': 'reject', 'payload': {'reason': reason, 'detail': detail}}
 
 
 class ContractDesk:
@@ -316,11 +313,4 @@ class ContractDesk:
         out: Dict[str, int] = {}
         for r in self.ref.conn.execute("SELECT owner, bond FROM station_contracts WHERE status = 'open' AND owner IS NOT NULL"):
             out[r['owner']] = out.get(r['owner'], 0) + r['bond']
-        return out
-
-    def shortfalls(self) -> Dict[str, int]:
-        out: Dict[str, int] = {}
-        for r in self.ref.conn.execute("SELECT owner, SUM(shortfall) s FROM station_contracts "
-                                       "WHERE shortfall > 0 GROUP BY owner"):
-            out[r['owner']] = r['s']
         return out

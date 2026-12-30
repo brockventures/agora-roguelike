@@ -79,7 +79,6 @@ from typing import Any, Dict, List, Optional, Tuple
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from agora import contracts as contracts_mod  # noqa: E402
-from agora import covert as covert_mod  # noqa: E402
 from agora import exchange as exchange_mod  # noqa: E402
 from agora import piracy as piracy_mod  # noqa: E402
 from agora.referee import AgoraReferee  # noqa: E402

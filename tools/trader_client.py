@@ -8,7 +8,6 @@ without relying on Discord message-driven IPC (Issue #63).
 """
 
 import os
-import sys
 import time
 import json
 import uuid

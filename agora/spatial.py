@@ -5,11 +5,9 @@ Defines the 4-station Sol topology (Earth, Luna, Mars, Ceres), transit latency,
 hydrogen propellant burn curves, and mean-reverting price surfaces for Task #20 / Task #53.
 """
 
-import math
 import random
 from dataclasses import dataclass, asdict
 from typing import Dict, Any, List, Optional, Tuple
-import os
 
 
 STATIONS = ["earth", "luna", "mars", "ceres"]

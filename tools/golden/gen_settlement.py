@@ -34,7 +34,7 @@ for p in (ROOT, os.path.dirname(os.path.abspath(__file__))):
 
 from agora.bag import Bags  # noqa: E402
 from agora.referee import AgoraReferee  # noqa: E402
-from gen_orderbook import AGENTS, SETUP as MARS_SETUP, STATION, fresh_referee  # noqa: E402
+from gen_orderbook import SETUP as MARS_SETUP, STATION, fresh_referee  # noqa: E402
 from record_draws import RecordingRandom  # noqa: E402
 
 REFEREE_COMMIT = '587b07f'
