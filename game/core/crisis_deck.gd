@@ -495,7 +495,7 @@ static func describe(c: Dictionary, compact: bool = false) -> Array:
 		var price_part: String = ""
 		if int(fx.get("price_bps", 0)) != 0:
 			price_part = Loc.t("CRISIS_FX_PRICE_COMPACT" if compact else "CRISIS_FX_PRICE") % (float(fx.get("price_bps", 0)) / 100.0)
-		lines.append(Loc.t("CRISIS_FX_BOOK") % [scope, float(fx["depth_bps"]) / 10000.0, float(fx.get("spread_bps", 10000)) / 10000.0, price_part])
+		lines.append(Loc.t("CRISIS_FX_BOOK") % [scope, (float(fx["depth_bps"]) - 10000.0) / 100.0, (float(fx.get("spread_bps", 10000)) - 10000.0) / 100.0, price_part])
 	if int(fx.get("margin_call_bps", 0)) > 0:
 		lines.append(Loc.t("CRISIS_FX_MARGIN") % (float(fx["margin_call_bps"]) / 100.0))
 	if int(fx.get("trade_cap_qty", 0)) > 0:

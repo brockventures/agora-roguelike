@@ -525,3 +525,35 @@ func test_salvage_claimed_roundtrips_and_shortage_relieve_requires_station() -> 
 	if not bool(ok_res.get("ok", false)) or str(ok_res.get("choice", "")) != "relieve":
 		return "relieve at crisis station should succeed: %s" % str(ok_res)
 	return "ok"
+
+
+func test_describe_formats_book_deltas_as_signed_percent() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var with_price: Dictionary = {
+		"station": "mars",
+		"commodity": "ORE",
+		"effects": {"depth_bps": 4000, "spread_bps": 15000, "price_bps": 2500},
+	}
+	var got_with_price: Array = CrisisDeck.describe(with_price, true)
+	var want_with_price: String = "ORE: depth -60%, spread +50%, price +25%"
+	if got_with_price != [want_with_price]:
+		return "compact with price: got %s, want ['%s']" % [str(got_with_price), want_with_price]
+	var no_price: Dictionary = {
+		"station": "*",
+		"commodity": "*",
+		"effects": {"depth_bps": 6000, "spread_bps": 25000, "price_bps": 0},
+	}
+	var got_no_price: Array = CrisisDeck.describe(no_price)
+	var want_no_price: String = "ALL BOOKS: depth -40%, spread +150%"
+	if got_no_price != [want_no_price]:
+		return "all books without price: got %s, want ['%s']" % [str(got_no_price), want_no_price]
+	var neutral: Dictionary = {
+		"station": "*",
+		"commodity": "*",
+		"effects": {"depth_bps": 10000},
+	}
+	var got_neutral: Array = CrisisDeck.describe(neutral)
+	var want_neutral: String = "ALL BOOKS: depth +0%, spread +0%"
+	if got_neutral != [want_neutral]:
+		return "neutral defaults: got %s, want ['%s']" % [str(got_neutral), want_neutral]
+	return "ok"

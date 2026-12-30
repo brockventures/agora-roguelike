@@ -52,7 +52,7 @@ CH11_INSOLVENT,Insolvent: debt %s exceeds liquidation value %s.
 CRISIS_DURATION,DURATION  %s (until round %d)
 CRISIS_SIDEBAR,CRISIS %s  %d rd left
 CRISIS_FX_ALL_BOOKS,ALL BOOKS
-CRISIS_FX_BOOK,"%s: depth ×%.2f, spread ×%.2f%s"
+CRISIS_FX_BOOK,"%s: depth %+.0f%%, spread %+.0f%%%s"
 CRISIS_FX_PRICE,", price %+.0f%%"
 CRISIS_FX_PRICE_COMPACT,", price %+.0f%%"
 CRISIS_FX_MARGIN,Margin calls: %.2f%% of cargo value per round

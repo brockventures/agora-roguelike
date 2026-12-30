@@ -500,7 +500,7 @@ func test_salvage_and_would_bankrupt_copy_present() -> String:
 		"SUM_SEV_FILINGS": "FILINGS ×%d @ %d",
 		"SUM_SEV_ROUNDS": "FINAL CORP ROUNDS ×%d @ %d",
 		"SUM_RESC_COUNT_VALUE": "× %d",
-		"CRISIS_FX_BOOK": "%s: depth ×%.2f, spread ×%.2f%s",
+		"CRISIS_FX_BOOK": "%s: depth %+.0f%%, spread %+.0f%%%s",
 		"SIDE_BID_HINT": "%s / %s: BID VALUE (PRESS AGAIN)",
 		"SIDE_SHARES_HINT": "%s / %s BUYS THE LOT",
 		"SIDE_CREDIT_HINT": "%s / %s EXTENDS THE LINE",
