@@ -2424,3 +2424,86 @@ func test_run_persistence_regime_gating_and_title_mandate_selection() -> String:
 	return "ok"
 
 
+func test_shift_r_repairs_hull_without_cycling_speed_and_bare_r_cycles_speed() -> String:
+	var ctx := _loop(284)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	rc.cr = 30000
+	lp.dock_at("mars")
+	lp.set_tab(M0Loop.Tab.FLEET)
+	rc.ships[0]["hull_pct"] = 60
+
+	var mk_key := func(code: Key, shift: bool = false, ctrl: bool = false, alt: bool = false, meta: bool = false) -> InputEventKey:
+		var ev := InputEventKey.new()
+		ev.keycode = code
+		ev.physical_keycode = code
+		ev.pressed = true
+		ev.shift_pressed = shift
+		ev.ctrl_pressed = ctrl
+		ev.alt_pressed = alt
+		ev.meta_pressed = meta
+		return ev
+
+	# 1. Bare KEY_R on Tab.FLEET cycles speed and does NOT repair hull.
+	var speed0: int = rc.sim_clock.speed
+	var ok_bare: bool = lp.handle_input(mk_key.call(KEY_R))
+	if not ok_bare or rc.sim_clock.speed == speed0:
+		return "bare KEY_R on Tab.FLEET failed to cycle speed: ok=%s %d->%d" % [str(ok_bare), speed0, rc.sim_clock.speed]
+	if int(rc.ships[0]["hull_pct"]) != 60:
+		return "bare KEY_R unexpectedly repaired hull to %d" % int(rc.ships[0]["hull_pct"])
+
+	# 2. Ctrl+Shift+R / Alt+Shift+R / Meta+Shift+R do NOT trigger hull repair.
+	var speed1: int = rc.sim_clock.speed
+	for mod_ev in [
+		mk_key.call(KEY_R, true, true, false, false),
+		mk_key.call(KEY_R, true, false, true, false),
+		mk_key.call(KEY_R, true, false, false, true),
+	]:
+		if lp.handle_input(mod_ev) and int(rc.ships[0]["hull_pct"]) != 60:
+			return "modified Shift+R (ctrl/alt/meta) unexpectedly repaired hull"
+	if int(rc.ships[0]["hull_pct"]) != 60:
+		return "modified Shift+R changed hull_pct to %d" % int(rc.ships[0]["hull_pct"])
+
+	# 3. Shift+R on Tab.MAP does NOT repair hull (tab guard preserved).
+	lp.set_tab(M0Loop.Tab.MAP)
+	lp.handle_input(mk_key.call(KEY_R, true))
+	if int(rc.ships[0]["hull_pct"]) != 60:
+		return "Shift+R on Tab.MAP unexpectedly repaired hull"
+
+	# 4. Shift+R on Tab.FLEET repairs the damaged hull without changing speed.
+	lp.set_tab(M0Loop.Tab.FLEET)
+	var speed_pre_repair: int = rc.sim_clock.speed
+	var ok_shift_r: bool = lp.handle_input(mk_key.call(KEY_R, true))
+	if not ok_shift_r:
+		return "Shift+R on Tab.FLEET failed to repair damaged hull"
+	if int(rc.ships[0]["hull_pct"]) <= 60:
+		return "Shift+R did not increase hull_pct from 60 (got %d)" % int(rc.ships[0]["hull_pct"])
+	if rc.sim_clock.speed != speed_pre_repair:
+		return "Shift+R changed speed %d -> %d" % [speed_pre_repair, rc.sim_clock.speed]
+
+	# 5. Bare-letter fallbacks ignore ctrl/alt/meta modifiers.
+	var prev_win_count: int = rc.wingman_count()
+	if lp.handle_input(mk_key.call(KEY_N, false, true, false, false)) or rc.wingman_count() != prev_win_count:
+		return "Ctrl+N unexpectedly bought a wingman"
+	lp.set_tab(M0Loop.Tab.MAP)
+	if lp.handle_input(mk_key.call(KEY_I, false, false, true, false)) or lp.insurance_enabled:
+		return "Alt+I unexpectedly toggled insurance"
+
+	# 6. Keep bare KEY_R repair fallback working when m0_speed is rebound away from KEY_R.
+	rc.ships[0]["hull_pct"] = 60
+	var s := AccessibilitySettings.new()
+	s.bindings = InputRemap.defaults()
+	var rb: Dictionary = s.rebind(M0Loop.ACT_SPEED, mk_key.call(KEY_F9))
+	if not bool(rb.get("ok", false)):
+		return "rebind m0_speed to F9 failed: %s" % str(rb)
+	lp.set_tab(M0Loop.Tab.FLEET)
+	var speed_before_fb: int = rc.sim_clock.speed
+	var ok_fb: bool = lp.handle_input(mk_key.call(KEY_R))
+	var hp_after_fb: int = int(rc.ships[0]["hull_pct"])
+	var speed_after_fb: int = rc.sim_clock.speed
+	InputRemap.apply(InputRemap.defaults())
+	if not ok_fb or hp_after_fb <= 60 or speed_after_fb != speed_before_fb:
+		return "bare KEY_R fallback failed when m0_speed rebound (ok=%s hp=%d speed=%d->%d)" % [str(ok_fb), hp_after_fb, speed_before_fb, speed_after_fb]
+	return "ok"
+
+

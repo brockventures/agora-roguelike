@@ -471,21 +471,33 @@ func _ticket_qty_wheel_rect() -> Rect2:
 func handle_input(event: InputEvent) -> bool:
 	if settings_menu != null:
 		if settings_menu.is_open:
-			if event is InputEventMouseButton and event.is_pressed():
+			if event is InputEventMouseMotion and settings_menu.listening_action == "" and settings_view != null:
+				if settings_view.handle_mouse_event(event):
+					_mark_ui_dirty()
+					return true
+				return false
+			if event is InputEventMouseButton:
 				var mb_set := event as InputEventMouseButton
-				if mb_set.button_index == MOUSE_BUTTON_RIGHT:
-					if settings_menu.listening_action != "":
-						settings_menu.listening_action = ""
-						settings_menu.message = ["SET_MSG_CANCELLED"]
-						if tactile_audio != null:
-							tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
-					else:
-						settings_menu.close()
-					_mark_ui_dirty()
-					return true
-				if settings_view != null and settings_view.handle_mouse_event(event):
-					_mark_ui_dirty()
-					return true
+				if not mb_set.pressed:
+					if mb_set.button_index == MOUSE_BUTTON_LEFT and settings_menu.listening_action == "" and settings_view != null:
+						if settings_view.handle_mouse_event(event):
+							_mark_ui_dirty()
+							return true
+						return false
+				else:
+					if mb_set.button_index == MOUSE_BUTTON_RIGHT:
+						if settings_menu.listening_action != "":
+							settings_menu.listening_action = ""
+							settings_menu.message = ["SET_MSG_CANCELLED"]
+							if tactile_audio != null:
+								tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
+						else:
+							settings_menu.close()
+						_mark_ui_dirty()
+						return true
+					if settings_view != null and settings_view.handle_mouse_event(event):
+						_mark_ui_dirty()
+						return true
 			var set_handled: bool = settings_menu.handle_event(event)
 			if set_handled:
 				_mark_ui_dirty()

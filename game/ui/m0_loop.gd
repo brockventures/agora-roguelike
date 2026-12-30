@@ -2307,6 +2307,8 @@ func handle_input(event: InputEvent) -> bool:
 		var lcode: int = lk.physical_keycode if lk.physical_keycode != 0 else lk.keycode
 		if lcode == KEY_L and lk.alt_pressed and not lk.ctrl_pressed and not lk.meta_pressed:
 			return dispatch_action(ACT_LOCALE)
+		if overlay_state == OVERLAY_NONE and not sleep_trap_active() and lcode == KEY_R and lk.shift_pressed and not lk.ctrl_pressed and not lk.alt_pressed and not lk.meta_pressed and tab == Tab.FLEET:
+			return dispatch_action(ACT_REPAIR_HULL)
 	var handled: bool = false
 	for action in ALL_ACTIONS:
 		if not event.is_action(action):
@@ -2355,26 +2357,27 @@ func handle_input(event: InputEvent) -> bool:
 		if event is InputEventKey and event.is_pressed() and not _event_matches_m0_action(event):
 			var ekey := event as InputEventKey
 			var code: int = ekey.physical_keycode if ekey.physical_keycode != 0 else ekey.keycode
-			if code == KEY_I and tab == Tab.MAP and dispatch_action(ACT_TOGGLE_INSURANCE):
-				return true
-			if code == KEY_O and bool(storm_delay_info().get("active", false)) and dispatch_action(ACT_OVERBURN):
-				return true
-			if code == KEY_N and tab == Tab.FLEET and dispatch_action(ACT_BUY_WINGMAN):
-				return true
-			if code == KEY_M and tab == Tab.FLEET and dispatch_action(ACT_TOGGLE_WINGMAN_ROLE):
-				return true
-			if code == KEY_R and tab == Tab.FLEET and dispatch_action(ACT_REPAIR_HULL):
-				return true
-			if code == KEY_B and tab == Tab.FLEET and dispatch_action(ACT_SELECT_HULL):
-				return true
-			if code == KEY_Y and tab == Tab.FLEET and dispatch_action(ACT_UNLOCK_HULL):
-				return true
-			if code == KEY_J and (tab == Tab.MARKET or tab == Tab.FLEET) and dispatch_action(ACT_OPEN_SHORT):
-				return true
-			if code == KEY_Z and (tab == Tab.MARKET or tab == Tab.FLEET or (controller != null and controller.short_desk != null and controller.short_desk.has_open())) and dispatch_action(ACT_COVER_SHORT):
-				return true
-			if code == KEY_K and not fenced_lots_available().is_empty() and dispatch_action(ACT_CLAIM_FENCED_LOT):
-				return true
+			if not ekey.ctrl_pressed and not ekey.alt_pressed and not ekey.meta_pressed:
+				if code == KEY_I and tab == Tab.MAP and dispatch_action(ACT_TOGGLE_INSURANCE):
+					return true
+				if code == KEY_O and bool(storm_delay_info().get("active", false)) and dispatch_action(ACT_OVERBURN):
+					return true
+				if code == KEY_N and tab == Tab.FLEET and dispatch_action(ACT_BUY_WINGMAN):
+					return true
+				if code == KEY_M and tab == Tab.FLEET and dispatch_action(ACT_TOGGLE_WINGMAN_ROLE):
+					return true
+				if code == KEY_R and tab == Tab.FLEET and dispatch_action(ACT_REPAIR_HULL):
+					return true
+				if code == KEY_B and tab == Tab.FLEET and dispatch_action(ACT_SELECT_HULL):
+					return true
+				if code == KEY_Y and tab == Tab.FLEET and dispatch_action(ACT_UNLOCK_HULL):
+					return true
+				if code == KEY_J and (tab == Tab.MARKET or tab == Tab.FLEET) and dispatch_action(ACT_OPEN_SHORT):
+					return true
+				if code == KEY_Z and (tab == Tab.MARKET or tab == Tab.FLEET or (controller != null and controller.short_desk != null and controller.short_desk.has_open())) and dispatch_action(ACT_COVER_SHORT):
+					return true
+				if code == KEY_K and not fenced_lots_available().is_empty() and dispatch_action(ACT_CLAIM_FENCED_LOT):
+					return true
 	return false
 
 

@@ -587,3 +587,77 @@ func test_title_subviewport_snap_fbo_shrink_and_colorblind_tint() -> String:
 	_release(t)
 	_cleanup(store)
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_title_settings_slider_drag_and_out_of_bounds_release() -> String:
+	var store := _store()
+	var t := _title(store, [])
+	t._on_settings_pressed()
+	var sv: SettingsView = t._settings_view
+	var vol_row: int = -1
+	for i in t.settings_menu.rows().size():
+		if int(t.settings_menu.rows()[i]["kind"]) == SettingsMenu.Row.ALERT_VOLUME:
+			vol_row = i
+			break
+	if vol_row < 0:
+		_release(t)
+		_cleanup(store)
+		return "ALERT_VOLUME row not found"
+	var bad: Array[String] = []
+	var origin: Vector2 = t._settings_panel.position + sv.position
+	var tr_rect: Rect2 = sv._slider_track_rect(vol_row)
+	var y_mid: float = tr_rect.get_center().y
+
+	var mk_lmb := func(pos: Vector2, pressed: bool) -> InputEventMouseButton:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = pos
+		return ev
+
+	# 1. Press -> drag -> release INSIDE SettingsView bounds.
+	var p_start: Vector2 = origin + Vector2(tr_rect.position.x, y_mid)
+	var p_drag_in: Vector2 = origin + Vector2(tr_rect.position.x + tr_rect.size.x * 0.3, y_mid)
+	var mm_in := InputEventMouseMotion.new()
+	mm_in.button_mask = MOUSE_BUTTON_MASK_LEFT
+	mm_in.position = p_drag_in
+	t._input(mk_lmb.call(p_start, true))
+	if not sv._dragging_slider:
+		bad.append("slider press did not set _dragging_slider")
+	t._input(mm_in)
+	if absf(t.settings.alert_volume - 0.3) > 0.001:
+		bad.append("title slider drag to 30%% got %.3f" % t.settings.alert_volume)
+	t._input(mk_lmb.call(p_drag_in, false))
+	if sv._dragging_slider or sv._drag_slider_row != -1:
+		bad.append("title in-bounds release did not clear _dragging_slider (drag=%s row=%d)" % [str(sv._dragging_slider), sv._drag_slider_row])
+
+	# 2. Press -> drag -> release OUTSIDE SettingsView bounds.
+	var p_drag_out: Vector2 = origin + Vector2(tr_rect.position.x + tr_rect.size.x * 0.8, y_mid)
+	var mm_out := InputEventMouseMotion.new()
+	mm_out.button_mask = MOUSE_BUTTON_MASK_LEFT
+	mm_out.position = p_drag_out
+	t._input(mk_lmb.call(p_start, true))
+	t._input(mm_out)
+	if absf(t.settings.alert_volume - 0.8) > 0.001:
+		bad.append("title second slider drag to 80%% got %.3f" % t.settings.alert_volume)
+	t._input(mk_lmb.call(Vector2(-150.0, -150.0), false))
+	if sv._dragging_slider or sv._drag_slider_row != -1:
+		bad.append("title out-of-bounds release did not clear _dragging_slider (drag=%s row=%d)" % [str(sv._dragging_slider), sv._drag_slider_row])
+	var mm_after := InputEventMouseMotion.new()
+	mm_after.button_mask = MOUSE_BUTTON_MASK_LEFT
+	mm_after.position = origin + Vector2(tr_rect.position.x + tr_rect.size.x * 0.1, y_mid)
+	t._input(mm_after)
+	if absf(t.settings.alert_volume - 0.8) > 0.001:
+		bad.append("title slider kept scrubbing after out-of-bounds release (vol=%.3f)" % t.settings.alert_volume)
+
+	# 3. Close resets drag state via SettingsView.refresh().
+	sv._dragging_slider = true
+	sv._drag_slider_row = vol_row
+	t.settings_menu.close()
+	sv.refresh()
+	if sv._dragging_slider or sv._drag_slider_row != -1:
+		bad.append("SettingsView.refresh() while closed did not reset drag state")
+
+	_release(t)
+	_cleanup(store)
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

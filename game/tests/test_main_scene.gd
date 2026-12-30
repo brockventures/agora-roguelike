@@ -1929,3 +1929,76 @@ func test_hit_rect_gating_paused_process_sleep_insolvent_fast_and_map_cache() ->
 	main.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
 
+
+func test_settings_slider_drag_and_out_of_bounds_release_in_main_scene() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: MainScene = packed.instantiate()
+	main.initialize_systems(RunController.new(null, 84))
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.settings_menu.open()
+	main._refresh_readouts()
+	var sv: SettingsView = main.settings_view
+	var vol_row: int = -1
+	for i in main.settings_menu.rows().size():
+		if int(main.settings_menu.rows()[i]["kind"]) == SettingsMenu.Row.ALERT_VOLUME:
+			vol_row = i
+			break
+	if vol_row < 0:
+		main.free()
+		return "ALERT_VOLUME row not found"
+	var bad: Array[String] = []
+	var origin: Vector2 = main.settings_modal.position + sv.position
+	var tr_rect: Rect2 = sv._slider_track_rect(vol_row)
+	var y_mid: float = tr_rect.get_center().y
+
+	# 1. Press -> drag -> release INSIDE SettingsView bounds.
+	var p_start: Vector2 = origin + Vector2(tr_rect.position.x, y_mid)
+	var p_drag_in: Vector2 = origin + Vector2(tr_rect.position.x + tr_rect.size.x * 0.4, y_mid)
+	var p_rel_in := InputEventMouseButton.new()
+	p_rel_in.button_index = MOUSE_BUTTON_LEFT
+	p_rel_in.pressed = false
+	p_rel_in.position = p_drag_in
+	var mm_in := InputEventMouseMotion.new()
+	mm_in.button_mask = MOUSE_BUTTON_MASK_LEFT
+	mm_in.position = p_drag_in
+	if not main.handle_input(_left_click(p_start)):
+		bad.append("slider press (in-bounds case) not handled")
+	if not sv._dragging_slider:
+		bad.append("slider press did not set _dragging_slider")
+	if not main.handle_input(mm_in) or absf(main.settings.alert_volume - 0.4) > 0.001:
+		bad.append("slider drag to 40%% got %.3f" % main.settings.alert_volume)
+	if not main.handle_input(p_rel_in) or sv._dragging_slider or sv._drag_slider_row != -1:
+		bad.append("in-bounds release did not clear _dragging_slider (drag=%s row=%d)" % [str(sv._dragging_slider), sv._drag_slider_row])
+
+	# 2. Press -> drag -> release OUTSIDE SettingsView bounds.
+	var p_drag_out: Vector2 = origin + Vector2(tr_rect.position.x + tr_rect.size.x * 0.7, y_mid)
+	var mm_out := InputEventMouseMotion.new()
+	mm_out.button_mask = MOUSE_BUTTON_MASK_LEFT
+	mm_out.position = p_drag_out
+	var p_rel_out := InputEventMouseButton.new()
+	p_rel_out.button_index = MOUSE_BUTTON_LEFT
+	p_rel_out.pressed = false
+	p_rel_out.position = Vector2(-200.0, -200.0)
+	main.handle_input(_left_click(p_start))
+	if not main.handle_input(mm_out) or absf(main.settings.alert_volume - 0.7) > 0.001:
+		bad.append("second slider drag to 70%% got %.3f" % main.settings.alert_volume)
+	if not main.handle_input(p_rel_out) or sv._dragging_slider or sv._drag_slider_row != -1:
+		bad.append("out-of-bounds release did not clear _dragging_slider (drag=%s row=%d)" % [str(sv._dragging_slider), sv._drag_slider_row])
+	var mm_after := InputEventMouseMotion.new()
+	mm_after.button_mask = MOUSE_BUTTON_MASK_LEFT
+	mm_after.position = origin + Vector2(tr_rect.position.x + tr_rect.size.x * 0.1, y_mid)
+	if main.handle_input(mm_after) or absf(main.settings.alert_volume - 0.7) > 0.001:
+		bad.append("slider kept scrubbing after out-of-bounds release (vol=%.3f)" % main.settings.alert_volume)
+
+	# 3. SettingsView.refresh() resets drag state when menu is closed.
+	sv._dragging_slider = true
+	sv._drag_slider_row = vol_row
+	main.settings_menu.close()
+	sv.refresh()
+	if sv._dragging_slider or sv._drag_slider_row != -1:
+		bad.append("SettingsView.refresh() while closed did not reset drag state")
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+

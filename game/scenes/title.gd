@@ -155,13 +155,25 @@ func _input(event: InputEvent) -> void:
 	if mode_flipped and settings_menu != null and settings_menu.is_open:
 		_refresh_settings()
 	if settings_menu.is_open:
-		if event is InputEventMouseMotion:
-			return
 		var prev_gen: int = _settings_change_gen
 		var prev_cursor: int = settings_menu.cursor
 		var prev_listening: String = settings_menu.listening_action
 		var prev_msg: Array = settings_menu.message.duplicate()
 		var prev_open: bool = settings_menu.is_open
+		if event is InputEventMouseMotion:
+			if settings_menu.listening_action == "" and _settings_view != null and _settings_view.handle_mouse_event(event):
+				if _settings_change_gen == prev_gen and (settings_menu.cursor != prev_cursor or settings_menu.listening_action != prev_listening or settings_menu.message != prev_msg or settings_menu.is_open != prev_open):
+					_refresh_settings()
+				if is_inside_tree():
+					get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseButton and not event.is_pressed():
+			if settings_menu.listening_action == "" and _settings_view != null and _settings_view.handle_mouse_event(event):
+				if _settings_change_gen == prev_gen and (settings_menu.cursor != prev_cursor or settings_menu.listening_action != prev_listening or settings_menu.message != prev_msg or settings_menu.is_open != prev_open):
+					_refresh_settings()
+				if is_inside_tree():
+					get_viewport().set_input_as_handled()
+			return
 		if event is InputEventMouseButton and event.is_pressed():
 			var mb := event as InputEventMouseButton
 			if mb.button_index == MOUSE_BUTTON_RIGHT:

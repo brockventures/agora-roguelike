@@ -192,8 +192,11 @@ func required_height() -> float:
 
 ## Lays out and fills every node from the model. Controls scroll so the cursor row shows.
 func refresh() -> void:
-	if _menu == null:
-		return
+	if _menu == null or not _menu.is_open:
+		_dragging_slider = false
+		_drag_slider_row = -1
+		if _menu == null:
+			return
 	var w: float = size.x
 	var h: float = size.y
 	var inner_w: float = w - 2.0 * PAD
