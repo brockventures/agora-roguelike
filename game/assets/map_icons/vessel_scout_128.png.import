@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bldlgjhuuafjj"
-path="res://.godot/imported/vessel_scout_128.png-5687683daf069e49dc575a898ce3861b.ctex"
+path.s3tc="res://.godot/imported/vessel_scout_128.png-5687683daf069e49dc575a898ce3861b.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/map_icons/vessel_scout_128.png"
-dest_files=["res://.godot/imported/vessel_scout_128.png-5687683daf069e49dc575a898ce3861b.ctex"]
+dest_files=["res://.godot/imported/vessel_scout_128.png-5687683daf069e49dc575a898ce3861b.s3tc.ctex"]
 
 [params]
 

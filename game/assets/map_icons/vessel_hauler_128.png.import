@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ck5feebb8f0wa"
-path="res://.godot/imported/vessel_hauler_128.png-70b6cc366a55ce5ab64dbc020bdee380.ctex"
+path.s3tc="res://.godot/imported/vessel_hauler_128.png-70b6cc366a55ce5ab64dbc020bdee380.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/map_icons/vessel_hauler_128.png"
-dest_files=["res://.godot/imported/vessel_hauler_128.png-70b6cc366a55ce5ab64dbc020bdee380.ctex"]
+dest_files=["res://.godot/imported/vessel_hauler_128.png-70b6cc366a55ce5ab64dbc020bdee380.s3tc.ctex"]
 
 [params]
 

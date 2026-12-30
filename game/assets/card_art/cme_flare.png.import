@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c4vbh87eh87wo"
-path="res://.godot/imported/cme_flare.png-153ad23e828d4ae2a54f3733f99abd0e.ctex"
+path.s3tc="res://.godot/imported/cme_flare.png-153ad23e828d4ae2a54f3733f99abd0e.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/card_art/cme_flare.png"
-dest_files=["res://.godot/imported/cme_flare.png-153ad23e828d4ae2a54f3733f99abd0e.ctex"]
+dest_files=["res://.godot/imported/cme_flare.png-153ad23e828d4ae2a54f3733f99abd0e.s3tc.ctex"]
 
 [params]
 

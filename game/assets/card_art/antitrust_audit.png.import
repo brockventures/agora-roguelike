@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bktcdgmm43duc"
-path="res://.godot/imported/antitrust_audit.png-5dac236e2590c19d07e88ba6f03987ec.ctex"
+path.s3tc="res://.godot/imported/antitrust_audit.png-5dac236e2590c19d07e88ba6f03987ec.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/card_art/antitrust_audit.png"
-dest_files=["res://.godot/imported/antitrust_audit.png-5dac236e2590c19d07e88ba6f03987ec.ctex"]
+dest_files=["res://.godot/imported/antitrust_audit.png-5dac236e2590c19d07e88ba6f03987ec.s3tc.ctex"]
 
 [params]
 

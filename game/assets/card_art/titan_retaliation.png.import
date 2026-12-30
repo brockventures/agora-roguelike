@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://70rfmtdlr12t"
-path="res://.godot/imported/titan_retaliation.png-b2eee4d8909f955b3c18538c14147fb8.ctex"
+path.s3tc="res://.godot/imported/titan_retaliation.png-b2eee4d8909f955b3c18538c14147fb8.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/card_art/titan_retaliation.png"
-dest_files=["res://.godot/imported/titan_retaliation.png-b2eee4d8909f955b3c18538c14147fb8.ctex"]
+dest_files=["res://.godot/imported/titan_retaliation.png-b2eee4d8909f955b3c18538c14147fb8.s3tc.ctex"]
 
 [params]
 

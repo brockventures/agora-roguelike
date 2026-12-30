@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://chqcdu36vbllk"
-path="res://.godot/imported/ceres_256.png-2999f0393f193e9185f922d7d2502e5f.ctex"
+path.s3tc="res://.godot/imported/ceres_256.png-2999f0393f193e9185f922d7d2502e5f.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/map_icons/ceres_256.png"
-dest_files=["res://.godot/imported/ceres_256.png-2999f0393f193e9185f922d7d2502e5f.ctex"]
+dest_files=["res://.godot/imported/ceres_256.png-2999f0393f193e9185f922d7d2502e5f.s3tc.ctex"]
 
 [params]
 

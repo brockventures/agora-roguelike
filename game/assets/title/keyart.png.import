@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dvihxtjq5jv4a"
-path="res://.godot/imported/keyart.png-00e1faaea511d279dd20651341fced3d.ctex"
+path.s3tc="res://.godot/imported/keyart.png-00e1faaea511d279dd20651341fced3d.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/title/keyart.png"
-dest_files=["res://.godot/imported/keyart.png-00e1faaea511d279dd20651341fced3d.ctex"]
+dest_files=["res://.godot/imported/keyart.png-00e1faaea511d279dd20651341fced3d.s3tc.ctex"]
 
 [params]
 

@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dpvht0p8fs3ar"
-path="res://.godot/imported/localized_shortage.png-a95a18d3843f0d621ec5bd26e3316876.ctex"
+path.s3tc="res://.godot/imported/localized_shortage.png-a95a18d3843f0d621ec5bd26e3316876.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/card_art/localized_shortage.png"
-dest_files=["res://.godot/imported/localized_shortage.png-a95a18d3843f0d621ec5bd26e3316876.ctex"]
+dest_files=["res://.godot/imported/localized_shortage.png-a95a18d3843f0d621ec5bd26e3316876.s3tc.ctex"]
 
 [params]
 

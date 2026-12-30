@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c8fkxvaeo8lyt"
-path="res://.godot/imported/vessel_scrap_barge_128.png-d64a3b57a939b6901328fa2b7e7b3928.ctex"
+path.s3tc="res://.godot/imported/vessel_scrap_barge_128.png-d64a3b57a939b6901328fa2b7e7b3928.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/map_icons/vessel_scrap_barge_128.png"
-dest_files=["res://.godot/imported/vessel_scrap_barge_128.png-d64a3b57a939b6901328fa2b7e7b3928.ctex"]
+dest_files=["res://.godot/imported/vessel_scrap_barge_128.png-d64a3b57a939b6901328fa2b7e7b3928.s3tc.ctex"]
 
 [params]
 

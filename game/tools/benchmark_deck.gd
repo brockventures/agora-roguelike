@@ -54,9 +54,11 @@ static func percentile(sorted_samples: Array, q: float) -> float:
 
 
 func _initialize() -> void:
-	_parse_args()
+	if not _parse_args():
+		return
 	var status: String = await _run_benchmark()
 	_cleanup_benchmark()
+	await process_frame
 	# INCOMPLETE (power unmeasured) exits 0 on purpose; only FAIL exits 1.
 	quit(1 if status == "FAIL" else 0)
 
@@ -73,7 +75,7 @@ func _cleanup_benchmark() -> void:
 	SteamService.set_shared(null)
 
 
-func _parse_args() -> void:
+func _parse_args() -> bool:
 	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var i: int = 0
 	while i < args.size():
@@ -100,8 +102,9 @@ func _parse_args() -> void:
 			"-h", "--help":
 				_print_help()
 				quit(0)
-				return
+				return false
 		i += 1
+	return true
 
 
 func _print_help() -> void:

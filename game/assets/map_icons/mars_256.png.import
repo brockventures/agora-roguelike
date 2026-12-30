@@ -3,15 +3,16 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://boqt10epip8e7"
-path="res://.godot/imported/mars_256.png-3aababb54ae69d9f387e15fcd4792b31.ctex"
+path.s3tc="res://.godot/imported/mars_256.png-3aababb54ae69d9f387e15fcd4792b31.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 
 [deps]
 
 source_file="res://assets/map_icons/mars_256.png"
-dest_files=["res://.godot/imported/mars_256.png-3aababb54ae69d9f387e15fcd4792b31.ctex"]
+dest_files=["res://.godot/imported/mars_256.png-3aababb54ae69d9f387e15fcd4792b31.s3tc.ctex"]
 
 [params]
 
