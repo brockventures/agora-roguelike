@@ -190,12 +190,20 @@ func test_benchmark_deck_uses_hud_layout_rects() -> String:
 
 func test_crt_shader_caches_center_and_skips_zero_aberration() -> String:
 	var code: String = FileAccess.get_file_as_string("res://shaders/crt_retro.gdshader")
-	if not code.contains("vec4 center = texture(TEXTURE, curved_uv);"):
-		return "crt_retro.gdshader missing cached center texture sample"
+	if not code.contains("if (edge_mask <= 0.0)"):
+		return "crt_retro.gdshader missing outer bezel else-branch early-out"
+	var frag_idx: int = code.find("void fragment()")
+	var frag_body: String = code.substr(frag_idx) if frag_idx >= 0 else code
+	if frag_body.contains("return;"):
+		return "crt_retro.gdshader must not use return; inside fragment() (rejected by Godot 4.7.2)"
+	if not code.contains("vec2 clamped_uv = clamp(curved_uv, vec2(0.0), vec2(1.0));"):
+		return "crt_retro.gdshader missing clamped_uv computation before center tap"
+	if not code.contains("vec4 center = texture(TEXTURE, clamped_uv);"):
+		return "crt_retro.gdshader missing cached clamped center texture sample"
 	if not code.contains("if (aberration_amount > 0.0)"):
 		return "crt_retro.gdshader must guard aberration offset taps on aberration_amount > 0.0"
-	if code.count("texture(TEXTURE, curved_uv)") != 1:
-		return "crt_retro.gdshader should have exactly 1 bare center texture(TEXTURE, curved_uv) lookup"
+	if code.count("texture(TEXTURE, clamped_uv)") != 1 or code.contains("texture(TEXTURE, curved_uv)"):
+		return "crt_retro.gdshader should have exactly 1 clamped center texture(TEXTURE, clamped_uv) lookup and no unclamped curved_uv tap"
 	return "ok"
 
 

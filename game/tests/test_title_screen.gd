@@ -544,3 +544,46 @@ func test_title_settings_audio_wiring_single_sfx_and_stick_flick_release() -> St
 	if after_d1 != 2 or after_u1 != 0 or after_d2 != 2:
 		return "TitleScreen direct stick flick swallowed: d1=%d u1=%d d2=%d" % [after_d1, after_u1, after_d2]
 	return "ok"
+
+
+func test_title_subviewport_snap_fbo_shrink_and_colorblind_tint() -> String:
+	var store := _store()
+	var t := _title(store, [])
+	var bad: Array[String] = []
+	if not t._stage.snap_2d_transforms_to_pixel:
+		bad.append("TitleScreen SubViewport missing snap_2d_transforms_to_pixel = true")
+
+	t.settings.crt_filter = false
+	t._apply_crt()
+	if t._stage.size != Vector2i(2, 2):
+		bad.append("TitleScreen SubViewport did not shrink to 2x2 when CRT off: %s" % str(t._stage.size))
+	if t._view.stretch:
+		bad.append("TitleScreen SubViewportContainer stretch should be false when CRT off")
+
+	t.settings.crt_filter = true
+	t.settings.palette = Palette.DEFAULT
+	t._apply_crt()
+	if t._stage.size != Vector2i(1280, 800):
+		bad.append("TitleScreen SubViewport did not restore 1280x800 when CRT on: %s" % str(t._stage.size))
+	if t._view.size.x < 2.0 and t._view.stretch:
+		bad.append("TitleScreen SubViewportContainer stretch should stay false off-tree when size < 2x2")
+	var def_tint: Color = t._crt.get_shader_parameter("phosphor_tint")
+	if not def_tint.is_equal_approx(CrtPipeline.CRT_NEUTRAL_WARM_TINT):
+		bad.append("TitleScreen DEFAULT tint mismatch: %s" % str(def_tint))
+
+	for cb_pal in [Palette.DEUTERANOPIA, Palette.PROTANOPIA]:
+		t.settings.palette = cb_pal
+		t._apply_crt()
+		var cb_tint: Color = t._crt.get_shader_parameter("phosphor_tint")
+		if not cb_tint.is_equal_approx(Color(1.0, 1.0, 1.0, 1.0)):
+			bad.append("TitleScreen %s tint expected pure white, got %s" % [cb_pal, str(cb_tint)])
+
+	t.settings.palette = Palette.DEFAULT
+	t._apply_crt()
+	var restored_tint: Color = t._crt.get_shader_parameter("phosphor_tint")
+	if not restored_tint.is_equal_approx(CrtPipeline.CRT_NEUTRAL_WARM_TINT):
+		bad.append("TitleScreen did not restore neutral-warm tint after exiting colorblind palette: %s" % str(restored_tint))
+
+	_release(t)
+	_cleanup(store)
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))

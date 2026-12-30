@@ -235,6 +235,7 @@ func _build_stage() -> void:
 	_stage.size = VIEW_SIZE
 	_stage.disable_3d = true
 	_stage.handle_input_locally = false
+	_stage.snap_2d_transforms_to_pixel = true
 	_stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	_view.add_child(_stage)
 	_page = Control.new()
@@ -386,6 +387,8 @@ func _apply_crt() -> void:
 	if _crt != null:
 		_crt.set_shader_parameter("enabled", crt_on)
 		_crt.set_shader_parameter("flicker_intensity", 0.0 if settings.reduced_motion else CRT_FLICKER_INTENSITY)
+		var tint: Color = Color(1.0, 1.0, 1.0, 1.0) if (settings != null and settings.palette != Palette.DEFAULT) else CrtPipeline.CRT_NEUTRAL_WARM_TINT
+		_crt.set_shader_parameter("phosphor_tint", tint)
 		if settings.reduced_motion or not crt_on:
 			_flicker_time = 0.0
 			_flicker_accum = 0.0
@@ -403,7 +406,14 @@ func _apply_crt() -> void:
 			menu_buttons[cursor].grab_focus()
 	_view.material = _crt if crt_on else null
 	_view.visible = crt_on
+	_view.stretch = false
 	_stage.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if crt_on else SubViewport.UPDATE_DISABLED
+	if crt_on:
+		_stage.size = VIEW_SIZE
+		if _view.size.x >= 2.0 and _view.size.y >= 2.0:
+			_view.stretch = true
+	else:
+		_stage.size = Vector2i(2, 2)
 
 
 func _focus_first() -> void:

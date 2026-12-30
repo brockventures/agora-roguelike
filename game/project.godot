@@ -188,6 +188,11 @@ pseudolocalization/expansion_ratio=0.3
 pseudolocalization/prefix="["
 pseudolocalization/suffix="]"
 
+[physics]
+
+2d/physics_engine="Dummy"
+3d/physics_engine="Dummy"
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

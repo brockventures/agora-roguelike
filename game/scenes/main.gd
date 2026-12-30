@@ -1021,10 +1021,39 @@ func _reparent_hud_target(target: Node) -> void:
 	CrtPipeline.reparent_hud_target(target, background, hud_container)
 
 
+const IDLE_SUBVIEWPORT_SIZE: Vector2i = Vector2i(2, 2)
+const NEUTRAL_COLORBLIND_TINT: Color = Color(1.0, 1.0, 1.0, 1.0)
+
+
+func _sync_subviewport_fbo(p_enabled: bool, container: SubViewportContainer, vp: SubViewport) -> void:
+	if vp == null:
+		return
+	if container != null:
+		container.stretch = false
+	if p_enabled:
+		vp.size = Vector2i(int(VIEWPORT_WIDTH), int(VIEWPORT_HEIGHT))
+		if container != null and container.size.x >= 2.0 and container.size.y >= 2.0:
+			container.stretch = true
+	else:
+		vp.size = IDLE_SUBVIEWPORT_SIZE
+
+
+func _sync_crt_colorblind_tint() -> void:
+	if _crt_material == null:
+		return
+	if settings != null and settings.palette != Palette.DEFAULT:
+		_crt_material.set_shader_parameter("phosphor_tint", NEUTRAL_COLORBLIND_TINT)
+	elif crt_pipeline.preset == CrtPipeline.CRT_PRESET_GREEN_P31 and not crt_pipeline._preset_explicit:
+		_crt_material.set_shader_parameter("phosphor_tint", CrtPipeline.CRT_NEUTRAL_WARM_TINT)
+	elif CrtPipeline.CRT_PRESET_TINTS.has(crt_pipeline.preset):
+		_crt_material.set_shader_parameter("phosphor_tint", CrtPipeline.CRT_PRESET_TINTS[crt_pipeline.preset])
+
+
 func _apply_crt_bypass(p_enabled: bool) -> void:
 	_resolve_child_nodes()
 	var container := get_viewport_container()
 	crt_pipeline.apply_crt_bypass(p_enabled, container, sub_viewport, self, background, hud_container)
+	_sync_subviewport_fbo(p_enabled, container, sub_viewport)
 
 
 func _reset_crt_flicker() -> void:
@@ -1039,18 +1068,26 @@ func _setup_crt_pipeline() -> void:
 	_resolve_child_nodes()
 	var container := get_viewport_container()
 	crt_pipeline.setup_crt_pipeline(container, sub_viewport, self, background, hud_container, settings)
+	_sync_subviewport_fbo(crt_enabled, container, sub_viewport)
+	_sync_crt_colorblind_tint()
 
 
 func set_crt_enabled(p_enabled: bool) -> void:
 	_resolve_child_nodes()
 	var container := get_viewport_container()
 	crt_pipeline.set_crt_enabled(p_enabled, container, sub_viewport, self, background, hud_container, settings)
+	_sync_subviewport_fbo(crt_enabled, container, sub_viewport)
+	_sync_crt_colorblind_tint()
 
 
 func set_crt_preset(preset_name: String) -> bool:
 	_resolve_child_nodes()
 	var container := get_viewport_container()
-	return crt_pipeline.set_crt_preset(preset_name, container, sub_viewport, self, background, hud_container, settings)
+	var ok: bool = crt_pipeline.set_crt_preset(preset_name, container, sub_viewport, self, background, hud_container, settings)
+	if ok:
+		_sync_subviewport_fbo(crt_enabled, container, sub_viewport)
+		_sync_crt_colorblind_tint()
+	return ok
 
 
 func get_layout_bounds() -> Dictionary:

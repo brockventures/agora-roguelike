@@ -889,10 +889,17 @@ func test_shader_file_integrity() -> String:
 		return "Shader missing curvature uniform"
 	if not code.contains("uniform float aberration_amount"):
 		return "Shader missing aberration_amount uniform"
-	if not code.contains("vec4 center = texture(TEXTURE, curved_uv);") or not code.contains("center.g") or not code.contains("center.a"):
-		return "Shader should sample curved_uv once into center and read center.g/center.a"
-	if code.count("texture(TEXTURE, curved_uv)") != 1:
-		return "Shader should have exactly 1 bare center texture(TEXTURE, curved_uv) lookup"
+	if not code.contains("if (edge_mask <= 0.0)"):
+		return "Shader missing outer bezel else-branch early-out"
+	var frag_idx: int = code.find("void fragment()")
+	if frag_idx >= 0 and code.substr(frag_idx).contains("return;"):
+		return "Shader must not use return; inside fragment()"
+	if not code.contains("vec2 clamped_uv = clamp(curved_uv, vec2(0.0), vec2(1.0));"):
+		return "Shader missing clamped_uv computation"
+	if not code.contains("vec4 center = texture(TEXTURE, clamped_uv);") or not code.contains("center.g") or not code.contains("center.a"):
+		return "Shader should sample clamped_uv once into center and read center.g/center.a"
+	if code.count("texture(TEXTURE, clamped_uv)") != 1 or code.contains("texture(TEXTURE, curved_uv)"):
+		return "Shader should have exactly 1 clamped center texture(TEXTURE, clamped_uv) lookup and no unclamped curved_uv tap"
 
 	# Test Godot resource loader parses the shader successfully
 	var res = ResourceLoader.load(shader_path)
@@ -1717,5 +1724,52 @@ func test_in_transit_ticket_dash_fleet_top_y_and_map_suppression() -> String:
 		bad.append("draw_map() must return after draw_orbit_plane() when fleet_open is true before drawing icons/rings")
 
 	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_dummy_physics_subviewport_snap_fbo_shrink_and_imports() -> String:
+	var bad: Array[String] = []
+	if str(ProjectSettings.get_setting("physics/2d/physics_engine")) != "Dummy":
+		bad.append("physics/2d/physics_engine expected Dummy, got %s" % str(ProjectSettings.get_setting("physics/2d/physics_engine")))
+	if str(ProjectSettings.get_setting("physics/3d/physics_engine")) != "Dummy":
+		bad.append("physics/3d/physics_engine expected Dummy, got %s" % str(ProjectSettings.get_setting("physics/3d/physics_engine")))
+
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	main._resolve_child_nodes()
+	if not main.sub_viewport.snap_2d_transforms_to_pixel:
+		bad.append("MainScene SubViewport missing snap_2d_transforms_to_pixel = true")
+
+	main.set_crt_enabled(false)
+	if main.sub_viewport.size != Vector2i(2, 2):
+		bad.append("MainScene SubViewport did not shrink to 2x2 when CRT off: %s" % str(main.sub_viewport.size))
+	if main.viewport_container.stretch:
+		bad.append("MainScene ViewportContainer stretch should be false when CRT off")
+
+	main.set_crt_enabled(true)
+	if main.sub_viewport.size != Vector2i(1280, 800):
+		bad.append("MainScene SubViewport did not restore 1280x800 when CRT on: %s" % str(main.sub_viewport.size))
+	if main.viewport_container.size.x < 2.0 and main.viewport_container.stretch:
+		bad.append("MainScene ViewportContainer stretch should stay false off-tree when size < 2x2")
+	main.free()
+
+	var card_dir := DirAccess.open("res://assets/card_art")
+	if card_dir == null:
+		bad.append("failed to open res://assets/card_art")
+	else:
+		var import_count: int = 0
+		for fn in card_dir.get_files():
+			if fn.ends_with(".png.import"):
+				import_count += 1
+				var imp_txt: String = FileAccess.get_file_as_string("res://assets/card_art".path_join(fn))
+				if not imp_txt.contains("process/size_limit=512"):
+					bad.append("%s missing process/size_limit=512" % fn)
+		if import_count != 16:
+			bad.append("expected 16 card_art .import files, found %d" % import_count)
+
+	var keyart_imp: String = FileAccess.get_file_as_string("res://assets/title/keyart.png.import")
+	if not keyart_imp.contains("mipmaps/generate=false"):
+		bad.append("title/keyart.png.import missing mipmaps/generate=false")
+
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
 

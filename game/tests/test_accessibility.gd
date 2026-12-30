@@ -1094,3 +1094,39 @@ func test_rebound_m0_action_is_not_hijacked_by_hardcoded_shortcuts() -> String:
 	_reset_globals()
 	scene.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_crt_colorblind_palette_forces_neutral_phosphor_tint() -> String:
+	var scene := _scene(1.0)
+	var bad: Array[String] = []
+	var mat: ShaderMaterial = scene._crt_material
+	scene.set_crt_enabled(true)
+	scene.set_crt_preset(MainScene.CRT_PRESET_AMBER_P1)
+	var amber_tint: Color = mat.get_shader_parameter("phosphor_tint")
+	if not amber_tint.is_equal_approx(MainScene.CRT_PRESET_TINTS[MainScene.CRT_PRESET_AMBER_P1]):
+		bad.append("DEFAULT palette AMBER_P1 tint mismatch: %s" % str(amber_tint))
+
+	scene.settings.set_palette(Palette.DEUTERANOPIA)
+	var d_tint: Color = mat.get_shader_parameter("phosphor_tint")
+	if not d_tint.is_equal_approx(Color(1.0, 1.0, 1.0, 1.0)):
+		bad.append("DEUTERANOPIA tint expected white, got %s" % str(d_tint))
+
+	scene.set_crt_preset(MainScene.CRT_PRESET_GREEN_P31)
+	var preset_cb_tint: Color = mat.get_shader_parameter("phosphor_tint")
+	if not preset_cb_tint.is_equal_approx(Color(1.0, 1.0, 1.0, 1.0)):
+		bad.append("set_crt_preset while DEUTERANOPIA leaked tint: %s" % str(preset_cb_tint))
+
+	scene.settings.set_palette(Palette.PROTANOPIA)
+	scene.set_crt_enabled(true)
+	var p_tint: Color = mat.get_shader_parameter("phosphor_tint")
+	if not p_tint.is_equal_approx(Color(1.0, 1.0, 1.0, 1.0)):
+		bad.append("PROTANOPIA tint expected white, got %s" % str(p_tint))
+
+	scene.settings.set_palette(Palette.DEFAULT)
+	var restored_tint: Color = mat.get_shader_parameter("phosphor_tint")
+	if not restored_tint.is_equal_approx(MainScene.CRT_PRESET_TINTS[MainScene.CRT_PRESET_GREEN_P31]):
+		bad.append("exiting colorblind palette did not restore GREEN_P31 tint: %s" % str(restored_tint))
+
+	_reset_globals()
+	scene.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
