@@ -417,6 +417,8 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 	# --- Full-width Credit Desk toolbar row (#252) ---
 	var cd_top: float = bottom
 	bottom = _layout_credit_desk(cd, p, x0, bottom, w, tight, fleet_section == M0Loop.FleetSection.CREDIT_DESK, cr_cursor)
+	if tight:
+		bottom += 2.0
 	# --- Full-width Short Desk & Starting Hull selector bar (#235) ---
 	var sh_top: float = bottom
 	bottom = _layout_short_and_hull_bar(sd, hs, p, x0, bottom, w, tight)
@@ -607,7 +609,7 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 		var chip_text: String = role_label(str((ship as Dictionary).get("role", RunController.WINGMAN_ROLE_ESCORT))) if is_aux else FleetView.archetype_label(ship)
 		var cg_used_w: float = minf(hold_w, maxf(18.0, _kit.natural_width(cg, cg.text) + 4.0))
 		var nw: float = _kit.natural_width(nm, nm.text) + 2.0
-		var chip_max_w: float = maxf(104.0, lw - 24.0 - nw - 4.0 - cg_used_w - 12.0)
+		var chip_max_w: float = maxf(48.0, lw - 24.0 - nw - 4.0 - cg_used_w - 12.0)
 		_kit.set_tag(chip, chip_text, tone[0], tone[1], chip_max_w)
 		var chip_lbl: Label = chip.get_meta("text")
 		if chip_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
@@ -627,7 +629,8 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 		_kit.fit_text(st, where, status_w)
 		var sth: float = HudKit.wrapped_height(st, st.text, status_w) if st.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(st)
 		var pad_v: float = 0.0 if tight else 3.0
-		var rh: float = HudKit.line_height(nm) + sth + (0.0 if tight else 6.0)
+		var row_top_h: float = maxf(HudKit.line_height(nm), chip.size.y)
+		var rh: float = row_top_h + sth + (0.0 if tight else 6.0)
 		st.add_theme_color_override("font_color", HudTheme.INK if sel else (HudTheme.TEAL_DARK if docked else HudTheme.RUST_DARK))
 		bg.position = Vector2(x0, ly)
 		bg.size = Vector2(lw, rh)
@@ -637,15 +640,15 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 		bg.shadow = section_focused
 		bg.visible = sel
 		bg.queue_redraw()
-		mk.position = Vector2(x0 + 8.0, ly + pad_v + 1.0)
+		mk.position = Vector2(x0 + 8.0, ly + pad_v + (row_top_h - HudKit.line_height(mk)) * 0.5)
 		mk.size = Vector2(14.0, HudKit.line_height(mk))
-		nm.position = Vector2(x0 + 24.0, ly + pad_v)
+		nm.position = Vector2(x0 + 24.0, ly + pad_v + (row_top_h - HudKit.line_height(nm)) * 0.5)
 		nm.size = Vector2(nw, HudKit.line_height(nm))
-		chip.position = Vector2(x0 + 24.0 + nw + 4.0, ly + pad_v + (HudKit.line_height(nm) - chip.size.y) * 0.5)
-		st.position = Vector2(x0 + 24.0, ly + pad_v + HudKit.line_height(nm) + (0.0 if tight else 1.0))
+		chip.position = Vector2(x0 + 24.0 + nw + 4.0, ly + pad_v + (row_top_h - chip.size.y) * 0.5)
+		st.position = Vector2(x0 + 24.0, ly + pad_v + row_top_h + (0.0 if tight else 1.0))
 		st.size = Vector2(status_w, sth)
-		cg.position = Vector2(x0 + lw - 8.0 - hold_w, ly + pad_v)
-		cg.size = Vector2(hold_w, HudKit.line_height(cg))
+		cg.position = Vector2(x0 + lw - 8.0 - cg_used_w, ly + pad_v + (row_top_h - HudKit.line_height(cg)) * 0.5)
+		cg.size = Vector2(cg_used_w, HudKit.line_height(cg))
 		ly += rh + (0.0 if tight else 2.0)
 	# Wingman purchase & role toggle controls beneath the 3-hull roster (#266).
 	var wm_buy_bg: HudKit.Plate = nodes["wm_buy_bg"]
@@ -826,7 +829,7 @@ func _layout_short_and_hull_bar(sd: Dictionary, hs: Dictionary, p: Panel, x0: fl
 		maxf(HudKit.line_height(h_title), HudKit.line_height(h_name))
 	)
 	var btn_lh: float = maxf(HudKit.line_height(sh_open_lbl), HudKit.line_height(h_act_lbl))
-	var bh: float = maxf(lh, btn_lh + (0.0 if tight else 2.0))
+	var bh: float = maxf(lh, btn_lh + (2.0 if tight else 4.0))
 
 	var cx: float = x0
 	sh_title.position = Vector2(cx, y + (bh - HudKit.line_height(sh_title)) * 0.5)
@@ -895,7 +898,7 @@ func _layout_short_and_hull_bar(sd: Dictionary, hs: Dictionary, p: Panel, x0: fl
 	h_act_lbl.add_theme_color_override("font_color", HudTheme.BONE if f_selected else (HudTheme.INK if ha_active else HudTheme.SLATE))
 	h_act_lbl.position = Vector2(rx + b_pad, y + (bh - HudKit.line_height(h_act_lbl)) * 0.5)
 	h_act_lbl.size = Vector2(maxf(20.0, haw - 2.0 * b_pad), HudKit.line_height(h_act_lbl))
-	return y + bh + (0.0 if tight else 2.0)
+	return y + bh + (2.0 if tight else 4.0)
 
 
 func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:

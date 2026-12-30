@@ -1900,3 +1900,117 @@ func test_wave2_fleet_transit_overlays_and_perks_fit_at_130_pseudo() -> String:
 	if judged < 30:
 		return "judged only %d wave2 labels" % judged
 	return "ok" if bad.is_empty() else "wave2 checks failed (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]
+
+
+func test_sibling_overlaps_and_fleet_top_at_130_pseudo() -> String:
+	var bad: Array[String] = []
+	for locale in [Loc.LOCALE_EN, Loc.LOCALE_PSEUDO]:
+		Loc.set_locale(locale)
+		for scale in AccessibilitySettings.TEXT_SCALES:
+			var scene := _scene()
+			scene.settings.text_scale = scale
+			scene.apply_text_scale()
+			var rc: RunController = scene.controller
+			var lp: M0Loop = scene.loop
+			rc.world = Barons.for_new_run()
+			lp.market.set_world(rc.world)
+			rc.cr = 50000
+			rc.doomsday.principal_debt = 15000
+			rc.doomsday.accrued_burn = 450
+			rc.cargo = {"FRAG": 10, "FUEL": 10, "FOOD": 10, "ORE": 10, "MACHINERY": 10}
+			rc.ships = [
+				{"id": "s0", "hull_value_cr": 0, "archetype": "SCRAP_BARGE", "hull_pct": 88, "shield_pct": 40},
+				{"id": "s1", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 100, "shield_pct": 100},
+				{"id": "s2", "hull_value_cr": 0, "archetype": "FREIGHTER", "hull_pct": 70, "shield_pct": 55},
+			]
+			var tag: String = "%s %.2fx" % [locale, scale]
+			# 1. TicketHoldValue vs Prompt* (docked and in-transit) + BoardPanel + TickerPanel.
+			lp.set_tab(M0Loop.Tab.MARKET)
+			scene.hud.set_station("mars")
+			scene.hud.set_commodity("ORE")
+			scene._refresh_readouts()
+			if not scene.market_modal.clip_contents:
+				bad.append("%s: BoardPanel.clip_contents must be true" % tag)
+			for i in scene._board["rows"].size():
+				var br: Dictionary = scene._board["rows"][i]
+				var bchip: HudKit.Plate = br["chip"]
+				if not bchip.visible:
+					continue
+				var bmk: Label = br["marker"]
+				var bbid: Label = br["bid"]
+				var bchip_rect := Rect2(bchip.position, bchip.size)
+				if bchip_rect.position.y < bmk.position.y - 0.5 or bchip_rect.end.y > bmk.position.y + bmk.size.y + 0.5:
+					bad.append("%s: BoardTag%d Y %.1f..%.1f escapes row %.1f..%.1f" % [tag, i, bchip_rect.position.y, bchip_rect.end.y, bmk.position.y, bmk.position.y + bmk.size.y])
+				if bchip_rect.end.x > bbid.position.x + 0.5:
+					bad.append("%s: BoardTag%d X end %.1f overlaps BoardBid%d %.1f" % [tag, i, bchip_rect.end.x, i, bbid.position.x])
+			for i in scene.ticker_labels.size():
+				var tclip: Control = scene.ticker_labels[i].get_parent() as Control
+				if tclip != null and tclip.visible:
+					if not tclip.clip_contents:
+						bad.append("%s: TickerClip%d.clip_contents must be true" % [tag, i])
+					if tclip.position.x + tclip.size.x > scene.ticker_panel.size.x - 3.5:
+						bad.append("%s: TickerClip%d end %.1f escapes TickerPanel %.1f" % [tag, i, tclip.position.x + tclip.size.x, scene.ticker_panel.size.x])
+			for in_transit in [false, true]:
+				if in_transit:
+					rc.depart("ceres", lp.market)
+					scene._refresh_readouts()
+					if (scene._ticket["total_v"] as Label).text != "—":
+						bad.append("%s transit: TicketTotalValue expected '—', got '%s'" % [tag, (scene._ticket["total_v"] as Label).text])
+				var hv: Label = scene._ticket["hold_v"]
+				var sv: Label = scene._ticket["stock_v"]
+				var hv_rect := Rect2(hv.position, hv.size)
+				var sv_rect := Rect2(sv.position, sv.size)
+				var state_tag: String = "%s %s" % [tag, "transit" if in_transit else "docked"]
+				for i in scene._ticket["prompts"].size():
+					var pr: Control = scene._ticket["prompts"][i]
+					if not pr.visible:
+						continue
+					var pr_rect := Rect2(pr.position, pr.size)
+					if hv_rect.intersects(pr_rect) or hv_rect.end.y > pr_rect.position.y - 4.0 + 0.5:
+						bad.append("%s: TicketHoldValue %s overlaps/crowds Prompt%d %s" % [state_tag, str(hv_rect), i, str(pr_rect)])
+					if sv_rect.intersects(pr_rect):
+						bad.append("%s: TicketStockValue %s overlaps Prompt%d %s" % [state_tag, str(sv_rect), i, str(pr_rect)])
+				var need_hv: Vector2 = text_extent(hv, hv.text, hv.size)
+				if need_hv.y > hv.size.y + 0.5 or need_hv.x > hv.size.x + 0.5:
+					bad.append("%s: TicketHoldValue '%s' needs %s in %s" % [state_tag, hv.text, str(need_hv), str(hv.size)])
+			# 2. FleetPanel top Y and FleetArch* bounds inside row (docked & in-transit).
+			rc.transit = {}
+			rc.docked_at = "mars"
+			lp.set_tab(M0Loop.Tab.FLEET)
+			for in_transit in [false, true]:
+				if in_transit:
+					rc.depart("ceres", lp.market)
+				else:
+					rc.transit = {}
+					rc.docked_at = "mars"
+				scene._refresh_readouts()
+				var ftag: String = "%s %s" % [tag, "transit" if in_transit else "docked"]
+				var want_top: float = HudLayout.MAP_RECT.position.y + 8.0
+				if scene.map_label.visible:
+					bad.append("%s: map_label must be hidden on Tab.FLEET" % ftag)
+				if absf(scene.fleet_panel.position.y - want_top) > 0.5:
+					bad.append("%s: FleetPanel top Y %.1f != %.1f" % [ftag, scene.fleet_panel.position.y, want_top])
+				if scene.fleet_panel.position.y + scene.fleet_panel.size.y > scene.ticker_panel.position.y + 0.5:
+					bad.append("%s: FleetPanel bottom %.1f overlaps TickerPanel %.1f" % [ftag, scene.fleet_panel.position.y + scene.fleet_panel.size.y, scene.ticker_panel.position.y])
+				for i in scene._fleet["hulls"].size():
+					var hr: Dictionary = scene._fleet["hulls"][i]
+					var hbg: HudKit.Plate = hr["bg"]
+					var hchip: HudKit.Plate = hr["tag"]
+					var hchip_lbl: Label = hchip.get_meta("text")
+					var hcg: Label = hr["cargo"]
+					var hst: Label = hr["status"]
+					if not hchip.visible:
+						continue
+					var row_rect := Rect2(hbg.position, hbg.size)
+					var chip_rect := Rect2(hchip.position, hchip.size)
+					if hchip_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+						bad.append("%s: FleetArch%d wrapped" % [ftag, i])
+					if not row_rect.encloses(chip_rect):
+						bad.append("%s: FleetArch%d %s escapes row %s" % [ftag, i, str(chip_rect), str(row_rect)])
+					if chip_rect.intersects(Rect2(hcg.position, hcg.size)):
+						bad.append("%s: FleetArch%d %s overlaps FleetHold%d %s" % [ftag, i, str(chip_rect), i, str(Rect2(hcg.position, hcg.size))])
+					if chip_rect.intersects(Rect2(hst.position, hst.size)):
+						bad.append("%s: FleetArch%d %s overlaps FleetStatus%d %s" % [ftag, i, str(chip_rect), i, str(Rect2(hst.position, hst.size))])
+			scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if bad.is_empty() else "sibling/fleet-top checks failed (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]

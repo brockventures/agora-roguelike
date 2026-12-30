@@ -353,6 +353,9 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 	var offsets: Dictionary = layout["offsets"]
 	# Flat ligne claire: the tilted orbital plane, then ink orbit rings (near half heavier).
 	draw_orbit_plane(tactical_map)
+	var fleet_open: bool = fleet_panel != null and fleet_panel.visible
+	if fleet_open:
+		return
 	var stations: Array = tactical_map.get_stations()
 	for st in stations:
 		var ring_active: bool = st == hud.active_station
@@ -394,7 +397,6 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 				map_panel.draw_arc(pos, beacon_r_dock, 0.0, TAU, 32, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, beacon_a), 2.0, true)
 		if not MapIcons.draw_icon(map_panel, st, pos, MapIcons.depth_scale(map_depth(tactical_map, pos))):
 			HudTheme.draw_flat_disc(map_panel, pos, SolTacticalMap.STATION_NODE_RADIUS_PX, HudTheme.RUST if is_docked else HudTheme.TEAL, HudTheme.RUST_DARK if is_docked else HudTheme.TEAL_DARK)
-	var fleet_open: bool = fleet_panel != null and fleet_panel.visible
 	var board_open: bool = market_modal != null and market_modal.visible
 	var board_local: Rect2 = SolTacticalMap.overlay_exclusion_rect(Rect2(market_modal.position, market_modal.size), HudLayout.MAP_RECT.position) if board_open else Rect2()
 	if not fleet_open and str(layout.get("sol_text", "")) != "" and not (board_open and board_local.has_point(center)):

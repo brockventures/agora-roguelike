@@ -585,6 +585,7 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	if not bids.is_empty():
 		sell_px = float(bids[clampi(0 if buying else f.ladder_index, 0, bids.size() - 1)]["price"])
 	var total: int = int(round(float(f.order_qty) * (buy_px if buying else sell_px)))
+	var total_text: String = "—" if in_transit else (tr("HUD_TICKET_TOTAL_VALUE") % [Loc.group_digits(total)])
 	var station: String = Loc.station(hud.active_station).to_upper()
 	var station_text: String = tr("HUD_TICKET_STATION") % station
 	if in_transit:
@@ -598,20 +599,35 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	var hold_text: String = tr("HUD_TICKET_HOLD_VALUE") % [held_qty, free_cap]
 	var pr: Array = prompts(controller, hud, loop, onb_hold, bool(metrics["can_submit"]))
 	var cargo: String = "%d/%d" % [controller.get_total_cargo(), controller.cargo_capacity]
-	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, station_text, pr, cargo, stock_text, hold_text, Loc.current(), _kit.text_scale, InputRemap.active_mode]):
+	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, total_text, station_text, pr, cargo, stock_text, hold_text, Loc.current(), _kit.text_scale, InputRemap.active_mode]):
 		return
 	var t: Dictionary = ticket
 	var tight: bool = text_scale > 1.0
 	var inner_w: float = ticket_panel.size.x - 2.0 * (HudLayout.BORDER + HudLayout.PAD)
 	var x0: float = HudLayout.BORDER + HudLayout.PAD
-	var y: float = HudLayout.BORDER + (6.0 if tight else 10.0)
-	var title: Label = t["title"]
-	title.text = tr("HUD_TICKET_TITLE")
-	var th: float = HudKit.line_height(title)
-	title.position = Vector2(x0, y)
-	title.size = Vector2(_kit.natural_width(title, title.text) + 2.0, th)
-	y += th + (1.0 if tight else 4.0)
-	# Station row: LT / RT glyphs flank the name (the LT/RT station select).
+	# Measure & lay out pad prompts along the foot first so Hold/Stock stay clear of them.
+	var prompts_nodes: Array = t["prompts"]
+	var px: float = x0
+	var foot: float = ticket_panel.size.y - HudLayout.BORDER - (6.0 if tight else 10.0)
+	var max_prompt_h: float = 0.0
+	for i in prompts_nodes.size():
+		var host: Control = prompts_nodes[i]
+		host.visible = i < pr.size()
+		if i >= pr.size():
+			continue
+		var col: Color = HudTheme.BONE
+		if pr[i][1] == tr("HUD_ACT_LOCKED"):
+			col = HudTheme.BONE_DIM
+		_kit.set_pad_glyph(host, pr[i][0], pr[i][1], col)
+		var disc: HudKit.Plate = host.get_meta("disc")
+		if disc != null and disc.fill != col:
+			disc.fill = col
+			disc.queue_redraw()
+		host.position = Vector2(px, foot - host.size.y)
+		max_prompt_h = maxf(max_prompt_h, host.size.y)
+		px += host.size.x + 14.0
+	var hold_bottom_limit: float = foot - max_prompt_h - (4.0 if not pr.is_empty() else 0.0)
+	# Pre-check whether the station line wraps so tight 1.3x pseudo can reclaim slack above.
 	var lt: Control = t["lt"]
 	var rt: Control = t["rt"]
 	_kit.set_pad_glyph(lt, InputRemap.prompt_label(M0Loop.ACT_STATION_PREV), "")
@@ -620,6 +636,16 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	var st_pad: float = 10.0 if tight else 8.0
 	var st_max_w: float = maxf(40.0, inner_w - lt.size.x - rt.size.x - 2.0 * st_pad)
 	var st_w: float = _kit.fit_text(st, station_text, st_max_w)
+	var st_wraps: bool = st_w < inner_w and st.autowrap_mode != TextServer.AUTOWRAP_OFF
+	var tight_v: bool = tight and st_wraps
+	var y: float = HudLayout.BORDER + (2.0 if tight_v else (6.0 if tight else 10.0))
+	var title: Label = t["title"]
+	title.text = tr("HUD_TICKET_TITLE")
+	var th: float = HudKit.line_height(title)
+	title.position = Vector2(x0, y)
+	title.size = Vector2(_kit.natural_width(title, title.text) + 2.0, th)
+	y += th + (0.0 if tight_v else (1.0 if tight else 4.0))
+	# Station row: LT / RT glyphs flank the name (the LT/RT station select).
 	var sh: float = maxf(HudKit.line_height(st), lt.size.y)
 	lt.position = Vector2(x0, y + (sh - lt.size.y) * 0.5)
 	rt.position = Vector2(x0 + inner_w - rt.size.x, y + (sh - rt.size.y) * 0.5)
@@ -631,10 +657,10 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	if st.autowrap_mode != TextServer.AUTOWRAP_OFF:
 		# Still too long on the narrowest axis: wrap, and grow the row to the lines.
 		var wh: float = HudKit.wrapped_height(st, station_text, st.size.x)
-		sh = maxf(sh, wh + (2.0 if tight else 0.0))
+		sh = maxf(sh, wh + (0.0 if tight_v else (2.0 if tight else 0.0)))
 		st.position.y = y + (sh - wh) * 0.5
 		st.size.y = wh
-	y += sh + (3.0 if tight else 6.0)
+	y += sh + (1.0 if tight_v else (3.0 if tight else 6.0))
 	# BUY / SELL segmented control.
 	var buy_l: Label = t["buy_l"]
 	var sell_l: Label = t["sell_l"]
@@ -666,7 +692,7 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	buy_l.size = buy_cell.size
 	sell_l.position = sell_cell.position
 	sell_l.size = sell_cell.size
-	y += seg_h + (2.0 if tight else 6.0)
+	y += seg_h + (1.0 if tight_v else (2.0 if tight else 6.0))
 	# Quantity (left) and total (right).
 	var qty_l: Label = t["qty_l"]
 	var qty_v: Label = t["qty_v"]
@@ -675,7 +701,7 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	qty_l.text = tr("HUD_TICKET_QTY")
 	qty_v.text = tr("HUD_TICKET_QTY_VALUE") % f.order_qty
 	tot_l.text = tr("HUD_TICKET_TOTAL")
-	tot_v.text = tr("HUD_TICKET_TOTAL_VALUE") % [Loc.group_digits(total)]
+	tot_v.text = total_text
 	var half: float = inner_w * 0.42
 	var lh_l: float = HudKit.line_height(qty_l)
 	var lh_v: float = HudKit.line_height(qty_v)
@@ -693,7 +719,7 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	tot_l.size = Vector2(rw, lh_l)
 	tot_v.position = Vector2(x0 + inner_w - rw, y + lh_l)
 	tot_v.size = Vector2(rw, lh_v2)
-	y += lh_l + maxf(lh_v, lh_v2) + (1.0 if tight else 4.0)
+	y += lh_l + maxf(lh_v, lh_v2) + (0.0 if tight_v else (1.0 if tight else 4.0))
 	# Persistent Inventory: Station Stock (left) and Vessel Hold (right).
 	var stock_l: Label = t["stock_l"]
 	var stock_v: Label = t["stock_v"]
@@ -703,7 +729,9 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	stock_v.text = stock_text
 	hold_l.text = tr("HUD_TICKET_HOLD")
 	hold_v.text = hold_text
-	var stock_w: float = inner_w * 0.34
+	var stock_max_w: float = inner_w * 0.34
+	var stock_need_w: float = maxf(_kit.natural_width(stock_l, stock_l.text), _kit.natural_width(stock_v, stock_v.text)) + 4.0
+	var stock_w: float = minf(stock_max_w, stock_need_w) if in_transit else stock_max_w
 	var hold_w: float = inner_w - stock_w - 8.0
 	_kit.fit_text(stock_l, stock_l.text, stock_w)
 	_kit.fit_text(stock_v, stock_v.text, stock_w)
@@ -712,33 +740,28 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	var slh_l: float = HudKit.line_height(stock_l)
 	var slh_v: float = HudKit.line_height(stock_v)
 	var hlh_v: float = HudKit.wrapped_height(hold_v, hold_v.text, hold_w) if hold_v.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(hold_v)
+	if y + slh_l + hlh_v > hold_bottom_limit:
+		var stock_min_w: float = maxf(_kit.narrowest_width(stock_l, stock_l.text), _kit.natural_width(stock_v, stock_v.text)) + 4.0
+		if stock_min_w < stock_w:
+			stock_w = stock_min_w
+			hold_w = inner_w - stock_w - 8.0
+			_kit.fit_text(stock_l, stock_l.text, stock_w)
+			_kit.fit_text(stock_v, stock_v.text, stock_w)
+			_kit.fit_text(hold_l, hold_l.text, hold_w)
+			_kit.fit_text(hold_v, hold_v.text, hold_w)
+			slh_l = HudKit.line_height(stock_l)
+			slh_v = HudKit.line_height(stock_v)
+			hlh_v = HudKit.wrapped_height(hold_v, hold_v.text, hold_w) if hold_v.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(hold_v)
+	if y + slh_l + hlh_v > hold_bottom_limit:
+		hlh_v = maxf(HudKit.line_height(hold_v), hold_bottom_limit - (y + slh_l))
 	stock_l.position = Vector2(x0, y)
 	stock_l.size = Vector2(stock_w, slh_l)
 	stock_v.position = Vector2(x0, y + slh_l)
-	stock_v.size = Vector2(stock_w, slh_v)
+	stock_v.size = Vector2(stock_w, minf(slh_v, maxf(HudKit.line_height(stock_v), hold_bottom_limit - (y + slh_l))))
 	hold_l.position = Vector2(x0 + inner_w - hold_w, y)
 	hold_l.size = Vector2(hold_w, slh_l)
 	hold_v.position = Vector2(x0 + inner_w - hold_w, y + slh_l)
 	hold_v.size = Vector2(hold_w, hlh_v)
-	# Pad prompts along the foot, flowing left to right.
-	var prompts_nodes: Array = t["prompts"]
-	var px: float = x0
-	var foot: float = ticket_panel.size.y - HudLayout.BORDER - (6.0 if tight else 10.0)
-	for i in prompts_nodes.size():
-		var host: Control = prompts_nodes[i]
-		host.visible = i < pr.size()
-		if i >= pr.size():
-			continue
-		var col: Color = HudTheme.BONE
-		if pr[i][1] == tr("HUD_ACT_LOCKED"):
-			col = HudTheme.BONE_DIM
-		_kit.set_pad_glyph(host, pr[i][0], pr[i][1], col)
-		var disc: HudKit.Plate = host.get_meta("disc")
-		if disc != null and disc.fill != col:
-			disc.fill = col
-			disc.queue_redraw()
-		host.position = Vector2(px, foot - host.size.y)
-		px += host.size.x + 14.0
 
 
 # --- Card: held cargo, the crisis art card and the desk notes ---
@@ -1142,6 +1165,7 @@ func refresh_card(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onbo
 func build_board(hud_container: Control, kit: HudKit) -> Panel:
 	_kit = kit
 	market_modal = make_panel("BoardPanel", HudLayout.BOARD_RECT, "SidebarPanel")
+	market_modal.clip_contents = true
 	hud_container.add_child(market_modal)
 	var p: Panel = market_modal
 	market_highlight = HudTheme.make_focus_bar(p, FOCUS_BAR_PAPER_FILL, FOCUS_BAR_PAPER_EDGE)
@@ -1368,10 +1392,21 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 			var inline_max: float = name_w - name_nat - 8.0
 			if inline_max >= 64.0:
 				_kit.set_tag(chip, tag, chip_bg, chip_fg, inline_max)
-				if chip.size.x <= inline_max + 0.5 and chip.size.y <= nh + 8.0:
+				var inline_lbl: Label = chip.get_meta("text")
+				if inline_lbl.autowrap_mode == TextServer.AUTOWRAP_OFF and chip.size.x <= inline_max + 0.5 and chip.size.y <= nh + 8.0:
 					chip_inline = true
 			if not chip_inline:
 				_kit.set_tag(chip, tag, chip_bg, chip_fg, name_w)
+				var stacked_lbl: Label = chip.get_meta("text")
+				if stacked_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF:
+					stacked_lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+					stacked_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+					stacked_lbl.clip_text = true
+					HudKit.refresh_theme(stacked_lbl)
+					chip.size = Vector2(name_w, HudKit.line_height(stacked_lbl) + 4.0)
+					stacked_lbl.position = Vector2.ZERO
+					stacked_lbl.size = chip.size
+					chip.queue_redraw()
 			chip_h = chip.size.y
 			if chip_inline:
 				rh = maxf(maxf(rh, live_floor), chip_h + 2.0 * row_pad_v)

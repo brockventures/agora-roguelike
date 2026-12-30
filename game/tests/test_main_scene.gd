@@ -1653,3 +1653,69 @@ func test_wave3_fast_keys_vistas_and_rival_archetypes() -> String:
 	main.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
 
+
+func test_in_transit_ticket_dash_fleet_top_y_and_map_suppression() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.cr = 50000
+	rc.cargo = {"ORE": 10}
+	rc.ships = [
+		{"id": "h0", "hull_value_cr": 0, "archetype": "SCRAP_BARGE", "hull_pct": 88, "shield_pct": 40},
+		{"id": "h1", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 100, "shield_pct": 100},
+	]
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	var bad: Array[String] = []
+
+	# 1. In-transit TicketTotalValue renders "—" matching TicketStockValue "—".
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	rc.depart("ceres", main.loop.market)
+	main._refresh_readouts()
+	var tot_v: Label = main._ticket["total_v"]
+	var stock_v: Label = main._ticket["stock_v"]
+	var hold_v: Label = main._ticket["hold_v"]
+	if tot_v.text != "—":
+		bad.append("in-transit TicketTotalValue expected '—', got '%s'" % tot_v.text)
+	if stock_v.text != "—":
+		bad.append("in-transit TicketStockValue expected '—', got '%s'" % stock_v.text)
+	for i in main._ticket["prompts"].size():
+		var pr: Control = main._ticket["prompts"][i]
+		if pr.visible and Rect2(hold_v.position, hold_v.size).intersects(Rect2(pr.position, pr.size)):
+			bad.append("in-transit TicketHoldValue overlaps Prompt%d" % i)
+
+	# 2. Tab.FLEET with map_label hidden positions FleetPanel near MAP_RECT.y + 8.0 (not 112.0).
+	rc.transit = {}
+	rc.docked_at = "mars"
+	main.loop.set_tab(M0Loop.Tab.FLEET)
+	main._refresh_readouts()
+	var want_top: float = HudLayout.MAP_RECT.position.y + 8.0
+	if main.map_label.visible:
+		bad.append("map_label must be hidden on Tab.FLEET")
+	if absf(main.fleet_panel.position.y - want_top) > 0.5:
+		bad.append("FleetPanel top Y expected %.1f, got %.1f" % [want_top, main.fleet_panel.position.y])
+	if main.fleet_panel.position.y + main.fleet_panel.size.y > main.ticker_panel.position.y + 0.5:
+		bad.append("FleetPanel bottom %.1f overlaps TickerPanel %.1f" % [main.fleet_panel.position.y + main.fleet_panel.size.y, main.ticker_panel.position.y])
+	for i in main._fleet["hulls"].size():
+		var hr: Dictionary = main._fleet["hulls"][i]
+		var hbg: HudKit.Plate = hr["bg"]
+		var hchip: HudKit.Plate = hr["tag"]
+		if hchip.visible and not Rect2(hbg.position, hbg.size).encloses(Rect2(hchip.position, hchip.size)):
+			bad.append("FleetArch%d escapes its hull row bounds" % i)
+
+	# 3. TacticalMapView.draw_map() returns early after draw_orbit_plane() while fleet_open is true.
+	var map_src: String = FileAccess.get_file_as_string("res://ui/tactical_map_view.gd")
+	var dm_idx: int = map_src.find("func draw_map(")
+	var dm_end: int = map_src.find("\nfunc ", dm_idx + 1)
+	var dm_body: String = map_src.substr(dm_idx, dm_end - dm_idx) if dm_idx >= 0 else ""
+	var plane_pos: int = dm_body.find("draw_orbit_plane(tactical_map)")
+	var guard_pos: int = dm_body.find("if fleet_open:\n\t\treturn")
+	var icon_pos: int = dm_body.find("MapIcons.draw_icon(")
+	if plane_pos < 0 or guard_pos < plane_pos or (icon_pos >= 0 and guard_pos > icon_pos):
+		bad.append("draw_map() must return after draw_orbit_plane() when fleet_open is true before drawing icons/rings")
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+

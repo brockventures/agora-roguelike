@@ -2039,18 +2039,26 @@ func _build_fleet() -> void:
 
 
 func _refresh_fleet() -> void:
-	var min_y: float = HudLayout.MAP_RECT.position.y + 4.0
-	var max_h: float = maxf(64.0, ticker_panel.position.y - 6.0 - min_y) if ticker_panel != null else -1.0
+	var use_top: bool = map_label != null and not map_label.visible
+	var top_y: float = HudLayout.MAP_RECT.position.y + (8.0 if use_top else 4.0)
+	var max_h: float = maxf(64.0, ticker_panel.position.y - 6.0 - top_y) if ticker_panel != null else -1.0
 	var rebuilt: bool = fleet_view.refresh(controller, loop, settings.text_scale, max_h)
 	var park_sig: Array = [
 		fleet_panel.size.y if fleet_panel != null else 0.0,
 		ticker_panel.position.y if ticker_panel != null else 0.0,
 		map_label.position.y if map_label != null else 0.0,
 		map_label.size.y if map_label != null else 0.0,
+		map_label.visible if map_label != null else false,
 	]
 	if rebuilt or park_sig != _fleet_park_sig:
 		_fleet_park_sig = park_sig
-		_park_below_map_status(fleet_panel)
+		if use_top:
+			var limit: float = (ticker_panel.position.y - fleet_panel.size.y - 6.0) if ticker_panel != null else top_y
+			var next_y: float = clampf(top_y, top_y, maxf(top_y, limit))
+			if not is_equal_approx(fleet_panel.position.y, next_y):
+				fleet_panel.position.y = next_y
+		else:
+			_park_below_map_status(fleet_panel)
 
 
 func handle_card_mouse_event(event: InputEvent) -> bool:
