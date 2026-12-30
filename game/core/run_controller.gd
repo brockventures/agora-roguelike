@@ -211,6 +211,8 @@ func transit_info() -> Dictionary:
 	return RunTravel.transit_info(self)
 
 func _arrive() -> void:
+	if is_run_over():
+		return
 	RunTravel.arrive(self)
 
 ## Loaded voyage, or {} when it is not a believable one (unknown stations, no
@@ -1598,14 +1600,20 @@ static func _sanitise_modifiers(raw) -> Dictionary:
 	return RunSerializer.sanitise_modifiers(raw)
 
 func _on_sub_ticked(total: int) -> void:
+	if is_run_over():
+		return
 	# The Stabiliser Field (#32 design 5.1): a finished phase lets only some ticks count against
 	# the clock. No project means every tick counts, so a run without one is untouched.
 	var field_active: bool = rescue != null and (world == null or has_monopoly())
 	if not field_active or rescue.counts_tick(total):
 		doomsday.step_ticks(1)
+	if is_run_over():
+		return
 	if sovereign != null and sovereign.is_active():
 		if sovereign.step_tick():
 			_on_sovereign_nationalized()
+			if is_run_over():
+				return
 	if not transit.is_empty() and total >= int(transit["arrive_tick"]):
 		_arrive()
 	if ticks_per_round > 0 and total > 0 and (total % ticks_per_round) == 0:

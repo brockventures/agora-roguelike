@@ -727,3 +727,126 @@ func test_delayed_freighter_and_scrap_barge_transit_survive_save_load() -> Strin
 	if int(short_rt.transit.get("delay_rounds", 0)) != total_delay:
 		return "short-route delay_rounds clamped: expected %d, got %d" % [total_delay, int(short_rt.transit.get("delay_rounds", 0))]
 	return "ok"
+
+
+func _attach_round_boundary_systems(rc: RunController, due_round: int) -> void:
+	rc.attach_policies()
+	rc.policies._tree.milestones = [due_round]
+	var k: Dictionary = Contracts.make_contract("ORE", 5, "earth", "mars", 500, 100, due_round, "k_end_guard")
+	rc.accept_contract(k)
+	rc.contracts.auto_post_offers = true
+	rc.open_short("ORE", 5, 100)
+	rc.crisis_deck = CrisisDeck.new(rc.run_seed)
+
+
+func test_collapse_halts_sub_tick_arrival_and_round_mutations() -> String:
+	var tpr: int = 10
+	var rc := RunController.new(null, 272, DoomsdayClock.new(tpr, 0, 0, 0), {}, tpr)
+	rc.cr = 10000
+	rc.docked_at = "earth"
+	_attach_round_boundary_systems(rc, 1)
+	if not bool(rc.depart("luna").get("ok", false)):
+		return "setup: depart failed"
+	rc.transit["arrive_tick"] = tpr
+	rc.audit_units_traded = 5
+	var offers_before: int = rc.contracts.available_contracts().size()
+
+	var events: Dictionary = {"collapsed": 0, "arrived": 0, "round": 0, "policy": 0, "expired": 0, "margin": 0}
+	rc.run_collapsed.connect(func(): events["collapsed"] = int(events["collapsed"]) + 1)
+	rc.transit_arrived.connect(func(_i): events["arrived"] = int(events["arrived"]) + 1)
+	rc.round_advanced.connect(func(_r): events["round"] = int(events["round"]) + 1)
+	rc.policy_pending.connect(func(_c): events["policy"] = int(events["policy"]) + 1)
+	rc.contract_expired.connect(func(_c, _p): events["expired"] = int(events["expired"]) + 1)
+	rc.short_margin_call.connect(func(_a, _l): events["margin"] = int(events["margin"]) + 1)
+
+	for i in tpr:
+		if rc.is_run_over():
+			break
+		if rc.sim_clock.paused:
+			rc.sim_clock.resume()
+		rc.advance(1.0 / 60.0)
+
+	if not rc.is_collapsed() or not rc.is_run_over():
+		return "setup: expected collapse on tick %d" % tpr
+	if int(events["collapsed"]) != 1:
+		return "expected run_collapsed once, got %d" % int(events["collapsed"])
+	if int(events["arrived"]) != 0 or not rc.is_in_transit() or rc.docked_at != "":
+		return "collapse tick must halt _arrive(): arrived=%d docked='%s' in_transit=%s" % [int(events["arrived"]), rc.docked_at, str(rc.is_in_transit())]
+	if int(events["round"]) != 0 or int(events["policy"]) != 0 or int(events["expired"]) != 0:
+		return "collapse tick ran round-boundary mutations: %s" % str(events)
+	if rc.audit_units_traded != 5:
+		return "collapse tick cleared audit_units_traded to %d" % rc.audit_units_traded
+	if rc.policies.pending() != 0 or rc.policies.milestones_done != 0:
+		return "collapse tick ran policies.on_round(): earned=%d done=%d" % [rc.policies.earned, rc.policies.milestones_done]
+	if rc.contracts.available_contracts().size() != offers_before or not rc.contracts.has_active():
+		return "collapse tick mutated contracts: offers=%d->%d active=%s" % [offers_before, rc.contracts.available_contracts().size(), str(rc.contracts.has_active())]
+	if rc.short_desk.last_round != -1 or rc.crisis_deck.last_round != -1:
+		return "collapse tick advanced short_desk (%d) or crisis_deck (%d)" % [rc.short_desk.last_round, rc.crisis_deck.last_round]
+
+	# Direct defense-in-depth calls after run end must be no-ops.
+	rc._arrive()
+	rc._on_sub_ticked(tpr * 2)
+	if int(events["arrived"]) != 0 or int(events["round"]) != 0 or not rc.is_in_transit():
+		return "post-collapse _arrive()/_on_sub_ticked() were not no-ops: %s" % str(events)
+	return "ok"
+
+
+func test_nationalization_halts_sub_tick_arrival_and_round_mutations() -> String:
+	var tpr: int = 10
+	var rc := RunController.new(null, 273, DoomsdayClock.new(360000, 0, 0, 0), {}, tpr)
+	rc.attach_sovereign()
+	rc.world = Barons.for_new_run()
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.cr = 50000
+	rc.docked_at = "earth"
+	if not rc.open_rescue() or rc.sovereign == null:
+		return "setup: open_rescue failed"
+	rc.sovereign.ticks_remaining = tpr
+	_attach_round_boundary_systems(rc, 1)
+	if not bool(rc.depart("luna").get("ok", false)):
+		return "setup: depart failed"
+	rc.transit["arrive_tick"] = tpr
+	rc.audit_units_traded = 7
+	var offers_before: int = rc.contracts.available_contracts().size()
+
+	var events: Dictionary = {"nat": 0, "arrived": 0, "round": 0, "policy": 0, "expired": 0}
+	rc.sovereign_nationalized.connect(func(): events["nat"] = int(events["nat"]) + 1)
+	rc.transit_arrived.connect(func(_i): events["arrived"] = int(events["arrived"]) + 1)
+	rc.round_advanced.connect(func(_r): events["round"] = int(events["round"]) + 1)
+	rc.policy_pending.connect(func(_c): events["policy"] = int(events["policy"]) + 1)
+	rc.contract_expired.connect(func(_c, _p): events["expired"] = int(events["expired"]) + 1)
+
+	for i in tpr:
+		if rc.is_run_over():
+			break
+		if rc.sim_clock.paused:
+			rc.sim_clock.resume()
+		rc.advance(1.0 / 60.0)
+
+	if not rc.is_nationalized() or not rc.is_run_over():
+		return "setup: expected nationalization on tick %d" % tpr
+	if int(events["nat"]) != 1:
+		return "expected sovereign_nationalized once, got %d" % int(events["nat"])
+	if int(events["arrived"]) != 0 or not rc.is_in_transit() or rc.docked_at != "":
+		return "nationalization tick must halt _arrive(): arrived=%d docked='%s' in_transit=%s" % [int(events["arrived"]), rc.docked_at, str(rc.is_in_transit())]
+	if int(events["round"]) != 0 or int(events["policy"]) != 0 or int(events["expired"]) != 0:
+		return "nationalization tick ran round-boundary mutations: %s" % str(events)
+	if rc.audit_units_traded != 7:
+		return "nationalization tick cleared audit_units_traded to %d" % rc.audit_units_traded
+	if rc.policies.pending() != 0 or rc.policies.milestones_done != 0:
+		return "nationalization tick ran policies.on_round(): earned=%d done=%d" % [rc.policies.earned, rc.policies.milestones_done]
+	if rc.contracts.available_contracts().size() != offers_before or not rc.contracts.has_active():
+		return "nationalization tick mutated contracts: offers=%d->%d active=%s" % [offers_before, rc.contracts.available_contracts().size(), str(rc.contracts.has_active())]
+	if rc.short_desk.last_round != -1 or rc.crisis_deck.last_round != -1:
+		return "nationalization tick advanced short_desk (%d) or crisis_deck (%d)" % [rc.short_desk.last_round, rc.crisis_deck.last_round]
+
+	# Post-nationalization _on_sub_ticked must return before stepping doomsday or mutating state.
+	var ticks_after_nat: int = rc.doomsday.ticks_remaining
+	rc._arrive()
+	rc._on_sub_ticked(tpr * 2)
+	if rc.doomsday.ticks_remaining != ticks_after_nat:
+		return "post-nationalization _on_sub_ticked stepped doomsday: %d -> %d" % [ticks_after_nat, rc.doomsday.ticks_remaining]
+	if int(events["arrived"]) != 0 or int(events["round"]) != 0:
+		return "post-nationalization _arrive()/_on_sub_ticked() were not no-ops: %s" % str(events)
+	return "ok"

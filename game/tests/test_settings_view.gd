@@ -692,3 +692,44 @@ func test_lb_rb_section_switch_reset_confirm_left_right_and_none_label() -> Stri
 			bad.append("SettingsView m0_locale expected 'Pad None', got '%s'" % val_lbl.text)
 	v.free()
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_rebind_conflict_swap_to_backspace_preserves_escape_on_m0_cancel() -> String:
+	var base: Dictionary = InputRemap.defaults()
+	var cancel_before: Array = (base["m0_cancel"][InputRemap.SLOT_KEY] as Array).duplicate()
+	if not cancel_before.has(KEY_ESCAPE) or not cancel_before.has(KEY_BACKSPACE):
+		return "precondition failed: m0_cancel key defaults missing Esc/Bksp: %s" % str(cancel_before)
+	var pause_before: Array = (base["m0_pause"][InputRemap.SLOT_KEY] as Array).duplicate()
+	if pause_before.is_empty():
+		return "precondition failed: m0_pause has no default key binding"
+	var pause_old_key: int = int(pause_before[0])
+
+	var bksp := InputEventKey.new()
+	bksp.physical_keycode = KEY_BACKSPACE
+	bksp.keycode = KEY_BACKSPACE
+	bksp.pressed = true
+	var res: Dictionary = InputRemap.rebind(base, "m0_pause", bksp)
+	if not bool(res.get("ok", false)) or str(res.get("swapped_with", "")) != "m0_cancel":
+		return "expected conflict swap with m0_cancel, got %s" % str(res)
+	var after: Dictionary = res["bindings"]
+	var cancel_after: Array = after["m0_cancel"][InputRemap.SLOT_KEY]
+	var pause_after: Array = after["m0_pause"][InputRemap.SLOT_KEY]
+	if pause_after != [KEY_BACKSPACE]:
+		return "expected m0_pause rebound to [KEY_BACKSPACE], got %s" % str(pause_after)
+	if not cancel_after.has(KEY_ESCAPE):
+		return "m0_cancel lost KEY_ESCAPE after swap: %s" % str(cancel_after)
+	if cancel_after.has(KEY_BACKSPACE):
+		return "m0_cancel retained colliding KEY_BACKSPACE after swap: %s" % str(cancel_after)
+	if not cancel_after.has(pause_old_key):
+		return "m0_cancel did not receive swapped key %d: %s" % [pause_old_key, str(cancel_after)]
+
+	# Confirm apply() preserves KEY_ESCAPE in InputMap, then restore defaults cleanly.
+	InputRemap.apply(after)
+	var esc := InputEventKey.new()
+	esc.physical_keycode = KEY_ESCAPE
+	esc.keycode = KEY_ESCAPE
+	var esc_still_bound: bool = InputMap.action_has_event("m0_cancel", esc)
+	InputRemap.apply(base)
+	if not esc_still_bound:
+		return "KEY_ESCAPE missing from InputMap m0_cancel after applying swapped bindings"
+	return "ok"
