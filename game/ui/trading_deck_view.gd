@@ -174,10 +174,10 @@ func ladder_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, m
 	]
 
 
-func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, modal_has_focus: bool, text_scale: float) -> void:
+func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, modal_has_focus: bool, text_scale: float) -> bool:
 	var fast_key: Array = ladder_fast_key(controller, hud, loop, modal_has_focus, text_scale)
 	if not _ladder_dirty and fast_key == _ladder_fast_key_cache:
-		return
+		return false
 	_ladder_dirty = false
 	_ladder_fast_key_cache = fast_key
 	_ladder_eval_count += 1
@@ -206,7 +206,7 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 		lad_sig.append(int(r["quantity"]))
 		lad_sig.append(str(r.get("maker", "")))
 	if not _changed("ladder", lad_sig):
-		return
+		return false
 	var rows: Array = ladder["rows"]
 	var title: Label = ladder["title"]
 	var hint: Label = ladder["hint"]
@@ -367,6 +367,7 @@ func refresh_ladder(controller: RunController, hud: OrbitalHUD, loop: M0Loop, mo
 	rr.size = Vector2(maxf(0.0, right_b - right_a), 2.0)
 	ladder["on_ladder"] = on_ladder
 	ladder["layout_rows"] = k
+	return true
 
 
 ## Places the gamepad focus bar under the cursor row.
@@ -489,7 +490,7 @@ static func prompts(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 		if on_market and controller != null and controller.world != null and controller.docked_at != "":
 			has_queued_auction = not controller.world.auction_orders(controller.docked_at, controller.get_current_round(), controller.run_seed).is_empty()
 		out.append([btn_b, Loc.t("HUD_PROMPT_WITHDRAW") if has_queued_auction else Loc.t("HUD_PROMPT_BACK")])
-	var can_ch11: bool = not in_transit and controller != null and (controller.pending_bankruptcy or bool(controller.assess().get("insolvent", false)))
+	var can_ch11: bool = not in_transit and controller != null and (controller.pending_bankruptcy or controller.is_insolvent_fast())
 	if can_ch11:
 		out.append([btn_x, Loc.t("HUD_PROMPT_CH11")])
 	out.append([btn_y, Loc.t("HUD_PROMPT_SPEED")])
@@ -505,7 +506,7 @@ func ticket_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, o
 	var cargo_hash: int = controller.cargo.hash() if controller != null else 0
 	var audit_cap: int = controller.trade_cap_qty() if controller != null else 0
 	var audit_rem: int = controller.audit_units_remaining() if (controller != null and audit_cap > 0) else -1
-	var insolvent: bool = bool(controller.assess().get("insolvent", false)) if controller != null else false
+	var insolvent: bool = controller.is_insolvent_fast() if controller != null else false
 	var queued_auction_count: int = 0
 	if controller != null and controller.world != null and controller.docked_at != "":
 		queued_auction_count = controller.world.auction_orders(controller.docked_at, controller.get_current_round(), controller.run_seed).size()
@@ -555,10 +556,10 @@ func ticket_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, o
 	]
 
 
-func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb_hold: String, text_scale: float) -> void:
+func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb_hold: String, text_scale: float) -> bool:
 	var fast_key: Array = ticket_fast_key(controller, hud, loop, onb_hold)
 	if not _ticket_dirty and fast_key == _ticket_fast_key_cache:
-		return
+		return false
 	_ticket_dirty = false
 	_ticket_fast_key_cache = fast_key
 	_ticket_eval_count += 1
@@ -598,9 +599,15 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	var free_cap: int = controller.get_remaining_cargo_capacity()
 	var hold_text: String = tr("HUD_TICKET_HOLD_VALUE") % [held_qty, free_cap]
 	var pr: Array = prompts(controller, hud, loop, onb_hold, bool(metrics["can_submit"]))
+	var prompt_actions: Array = []
+	for entry in pr:
+		var pad_btn: String = str(entry[0])
+		var act: String = M0Loop.ACT_SPEED if (pad_btn == Loc.t("HUD_PAD_Y") or pad_btn == InputRemap.prompt_label(M0Loop.ACT_SPEED)) else ModalController.action_for_pad_glyph(pad_btn)
+		prompt_actions.append(act)
+	ticket["prompt_actions"] = prompt_actions
 	var cargo: String = "%d/%d" % [controller.get_total_cargo(), controller.cargo_capacity]
 	if not _changed("ticket", [buy_px, sell_px, buying, f.order_qty, total, total_text, station_text, pr, cargo, stock_text, hold_text, Loc.current(), _kit.text_scale, InputRemap.active_mode]):
-		return
+		return false
 	var t: Dictionary = ticket
 	var tight: bool = text_scale > 1.0
 	var inner_w: float = ticket_panel.size.x - 2.0 * (HudLayout.BORDER + HudLayout.PAD)
@@ -762,6 +769,7 @@ func refresh_ticket(controller: RunController, hud: OrbitalHUD, loop: M0Loop, on
 	hold_l.size = Vector2(hold_w, slh_l)
 	hold_v.position = Vector2(x0 + inner_w - hold_w, y + slh_l)
 	hold_v.size = Vector2(hold_w, hlh_v)
+	return true
 
 
 # --- Card: held cargo, the crisis art card and the desk notes ---
@@ -1004,6 +1012,14 @@ func card_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb
 	var policy_cnt: int = controller.policies.picks.size() if controller.policies != null else -1
 	var open_c: Dictionary = loop.open_contract()
 	var debt: int = (controller.doomsday.principal_debt + controller.doomsday.accrued_burn + controller.doomsday.accrued_interest) if controller.doomsday != null else 0
+	var sd: ShortDesk = controller.short_desk
+	var sd_pos_cnt: int = sd.positions.size() if sd != null else -1
+	var sd_seq: int = sd.next_seq if sd != null else 0
+	var sd_done: int = (sd.covered_count + sd.liquidated_count) if sd != null else 0
+	var active_baron_id: String = controller.world.baron_at(hud.active_station) if controller.world != null else ""
+	var abs_state: BaronState = controller.world.state(active_baron_id) if (controller.world != null and active_baron_id != "") else null
+	var dock_baron_id: String = controller.world.baron_at(controller.docked_at) if (controller.world != null and controller.docked_at != "" and controller.docked_at != hud.active_station) else ""
+	var dbs_state: BaronState = controller.world.state(dock_baron_id) if (controller.world != null and dock_baron_id != "") else null
 	return [
 		controller.get_instance_id(),
 		controller.get_current_round(),
@@ -1040,6 +1056,25 @@ func card_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, onb
 		rescue_dep,
 		policy_cnt,
 		open_c.size(),
+		sd_pos_cnt,
+		sd_seq,
+		sd_done,
+		f.order_qty if f != null else 0,
+		hud.get_market_version(),
+		active_baron_id,
+		abs_state.holder if abs_state != null else "",
+		abs_state.strain if abs_state != null else 0,
+		abs_state.treasury_cr if abs_state != null else 0,
+		abs_state.treasury_shares if abs_state != null else 0,
+		abs_state.margin_debt_cr if abs_state != null else 0,
+		abs_state.scratch.size() if abs_state != null else 0,
+		dock_baron_id,
+		dbs_state.holder if dbs_state != null else "",
+		dbs_state.treasury_cr if dbs_state != null else 0,
+		dbs_state.treasury_shares if dbs_state != null else 0,
+		dbs_state.scratch.size() if dbs_state != null else 0,
+		loop.map_action_cursor if loop.tab == M0Loop.Tab.MAP else -1,
+		controller.sovereign != null and controller.sovereign.is_active(),
 	]
 
 
@@ -1216,7 +1251,7 @@ func board_fast_key(controller: RunController, hud: OrbitalHUD, loop: M0Loop, te
 	]
 
 
-func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, ticker_panel: Panel, map_label: Label, text_scale: float) -> void:
+func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, ticker_panel: Panel, map_label: Label, text_scale: float) -> bool:
 	var park_sig: Array = [
 		ticker_panel.position.y if ticker_panel != null else 0.0,
 		map_label.position.y if map_label != null else 0.0,
@@ -1227,7 +1262,7 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 		if park_sig != _board_park_sig:
 			_board_park_sig = park_sig
 			park_below_map_status(market_modal, ticker_panel, map_label)
-		return
+		return false
 	_board_dirty = false
 	_board_fast_key_cache = fast_key
 	_board_eval_count += 1
@@ -1293,7 +1328,7 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 		if park_sig != _board_park_sig:
 			_board_park_sig = park_sig
 			park_below_map_status(market_modal, ticker_panel, map_label)
-		return
+		return false
 	var p: Panel = market_modal
 	var b: Dictionary = board
 	var tight: bool = text_scale > 1.0
@@ -1470,6 +1505,7 @@ func refresh_board(controller: RunController, hud: OrbitalHUD, loop: M0Loop, tic
 	_board_park_sig = park_sig
 	park_below_map_status(p, ticker_panel, map_label)
 	update_market_highlight()
+	return true
 
 
 func update_market_highlight() -> void:

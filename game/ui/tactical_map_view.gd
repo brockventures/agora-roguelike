@@ -397,8 +397,18 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 		return
 	var round_num: int = controller.get_current_round() if controller != null else 0
 	var center: Vector2 = map_center()
-	var sig: Array = map_state_sig(round_num, controller, hud, market_modal, fleet_panel, ticker_panel, text_scale)
-	var layout: Dictionary = _map_layout_cache if (not _map_layout_cache.is_empty() and sig == _map_layout_sig) else map_layout(round_num, controller, tactical_map, market_modal, fleet_panel, ticker_panel, text_scale)
+	var layout: Dictionary
+	if not _map_layout_cache.is_empty() and not map_dirty:
+		layout = _map_layout_cache
+	else:
+		var sig: Array = map_state_sig(round_num, controller, hud, market_modal, fleet_panel, ticker_panel, text_scale)
+		if not _map_layout_cache.is_empty() and sig == _map_layout_sig:
+			layout = _map_layout_cache
+		else:
+			layout = map_layout(round_num, controller, tactical_map, market_modal, fleet_panel, ticker_panel, text_scale)
+			_map_layout_sig = sig
+			_map_layout_cache = layout
+			map_dirty = false
 	var discs: Dictionary = layout["discs"]
 	var texts: Dictionary = layout["texts"]
 	var offsets: Dictionary = layout["offsets"]

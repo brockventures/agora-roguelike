@@ -1119,6 +1119,26 @@ func snapshot() -> Dictionary:
 func assess() -> Dictionary:
 	return Chapter11.assess(snapshot(), haircut_bps())
 
+## Lightweight Chapter 11 insolvency check avoiding snapshot()'s cargo/ships deep copies (#282).
+## Matches bool(assess().get("insolvent", false)) using exact integer truncation order.
+func is_insolvent_fast() -> bool:
+	var hb: int = haircut_bps()
+	var liq_cr: int = maxi(0, cr)
+	var cargo_value: int = 0
+	for commodity in cargo:
+		cargo_value += Piracy.cargo_value(str(commodity), int(cargo[commodity])) * hb / 10000
+	var ship_value: int = 0
+	for ship in ships:
+		if ship is Dictionary:
+			ship_value += maxi(0, int(ship.get("hull_value_cr", 0))) * hb / 10000
+	var short_eq: int = short_desk.equity_value() if (short_desk != null and short_desk.has_open()) else 0
+	var principal: int = maxi(0, doomsday.principal_debt) if doomsday != null else 0
+	var accrued_int: int = maxi(0, doomsday.accrued_interest) if doomsday != null else 0
+	var accrued_brn: int = maxi(0, doomsday.accrued_burn) if doomsday != null else 0
+	var total_debt: int = principal + accrued_int + accrued_brn + maxi(0, -short_eq)
+	var liquidation_value: int = liq_cr + cargo_value + ship_value + maxi(0, short_eq)
+	return total_debt > liquidation_value
+
 func _would_bankrupt(next_cr: int, extra_snap: Dictionary = {}) -> bool:
 	var snap: Dictionary = snapshot()
 	snap["cr"] = next_cr

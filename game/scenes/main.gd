@@ -189,6 +189,16 @@ var resolution_focus_bar: ColorRect:
 var focus_frames: Dictionary = {}
 ## Cached panel-local hit rects for desktop mouse interaction.
 var _hit_rects: Dictionary = {}
+var _hit_rects_dirty: bool = true
+var _hit_rects_build_count: int = 0
+var _ui_dirty: bool = true
+var _last_process_paused: bool = false
+var _last_process_modal_open: bool = false
+var _last_process_settings_open: bool = false
+var _last_process_onb_hold: String = ""
+var _last_process_pulse_active: bool = false
+var _last_process_toast_count: int = 0
+var _refresh_readouts_count: int = 0
 
 ## Fixed seed for tests and replays: start_new_run() with no argument uses it, so
 ## headless callers stay deterministic. A real new game does NOT: _ready() asks
@@ -321,6 +331,7 @@ func _on_settings_closed() -> void:
 		loop._held.clear()
 	if hud != null and hud.gamepad_focus != null:
 		hud.gamepad_focus.end_qty_hold()
+	_mark_ui_dirty()
 
 
 func _ready() -> void:
@@ -358,16 +369,30 @@ func _process(delta: float) -> void:
 	# Toasts age on UI time alone (a modal, the settings screen or a pause does not hold them).
 	# A toast waits (neither drawn nor aged) while a modal owns the screen, so it never
 	# covers the dialog and is still there when the dialog closes.
+	var toast_changed: bool = false
 	if not modal_open:
-		toasts.advance(delta)
+		toast_changed = toasts.advance(delta)
 	_onb_update()
+	var pulse_active: bool = round_pulse_timer > 0.0
+	var pulse_transition: bool = pulse_active != _last_process_pulse_active
+	var modal_transition: bool = (modal_open != _last_process_modal_open) or (settings_open != _last_process_settings_open) or (_onb_hold != _last_process_onb_hold) or (paused != _last_process_paused)
+	var toast_animating: bool = false
+	if not modal_open:
+		for t in toasts.toasts:
+			if float(t["age"]) < ToastTray.ANIM_SECONDS:
+				toast_animating = true
+				break
+	var toast_transition: bool = toast_changed or toast_animating or (toasts.toasts.size() != _last_process_toast_count)
+	var needs_paused_refresh: bool = _ui_dirty or modal_transition or toast_transition or pulse_transition
 	# The settings screen freezes the sim, as an overlay would.
 	if settings_open:
-		_refresh_readouts(true)
+		if needs_paused_refresh:
+			_refresh_readouts(true)
 		return
 	# A tutorial hold freezes it the same way (never through the SimClock).
 	if _onb_hold != "":
-		_refresh_readouts(true)
+		if needs_paused_refresh:
+			_refresh_readouts(true)
 		return
 	# A wake-sized raw delta must not drive the ticker or anything else either.
 	if SimClock.is_wake_delta(delta):
@@ -375,7 +400,9 @@ func _process(delta: float) -> void:
 		_refresh_readouts(true)
 		return
 	loop.advance(delta)
-	if not settings.reduced_motion and not modal_open and not paused:
+	if paused and not needs_paused_refresh:
+		return
+	if not settings.reduced_motion and not modal_open and not paused and not settings_open and _onb_hold == "":
 		_scroll_t += delta
 		if hud != null:
 			hud.advance_ticker(delta)
@@ -450,10 +477,15 @@ func handle_input(event: InputEvent) -> bool:
 							tactile_audio.play_sfx(TactileAudio.KEY_CLICK_DOWN)
 					else:
 						settings_menu.close()
+					_mark_ui_dirty()
 					return true
 				if settings_view != null and settings_view.handle_mouse_event(event):
+					_mark_ui_dirty()
 					return true
-			return settings_menu.handle_event(event)
+			var set_handled: bool = settings_menu.handle_event(event)
+			if set_handled:
+				_mark_ui_dirty()
+			return set_handled
 		if InputMap.has_action(InputRemap.ACT_SETTINGS) and event.is_action_pressed(InputRemap.ACT_SETTINGS) and not event.is_echo():
 			_suppress_submit_release = false
 			if loop != null:
@@ -461,6 +493,7 @@ func handle_input(event: InputEvent) -> bool:
 			if hud != null and hud.gamepad_focus != null:
 				hud.gamepad_focus.end_qty_hold()
 			settings_menu.open()
+			_mark_ui_dirty()
 			return true
 		if loop != null and loop.tab == M0Loop.Tab.MAP and loop.overlay_state == M0Loop.OVERLAY_NONE and not _modal_has_focus() and _onb_hold == "":
 			if event is InputEventKey and event.is_pressed() and not event.is_echo() and InputRemap.key_code_of(event as InputEventKey) == KEY_ESCAPE:
@@ -469,6 +502,7 @@ func handle_input(event: InputEvent) -> bool:
 				if hud != null and hud.gamepad_focus != null:
 					hud.gamepad_focus.end_qty_hold()
 				settings_menu.open()
+				_mark_ui_dirty()
 				return true
 	if event is InputEventMouseButton and event.is_pressed() and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_RIGHT:
 		if _onb_hold == "" and loop != null:
@@ -500,12 +534,14 @@ func handle_input(event: InputEvent) -> bool:
 			# cannot submit an order or depart.
 			_onb_hold = ""
 			_suppress_submit_release = true
+			_mark_ui_dirty()
 			return true
 		if _onb_hold != "" and event is InputEventMouseButton and event.is_pressed():
 			var mb_onb := event as InputEventMouseButton
 			if mb_onb.button_index == MOUSE_BUTTON_LEFT and card_panel != null and card_panel.visible:
 				if Rect2(Vector2.ZERO, card_panel.size).has_point(_panel_local_pos(card_panel, mb_onb.position)):
 					_onb_hold = ""
+					_mark_ui_dirty()
 					return true
 	if not _modal_has_focus() and _onb_hold == "" and loop != null and hud != null and hud.gamepad_focus != null and event is InputEventMouseButton and event.is_pressed():
 		var mb_w := event as InputEventMouseButton
@@ -564,6 +600,8 @@ func _map_model_point(panel_pos: Vector2) -> Vector2:
 
 
 func _cache_desktop_hit_rects() -> void:
+	_hit_rects_dirty = false
+	_hit_rects_build_count += 1
 	_hit_rects.clear()
 	if chrome_view != null and not chrome_view.hdr.is_empty():
 		var tab_rects: Array = []
@@ -633,13 +671,12 @@ func _cache_desktop_hit_rects() -> void:
 			_hit_rects["ticket_qty_dec"] = Rect2(qty_v.position, Vector2(half_w, qty_v.size.y))
 			_hit_rects["ticket_qty_inc"] = Rect2(Vector2(qty_v.position.x + half_w, qty_v.position.y), Vector2(qty_v.size.x - half_w, qty_v.size.y))
 		var pr_hits: Array = []
-		var pr_data: Array = prompts()
+		var pr_actions: Array = _ticket.get("prompt_actions", []) as Array
 		var pr_nodes: Array = _ticket.get("prompts", []) as Array
-		for i in mini(pr_nodes.size(), pr_data.size()):
+		for i in mini(pr_nodes.size(), pr_actions.size()):
 			var host: Control = pr_nodes[i] as Control
 			if host != null and host.visible:
-				var pad_btn: String = str(pr_data[i][0])
-				var act: String = M0Loop.ACT_SPEED if (pad_btn == Loc.t("HUD_PAD_Y") or pad_btn == InputRemap.prompt_label(M0Loop.ACT_SPEED)) else _action_for_pad_glyph(pad_btn)
+				var act: String = str(pr_actions[i])
 				if act != "":
 					pr_hits.append({"rect": Rect2(host.position, host.size), "action": act})
 		_hit_rects["ticket_prompts"] = pr_hits
@@ -933,6 +970,8 @@ func _on_run_restarted(rc: RunController) -> void:
 var _card_depth_sig: Array = []
 
 func _mark_ui_dirty(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void:
+	_ui_dirty = true
+	_hit_rects_dirty = true
 	_card_dirty = true
 	_card_depth_sig = []
 	_focus_frames_dirty = true
@@ -1860,7 +1899,8 @@ func _ladder_fast_key() -> Array:
 
 
 func _refresh_ladder() -> void:
-	trading_deck_view.refresh_ladder(controller, hud, loop, _modal_has_focus(), settings.text_scale)
+	if trading_deck_view.refresh_ladder(controller, hud, loop, _modal_has_focus(), settings.text_scale):
+		_hit_rects_dirty = true
 
 
 func _update_ladder_focus() -> void:
@@ -1904,7 +1944,8 @@ func _ticket_fast_key() -> Array:
 
 
 func _refresh_ticket() -> void:
-	trading_deck_view.refresh_ticket(controller, hud, loop, _onb_hold, settings.text_scale)
+	if trading_deck_view.refresh_ticket(controller, hud, loop, _onb_hold, settings.text_scale):
+		_hit_rects_dirty = true
 	if _modal_has_focus() and _ticket.has("prompts"):
 		for host in (_ticket["prompts"] as Array):
 			(host as Control).visible = false
@@ -2036,6 +2077,8 @@ func _card_fast_key() -> Array:
 
 
 func _refresh_card() -> void:
+	if trading_deck_view.card_is_clean(controller, hud, loop, onboarding, _onb_hold, _onb_shown.size(), _modal_has_focus(), settings.text_scale):
+		return
 	var depth_sig: Array = []
 	if loop != null and hud != null:
 		var sd_c: Dictionary = loop.short_desk_state()
@@ -2055,8 +2098,6 @@ func _refresh_card() -> void:
 			loop.map_action_cursor if loop.tab == M0Loop.Tab.MAP else -1,
 			ma_sig,
 		]
-	if depth_sig == _card_depth_sig and trading_deck_view.card_is_clean(controller, hud, loop, onboarding, _onb_hold, _onb_shown.size(), _modal_has_focus(), settings.text_scale):
-		return
 	if depth_sig != _card_depth_sig:
 		_card_dirty = true
 	_card_depth_sig = depth_sig
@@ -2096,7 +2137,8 @@ func _board_fast_key() -> Array:
 
 
 func _refresh_board() -> void:
-	trading_deck_view.refresh_board(controller, hud, loop, ticker_panel, map_label, settings.text_scale)
+	if trading_deck_view.refresh_board(controller, hud, loop, ticker_panel, map_label, settings.text_scale):
+		_hit_rects_dirty = true
 
 
 func _park_below_map_status(p: Panel) -> void:
@@ -2558,15 +2600,23 @@ func _draw_map() -> void:
 func _refresh_readouts(from_process: bool = false) -> void:
 	if wordmark_label == null or hud == null or loop == null:
 		return
+	_refresh_readouts_count += 1
 	if not from_process:
 		_card_dirty = true
 		_ladder_dirty = true
 		_ticket_dirty = true
 		_board_dirty = true
+		_hit_rects_dirty = true
 	_sync_station_ambient()
+	var header_sig_before: Variant = chrome_view._sig.get("header", null) if chrome_view != null else null
 	_refresh_header()
+	if chrome_view != null and chrome_view._sig.get("header", null) != header_sig_before:
+		_hit_rects_dirty = true
 	var overlay_none: bool = loop.overlay_state == M0Loop.OVERLAY_NONE
+	var prev_market_vis: bool = market_modal.visible
 	market_modal.visible = hud.is_trading_overlay_open() and overlay_none
+	if market_modal.visible != prev_market_vis:
+		_hit_rects_dirty = true
 	var sleeping: bool = loop.sleep_pause_active and controller.sim_clock.paused
 	fleet_panel.visible = loop.tab == M0Loop.Tab.FLEET and overlay_none and not market_modal.visible and not sleeping
 	map_label.visible = not market_modal.visible and not fleet_panel.visible
@@ -2600,7 +2650,15 @@ func _refresh_readouts(from_process: bool = false) -> void:
 	_apply_focus_boil()
 	_update_scrollers()
 	_refresh_map_layout()
-	_cache_desktop_hit_rects()
+	if _hit_rects_dirty:
+		_cache_desktop_hit_rects()
+	_ui_dirty = false
+	_last_process_paused = controller != null and controller.sim_clock != null and controller.sim_clock.paused
+	_last_process_modal_open = _modal_has_focus()
+	_last_process_settings_open = settings_menu != null and settings_menu.is_open
+	_last_process_onb_hold = _onb_hold
+	_last_process_pulse_active = round_pulse_timer > 0.0
+	_last_process_toast_count = toasts.toasts.size()
 
 
 var _last_paused_speed_sig: Array = []

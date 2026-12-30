@@ -1773,3 +1773,159 @@ func test_dummy_physics_subviewport_snap_fbo_shrink_and_imports() -> String:
 
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
 
+
+func test_hit_rect_gating_paused_process_sleep_insolvent_fast_and_map_cache() -> String:
+	Loc.set_locale(Loc.LOCALE_EN)
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: Variant = packed.instantiate()
+	var rc := RunController.new(null, 84)
+	rc.world = Barons.for_new_run()
+	rc.attach_short_desk()
+	main.initialize_systems(rc)
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.loop.set_tab(M0Loop.Tab.MARKET)
+	main.hud.set_station("mars")
+	main.hud.set_commodity("ORE")
+	main.settings.reduced_motion = false
+	main.hud.post_headline("LONG ".repeat(60), "MARKET", "INFO")
+	main._refresh_readouts()
+	var bad: Array[String] = []
+
+	# 1. Idle _refresh_readouts(true) gates _cache_desktop_hit_rects(); explicit _refresh_readouts() and mouse clicks update it.
+	var hb0: int = main._hit_rects_build_count
+	for _i in 4:
+		main._refresh_readouts(true)
+	if main._hit_rects_build_count != hb0:
+		bad.append("idle _refresh_readouts(true) rebuilt _hit_rects (%d -> %d)" % [hb0, main._hit_rects_build_count])
+	main._refresh_readouts()
+	if main._hit_rects_build_count != hb0 + 1:
+		bad.append("explicit _refresh_readouts() did not rebuild _hit_rects (%d -> %d)" % [hb0, main._hit_rects_build_count])
+	var hb_pre_click: int = main._hit_rects_build_count
+	var tab_rects: Array = main._hit_rects.get("header_tabs", []) as Array
+	if not tab_rects.is_empty():
+		main.handle_input(_left_click(main.header_panel.position + (tab_rects[M0Loop.Tab.MARKET] as Rect2).get_center()))
+		if main._hit_rects_build_count != hb_pre_click + 1:
+			bad.append("mouse click did not refresh _hit_rects (%d -> %d)" % [hb_pre_click, main._hit_rects_build_count])
+	if not main._ticket.has("prompt_actions") or (main._ticket["prompt_actions"] as Array).is_empty():
+		bad.append("TradingDeckView.refresh_ticket() did not cache ticket['prompt_actions']")
+
+	# 2. Paused _process stops _scroll_t, ticker advance, _refresh_readouts(true), and _hit_rects churn.
+	main.toasts.clear()
+	main.round_pulse_timer = 0.0
+	rc.sim_clock.set_paused(true)
+	main._refresh_readouts()
+	var ref_paused_0: int = main._refresh_readouts_count
+	var hb_paused_0: int = main._hit_rects_build_count
+	var scroll_paused_0: float = main._scroll_t
+	var ticker_pos_0: float = main.ticker_labels[0].position.x
+	for _i in 5:
+		main._process(0.05)
+	if main._refresh_readouts_count != ref_paused_0:
+		bad.append("paused steady-state _process called _refresh_readouts (%d -> %d)" % [ref_paused_0, main._refresh_readouts_count])
+	if main._hit_rects_build_count != hb_paused_0:
+		bad.append("paused steady-state _process rebuilt _hit_rects (%d -> %d)" % [hb_paused_0, main._hit_rects_build_count])
+	if main._scroll_t != scroll_paused_0 or main.ticker_labels[0].position.x != ticker_pos_0:
+		bad.append("paused _process advanced _scroll_t or ticker")
+
+	# _mark_ui_dirty() wakes one refresh while paused.
+	main._mark_ui_dirty()
+	main._process(0.016)
+	if main._refresh_readouts_count != ref_paused_0 + 1:
+		bad.append("paused _process skipped refresh after _mark_ui_dirty() (%d -> %d)" % [ref_paused_0, main._refresh_readouts_count])
+
+	# settings_open and _onb_hold also freeze _scroll_t and skip steady-state refreshes.
+	rc.sim_clock.set_paused(false)
+	main.settings_menu.open()
+	main._process(0.016)
+	var ref_set_0: int = main._refresh_readouts_count
+	var sc_set_0: float = main._scroll_t
+	main._process(0.05)
+	main._process(0.05)
+	if main._refresh_readouts_count != ref_set_0 or main._scroll_t != sc_set_0:
+		bad.append("settings_open steady-state _process churned (ref %d->%d, scroll %.3f->%.3f)" % [ref_set_0, main._refresh_readouts_count, sc_set_0, main._scroll_t])
+	main.settings_menu.close()
+
+	main._onb_hold = "tabs"
+	main._process(0.016)
+	var ref_onb_0: int = main._refresh_readouts_count
+	var sc_onb_0: float = main._scroll_t
+	main._process(0.05)
+	main._process(0.05)
+	if main._refresh_readouts_count != ref_onb_0 or main._scroll_t != sc_onb_0:
+		bad.append("_onb_hold steady-state _process churned (ref %d->%d, scroll %.3f->%.3f)" % [ref_onb_0, main._refresh_readouts_count, sc_onb_0, main._scroll_t])
+	main._onb_hold = ""
+
+	# 3. RunController.is_insolvent_fast() matches assess()["insolvent"] across solvent, exact boundary, cargo/ships, haircut, and short_desk cases.
+	var chk := RunController.new(null, 99, DoomsdayClock.new(36000, 0, 0, 0), {}, 30)
+	chk.attach_short_desk()
+	chk.cr = 1000
+	chk.cargo = {"ORE": 10, "FOOD": 5}
+	chk.ships = [{"id": "h0", "hull_value_cr": 2000}]
+	chk.doomsday.principal_debt = 0
+	chk.doomsday.accrued_interest = 0
+	chk.doomsday.accrued_burn = 0
+	if chk.is_insolvent_fast() != bool(chk.assess().get("insolvent", false)):
+		bad.append("is_insolvent_fast mismatch when solvent")
+	var base_liq: int = int(chk.assess()["liquidation_value"])
+	chk.doomsday.principal_debt = base_liq
+	if chk.is_insolvent_fast() != false or bool(chk.assess().get("insolvent", false)) != false:
+		bad.append("is_insolvent_fast mismatch at exact boundary (debt == liq)")
+	chk.doomsday.principal_debt = base_liq + 1
+	if chk.is_insolvent_fast() != true or bool(chk.assess().get("insolvent", false)) != true:
+		bad.append("is_insolvent_fast mismatch at boundary + 1")
+	# Positive short equity makes corp solvent again; negative short equity pushes insolvent.
+	chk.short_desk.positions = [{"id": "sh_1", "commodity": "ORE", "qty": 10, "entry_price": 200, "last_mark_price": 150, "collateral_cr": 600}]
+	if chk.is_insolvent_fast() != bool(chk.assess().get("insolvent", false)):
+		bad.append("is_insolvent_fast mismatch with profitable short position")
+	chk.doomsday.principal_debt = base_liq
+	chk.short_desk.positions = [{"id": "sh_1", "commodity": "ORE", "qty": 10, "entry_price": 100, "last_mark_price": 300, "collateral_cr": 300}]
+	if chk.is_insolvent_fast() != bool(chk.assess().get("insolvent", false)):
+		bad.append("is_insolvent_fast mismatch with deeply negative short equity")
+	# Haircut modifier changes liquidation value.
+	chk.short_desk.positions = []
+	chk.apply_modifiers({"liquidation_haircut_bps": {"add": 2000, "mul_bps": 10000}})
+	chk.doomsday.principal_debt = int(chk.assess()["liquidation_value"])
+	if chk.is_insolvent_fast() != bool(chk.assess().get("insolvent", false)):
+		bad.append("is_insolvent_fast mismatch with custom haircut_bps at boundary")
+	chk.doomsday.principal_debt += 1
+	if chk.is_insolvent_fast() != bool(chk.assess().get("insolvent", false)):
+		bad.append("is_insolvent_fast mismatch with custom haircut_bps past boundary")
+
+	# 4. Source guards: draw_map() reuses _map_layout_cache before map_state_sig(), _refresh_card() checks card_is_clean() first, and prompts()/ticket_fast_key() use is_insolvent_fast().
+	var map_src: String = FileAccess.get_file_as_string("res://ui/tactical_map_view.gd")
+	var dm_idx: int = map_src.find("func draw_map(")
+	var dm_end: int = map_src.find("\nfunc ", dm_idx + 1)
+	var dm_body: String = map_src.substr(dm_idx, dm_end - dm_idx) if dm_idx >= 0 else ""
+	var cache_pos: int = dm_body.find("if not _map_layout_cache.is_empty() and not map_dirty:")
+	var sig_pos: int = dm_body.find("map_state_sig(")
+	if cache_pos < 0 or (sig_pos >= 0 and sig_pos < cache_pos):
+		bad.append("draw_map() does not reuse _map_layout_cache before calling map_state_sig()")
+
+	var main_src: String = FileAccess.get_file_as_string(MAIN_SCRIPT_PATH)
+	var rc_idx: int = main_src.find("func _refresh_card(")
+	var rc_end: int = main_src.find("\nfunc ", rc_idx + 1)
+	var rc_body: String = main_src.substr(rc_idx, rc_end - rc_idx) if rc_idx >= 0 else ""
+	var clean_pos: int = rc_body.find("card_is_clean(")
+	var sd_pos: int = rc_body.find("short_desk_state(")
+	var cp_pos: int = rc_body.find("baron_counterplay_state(")
+	var ma_pos: int = rc_body.find("map_context_actions(")
+	if clean_pos < 0 or clean_pos > sd_pos or clean_pos > cp_pos or clean_pos > ma_pos:
+		bad.append("_refresh_card() must check card_is_clean() before short_desk_state/baron_counterplay_state/map_context_actions")
+	var hr_idx: int = main_src.find("func _cache_desktop_hit_rects(")
+	var hr_end: int = main_src.find("\nfunc ", hr_idx + 1)
+	var hr_body: String = main_src.substr(hr_idx, hr_end - hr_idx) if hr_idx >= 0 else ""
+	if hr_body.contains("prompts(") or not hr_body.contains("prompt_actions"):
+		bad.append("_cache_desktop_hit_rects() must read cached prompt_actions instead of calling prompts()")
+
+	var tdv_src: String = FileAccess.get_file_as_string("res://ui/trading_deck_view.gd")
+	for fn_name in ["func prompts(", "func ticket_fast_key("]:
+		var f_idx: int = tdv_src.find(fn_name)
+		var f_end: int = tdv_src.find("\nfunc ", f_idx + 1)
+		var f_body: String = tdv_src.substr(f_idx, f_end - f_idx) if f_idx >= 0 else ""
+		if f_body.contains(".assess(") or not f_body.contains("is_insolvent_fast()"):
+			bad.append("%s must use is_insolvent_fast() instead of assess()" % fn_name)
+
+	main.free()
+	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
