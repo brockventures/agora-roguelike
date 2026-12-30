@@ -787,3 +787,42 @@ func test_pad_glyph_clears_border_at_130_pseudo() -> String:
 			break
 	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok" if err == "" else err
+
+
+func test_w20_wcag_contrast_and_hot_path_micro_opts() -> String:
+	# 1. HudTheme.luminance() uses static helper instead of per-call closure lambda.
+	var theme_src: String = FileAccess.get_file_as_string("res://ui/hud_theme.gd")
+	if not theme_src.contains("static func _srgb_to_linear(") or theme_src.contains("var f := func("):
+		return "HudTheme.luminance() must use static _srgb_to_linear() without closure lambda"
+	if absf(HudTheme.contrast(HudTheme.INK, HudTheme.PAPER_DEEP) - 9.55) > 0.1:
+		return "HudTheme.contrast(INK, PAPER_DEEP) drifted: %.2f" % HudTheme.contrast(HudTheme.INK, HudTheme.PAPER_DEEP)
+
+	# 2. HudKit.Plate._draw() fast-paths circles and enables antialiased pill caps.
+	var kit_src: String = FileAccess.get_file_as_string("res://ui/hud_kit.gd")
+	if not kit_src.contains("if half <= 0.01:") or not kit_src.contains("draw_circle(c, rad, edge, true, -1.0, true)"):
+		return "HudKit.Plate._draw() missing circle fast-path with antialiased=true"
+
+	# 3. Toast styles clear 4.5:1 on BONE.
+	var rej: Array = HudChromeView.toast_kind_style(ToastTray.KIND_REJECTED)
+	var info: Array = HudChromeView.toast_kind_style(ToastTray.KIND_INFO)
+	if rej[1] != HudTheme.RUST_DARK or HudTheme.contrast(rej[2], rej[1]) < HudTheme.MIN_TEXT_CONTRAST:
+		return "Toast KIND_REJECTED style %s fails WCAG 4.5:1" % str(rej)
+	if info[1] != HudTheme.TEAL_DARK or HudTheme.contrast(info[2], info[1]) < HudTheme.MIN_TEXT_CONTRAST:
+		return "Toast KIND_INFO style %s fails WCAG 4.5:1" % str(info)
+
+	# 4. TitleMenuView pressed button fill clears 4.5:1 with INK text.
+	if TitleMenuView.BUTTON_PRESSED_FILL != HudTheme.PAPER_DEEP or HudTheme.contrast(HudTheme.INK, TitleMenuView.BUTTON_PRESSED_FILL) < HudTheme.MIN_TEXT_CONTRAST:
+		return "TitleMenuView.BUTTON_PRESSED_FILL must be PAPER_DEEP with >=4.5:1 INK contrast"
+
+	# 5. RouteCard belt tag uses RUST_DARK and Map beacon pulse ring uses RUST_DARK.
+	var rc_src: String = FileAccess.get_file_as_string("res://ui/route_card_view.gd")
+	if not rc_src.contains("set_tag(belt, tr(\"MAP_CARD_BELT\") % toll, HudTheme.RUST_DARK, HudTheme.BONE"):
+		return "RouteCard belt tag must use HudTheme.RUST_DARK fill"
+	var map_src: String = FileAccess.get_file_as_string("res://ui/tactical_map_view.gd")
+	if map_src.contains("Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, beacon_a)") or map_src.contains("Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, ship_a)"):
+		return "Map beacon pulse ring must use HudTheme.RUST_DARK instead of OCHRE"
+	if not map_src.contains("Color(HudTheme.RUST_DARK.r, HudTheme.RUST_DARK.g, HudTheme.RUST_DARK.b, beacon_a)"):
+		return "Map docked beacon pulse ring missing HudTheme.RUST_DARK"
+	if not map_src.contains("Color(HudTheme.RUST_DARK.r, HudTheme.RUST_DARK.g, HudTheme.RUST_DARK.b, ship_a)"):
+		return "Map transit beacon pulse ring missing HudTheme.RUST_DARK"
+	return "ok"

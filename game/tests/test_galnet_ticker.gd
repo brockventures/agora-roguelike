@@ -242,3 +242,29 @@ func test_galnet_ticker_standalone_contract() -> String:
 	if int(reset_snap["headlines_count"]) != 3 or int(reset_snap["headline_seq"]) != 3 or int(reset_snap["clocks_count"]) != 0:
 		return "standalone GalnetTicker.reset() mismatch: %s" % str(reset_snap)
 	return "ok"
+
+
+func test_ticker_marquee_quantizes_at_12fps_and_resets_position() -> String:
+	var scene = load("res://scenes/main.tscn").instantiate()
+	scene.initialize_systems(RunController.new(null, 84))
+	scene._resolve_child_nodes()
+	scene._build_readouts()
+	scene.hud.post_headline("LONG ".repeat(120), "MARKET", "INFO")
+	var seq: int = int(scene.hud.galnet_headlines[0]["seq"])
+	scene.hud._ticker_clock[seq] = OrbitalHUD.TICKER_DWELL_SECONDS + HudMotion.STEP_S * 2.1
+	scene._refresh_readouts()
+	var x_a: float = scene.ticker_labels[0].position.x
+	scene.hud._ticker_clock[seq] = OrbitalHUD.TICKER_DWELL_SECONDS + HudMotion.STEP_S * 2.9
+	scene._refresh_readouts()
+	var x_b: float = scene.ticker_labels[0].position.x
+	scene.hud._ticker_clock[seq] = OrbitalHUD.TICKER_DWELL_SECONDS + HudMotion.STEP_S * 3.1
+	scene._refresh_readouts()
+	var x_c: float = scene.ticker_labels[0].position.x
+	scene.chrome_view.reset_marquee_positions()
+	var x_reset: float = scene.ticker_labels[0].position.x
+	scene.free()
+	if not is_equal_approx(x_a, x_b) or is_equal_approx(x_b, x_c):
+		return "ticker marquee did not quantize to 12 FPS (x_a=%.3f x_b=%.3f x_c=%.3f)" % [x_a, x_b, x_c]
+	if x_reset != 0.0:
+		return "reset_marquee_positions() did not snap ticker label back to 0.0 (got %.3f)" % x_reset
+	return "ok"

@@ -147,9 +147,12 @@ static func style_panel(p: Panel, variation: String) -> void:
 
 ## WCAG relative luminance and contrast ratio, shared by the tests and any caller that
 ## wants to check a pair of palette colours.
+static func _srgb_to_linear(v: float) -> float:
+	return v / 12.92 if v <= 0.03928 else pow((v + 0.055) / 1.055, 2.4)
+
+
 static func luminance(c: Color) -> float:
-	var f := func(v: float) -> float: return v / 12.92 if v <= 0.03928 else pow((v + 0.055) / 1.055, 2.4)
-	return 0.2126 * f.call(c.r) + 0.7152 * f.call(c.g) + 0.0722 * f.call(c.b)
+	return 0.2126 * _srgb_to_linear(c.r) + 0.7152 * _srgb_to_linear(c.g) + 0.0722 * _srgb_to_linear(c.b)
 
 
 static func contrast(a: Color, b: Color) -> float:

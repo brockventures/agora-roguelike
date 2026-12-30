@@ -70,6 +70,11 @@ var _orbit_plane_polys: Array[PackedVector2Array] = []
 var _orbit_plane_colors: Array[Color] = []
 var _orbit_plane_build_count: int = 0
 
+var _wake_cache: Dictionary = {}
+var _wake_build_count: int = 0
+var _dashed_ring_cache: Dictionary = {}
+var _dashed_ring_build_count: int = 0
+
 var _map_layout_cache: Dictionary = {}
 var _map_layout_sig: Array = []
 var _map_last_ring_march: float = -1.0
@@ -151,25 +156,40 @@ func map_center() -> Vector2:
 
 ## An orbit around the Sun (a circle of the model, an ellipse on screen) as a wake behind the
 ## body at panel point `body`: see draw_wake.
-func draw_orbit(radius: float, color: Color, body: Vector2, active: bool = false) -> void:
-	draw_wake(map_center(), Vector2(radius * HudLayout.MAP_STRETCH.x, radius * HudLayout.MAP_STRETCH.y), color, body, active)
+func draw_orbit(radius: float, color: Color, body: Vector2, active: bool = false, station_id: String = "") -> void:
+	draw_wake(map_center(), Vector2(radius * HudLayout.MAP_STRETCH.x, radius * HudLayout.MAP_STRETCH.y), color, body, active, station_id)
 
 
 ## One draw_polyline_colors call: the ellipse starts at the body at full alpha and runs backward
 ## around the orbit, alpha falling linearly to 0 as it returns to the body (no seam, no near/far
 ## split). Bodies move counter-clockwise on screen (the display angle theta grows with the
 ## round; screen point = c + (rx cos theta, -ry sin theta)), so the wake behind a body at theta0
-## runs theta0 - t * TAU for t from 0 to 1.
-func draw_wake(c: Vector2, radii: Vector2, color: Color, body: Vector2, active: bool) -> void:
-	var d: Vector2 = body - c
-	var theta0: float = atan2(-d.y / radii.y, d.x / radii.x)
-	var pts := PackedVector2Array()
-	var cols := PackedColorArray()
-	for i in MAP_WAKE_SEGMENTS + 1:
-		var t: float = float(i) / float(MAP_WAKE_SEGMENTS)
-		var th: float = theta0 - t * TAU
-		pts.append(c + Vector2(cos(th) * radii.x, -sin(th) * radii.y))
-		cols.append(Color(color, 1.0 - t))
+## runs theta0 - t * TAU for t from 0 to 1. Cached per station with pre-sized arrays.
+func draw_wake(c: Vector2, radii: Vector2, color: Color, body: Vector2, active: bool, station_id: String = "") -> void:
+	var key: Array = [body, active, color, c, radii]
+	var cache_slot: String = station_id if station_id != "" else "_anon_%d_%d" % [roundi(radii.x), roundi(radii.y)]
+	var cached: Dictionary = _wake_cache.get(cache_slot, {})
+	var pts: PackedVector2Array
+	var cols: PackedColorArray
+	if not cached.is_empty() and cached.get("key") == key:
+		pts = cached["pts"]
+		cols = cached["cols"]
+	else:
+		if not _wake_cache.has(cache_slot) and _wake_cache.size() > 16:
+			_wake_cache.clear()
+		var d: Vector2 = body - c
+		var theta0: float = atan2(-d.y / radii.y, d.x / radii.x)
+		pts = PackedVector2Array()
+		cols = PackedColorArray()
+		pts.resize(MAP_WAKE_SEGMENTS + 1)
+		cols.resize(MAP_WAKE_SEGMENTS + 1)
+		for i in MAP_WAKE_SEGMENTS + 1:
+			var t: float = float(i) / float(MAP_WAKE_SEGMENTS)
+			var th: float = theta0 - t * TAU
+			pts[i] = c + Vector2(cos(th) * radii.x, -sin(th) * radii.y)
+			cols[i] = Color(color, 1.0 - t)
+		_wake_cache[cache_slot] = {"key": key, "pts": pts, "cols": cols}
+		_wake_build_count += 1
 	map_panel.draw_polyline_colors(pts, cols, MAP_WAKE_ACTIVE_WIDTH if active else MAP_WAKE_WIDTH, true)
 
 
@@ -209,11 +229,7 @@ func map_depth(tactical_map: SolTacticalMap, p: Vector2) -> float:
 	return clampf((p.y - map_center().y) / half, -1.0, 1.0)
 
 
-## A dashed ring (the MapNode "docked" ring: 8 on, 6 off).
-## Strokes below WCAG 1.4.11 (3:1) against the paper ground receive a heavy INK
-## casing so the ring remains clearly readable on PAPER and PAPER_DEEP.
-## Batched into at most two draw_multiline() calls instead of per-dash draw_arc() loops.
-func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: float, march_px: float = 0.0) -> void:
+static func _build_dashed_ring_phase(radius: float, color: Color, march_px: float) -> Array:
 	const SUBDIVS: int = 5
 	var step: float = (8.0 + 6.0) / radius
 	var on: float = 8.0 / radius
@@ -232,25 +248,59 @@ func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: floa
 			if needs_casing:
 				var cs: float = maxf(0.0, seg_start - pad_a)
 				var ce: float = minf(TAU, seg_end + pad_a)
-				var prev_c := center + Vector2(cos(cs), sin(cs)) * radius
+				var prev_c := Vector2(cos(cs), sin(cs)) * radius
 				for k in range(1, SUBDIVS + 1):
 					var ang_c: float = lerpf(cs, ce, float(k) / float(SUBDIVS))
-					var nxt_c := center + Vector2(cos(ang_c), sin(ang_c)) * radius
+					var nxt_c := Vector2(cos(ang_c), sin(ang_c)) * radius
 					casing_pts.append(prev_c)
 					casing_pts.append(nxt_c)
 					prev_c = nxt_c
-			var prev := center + Vector2(cos(seg_start), sin(seg_start)) * radius
+			var prev := Vector2(cos(seg_start), sin(seg_start)) * radius
 			for k in range(1, SUBDIVS + 1):
 				var ang: float = lerpf(seg_start, seg_end, float(k) / float(SUBDIVS))
-				var nxt := center + Vector2(cos(ang), sin(ang)) * radius
+				var nxt := Vector2(cos(ang), sin(ang)) * radius
 				dash_pts.append(prev)
 				dash_pts.append(nxt)
 				prev = nxt
 		a += step
+	return [casing_pts, dash_pts]
+
+
+func _ensure_dashed_ring_cache(radius: float, color: Color) -> Array:
+	var key: Array = [radius, color]
+	if _dashed_ring_cache.has(key):
+		return _dashed_ring_cache[key]
+	if _dashed_ring_cache.size() > 16:
+		_dashed_ring_cache.clear()
+	var phases: Array = []
+	var phase_step: float = HudMotion.RING_MARCH_PX / float(HudMotion.RING_MARCH_DRAWINGS)
+	for p_idx in HudMotion.RING_MARCH_DRAWINGS:
+		phases.append(_build_dashed_ring_phase(radius, color, float(p_idx) * phase_step))
+	_dashed_ring_cache[key] = phases
+	_dashed_ring_build_count += 1
+	return phases
+
+
+## A dashed ring (the MapNode "docked" ring: 8 on, 6 off).
+## Strokes below WCAG 1.4.11 (3:1) against the paper ground receive a heavy INK
+## casing so the ring remains clearly readable on PAPER and PAPER_DEEP.
+## Origin-centered phase arrays are pre-baked once per (radius, color) and batched
+## into at most two draw_multiline() calls via draw_set_transform().
+func _draw_dashed_ring(center: Vector2, radius: float, color: Color, width: float, march_px: float = 0.0) -> void:
+	if radius <= 0.0:
+		return
+	var phases: Array = _ensure_dashed_ring_cache(radius, color)
+	var phase_step: float = HudMotion.RING_MARCH_PX / float(HudMotion.RING_MARCH_DRAWINGS)
+	var phase_idx: int = posmod(int(roundf(march_px / phase_step)), HudMotion.RING_MARCH_DRAWINGS) if phase_step > 0.0 else 0
+	var pair: Array = phases[phase_idx]
+	var casing_pts: PackedVector2Array = pair[0]
+	var dash_pts: PackedVector2Array = pair[1]
+	map_panel.draw_set_transform(center, 0.0, Vector2.ONE)
 	if not casing_pts.is_empty():
 		map_panel.draw_multiline(casing_pts, HudTheme.INK, width + 4.0, true)
 	if not dash_pts.is_empty():
 		map_panel.draw_multiline(dash_pts, color, width, true)
+	map_panel.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func map_label_offsets(discs: Dictionary, widths: Dictionary, font: Font, fs: int, placed: Array, ticker_panel: Panel, texts: Dictionary = {}, short_texts: Dictionary = {}, failed: Array = [], wrapped: Dictionary = {}, skip_labels: Dictionary = {}, docked: String = "") -> Dictionary:
@@ -312,6 +362,7 @@ func map_state_sig(round_num: int, controller: RunController, hud: OrbitalHUD, m
 		text_scale,
 		Palette.current(),
 		controller.ships.size() if controller != null else 0,
+		FleetView.archetype_of(controller.ships[0]) if (controller != null and not controller.ships.is_empty()) else "",
 	]
 
 
@@ -365,7 +416,7 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 		var body_pos: Vector2 = Vector2(discs[st])
 		var d_ell: Vector2 = body_pos - center
 		var orbit_r: float = Vector2(d_ell.x / HudLayout.MAP_STRETCH.x, d_ell.y / HudLayout.MAP_STRETCH.y).length()
-		draw_orbit(orbit_r, ring_color, body_pos, ring_active)
+		draw_orbit(orbit_r, ring_color, body_pos, ring_active, str(st))
 	# Lane pass: route preview, rival lanes and player transit lane stay under planets/labels.
 	var plan: Dictionary = route_card_plan(controller, loop, hud, market_modal)
 	if not plan.is_empty() and discs.has(hud.active_station) and discs.has(controller.docked_at):
@@ -394,7 +445,7 @@ func draw_map(controller: RunController, loop: M0Loop, hud: OrbitalHUD, tactical
 		if is_docked and motion_on:
 			var beacon_a: float = (1.0 - pulse) * 0.75
 			if beacon_a > 0.0:
-				map_panel.draw_arc(pos, beacon_r_dock, 0.0, TAU, 32, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, beacon_a), 2.0, true)
+				map_panel.draw_arc(pos, beacon_r_dock, 0.0, TAU, 32, Color(HudTheme.RUST_DARK.r, HudTheme.RUST_DARK.g, HudTheme.RUST_DARK.b, beacon_a), 2.0, true)
 		if not MapIcons.draw_icon(map_panel, st, pos, MapIcons.depth_scale(map_depth(tactical_map, pos))):
 			HudTheme.draw_flat_disc(map_panel, pos, SolTacticalMap.STATION_NODE_RADIUS_PX, HudTheme.RUST if is_docked else HudTheme.TEAL, HudTheme.RUST_DARK if is_docked else HudTheme.TEAL_DARK)
 	var board_open: bool = market_modal != null and market_modal.visible
@@ -477,7 +528,7 @@ func draw_player_ship(round_num: int, controller: RunController, tactical_map: S
 	if motion_on:
 		var ship_a: float = (1.0 - pulse) * 0.8
 		if ship_a > 0.0:
-			map_panel.draw_arc(ship, beacon_r_ship, 0.0, TAU, 24, Color(HudTheme.OCHRE.r, HudTheme.OCHRE.g, HudTheme.OCHRE.b, ship_a), 2.0, true)
+			map_panel.draw_arc(ship, beacon_r_ship, 0.0, TAU, 24, Color(HudTheme.RUST_DARK.r, HudTheme.RUST_DARK.g, HudTheme.RUST_DARK.b, ship_a), 2.0, true)
 	if not MapIcons.draw_vessel(map_panel, arch, ship, heading, 24.0):
 		HudTheme.draw_flat_disc(map_panel, ship, 9.0, HudTheme.OCHRE, HudTheme.OCHRE_DARK)
 	if not hide_labels and not (board_local.size != Vector2.ZERO and board_local.has_point(ship)) and Vector2(layout["ship_tag"]) != Vector2.ZERO:

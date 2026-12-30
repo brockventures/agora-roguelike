@@ -50,11 +50,15 @@ class Plate extends Control:
 			var rad: float = size.y * 0.5
 			var half: float = maxf(0.0, size.x * 0.5 - rad)
 			var c: Vector2 = size * 0.5
-			draw_circle(c - Vector2(half, 0.0), rad, edge)
-			draw_circle(c + Vector2(half, 0.0), rad, edge)
+			if half <= 0.01:
+				draw_circle(c, rad, edge, true, -1.0, true)
+				draw_circle(c, rad - border, fill, true, -1.0, true)
+				return
+			draw_circle(c - Vector2(half, 0.0), rad, edge, true, -1.0, true)
+			draw_circle(c + Vector2(half, 0.0), rad, edge, true, -1.0, true)
 			draw_rect(Rect2(c.x - half, 0.0, half * 2.0, size.y), edge)
-			draw_circle(c - Vector2(half, 0.0), rad - border, fill)
-			draw_circle(c + Vector2(half, 0.0), rad - border, fill)
+			draw_circle(c - Vector2(half, 0.0), rad - border, fill, true, -1.0, true)
+			draw_circle(c + Vector2(half, 0.0), rad - border, fill, true, -1.0, true)
 			draw_rect(Rect2(c.x - half, border, half * 2.0, size.y - 2.0 * border), fill)
 			return
 		if shadow:

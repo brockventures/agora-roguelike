@@ -1051,3 +1051,62 @@ func test_fleet_panel_hull_repair_button_wiring_and_solvency() -> String:
 		return "repair_bg should hide after hull reaches 100%"
 	scene.free()
 	return "ok"
+
+
+func test_adaptive_meter_tracks_and_hull_icon_parity() -> String:
+	var ships := [
+		{"id": "s0", "hull_value_cr": 0, "archetype": "HAULER", "hull_pct": 85, "shield_pct": 80},
+		{"id": "s1", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 20, "shield_pct": 15},
+	]
+	var scene := _scene(ships)
+	var lp: M0Loop = scene.loop
+	lp.set_tab(M0Loop.Tab.FLEET)
+	var err: String = ""
+	for pal in Palette.CHOICES:
+		Palette.set_current(pal)
+		for hull_idx in [0, 1]:
+			lp.fleet_cursor = hull_idx
+			scene._refresh_readouts()
+			for si in [0, 1]:
+				var bar: HudKit.Plate = scene._fleet["stats"][si]["bar"]
+				var ratio: float = HudTheme.contrast(bar.bar_color, bar.fill)
+				var min_want: float = 5.0 if pal != Palette.DEFAULT else HudTheme.MIN_GRAPHIC_CONTRAST
+				if si == 0 and pal != Palette.DEFAULT and hull_idx == 0 and ratio < min_want:
+					err = "%s healthy hull meter contrast %.2f < %.2f (bar=%s track=%s)" % [pal, ratio, min_want, bar.bar_color, bar.fill]
+					break
+				if ratio < HudTheme.MIN_GRAPHIC_CONTRAST:
+					err = "%s hull=%d stat=%d meter contrast %.2f < 3.0 (bar=%s track=%s)" % [pal, hull_idx, si, ratio, bar.bar_color, bar.fill]
+					break
+			if err != "":
+				break
+		if err != "":
+			break
+	Palette.set_current(Palette.DEFAULT)
+	if err != "":
+		scene.free()
+		return err
+
+	# Verify vessel icon parity on selected hull card and map_state_sig invalidation.
+	lp.fleet_cursor = 1
+	scene._refresh_readouts()
+	var d_icon: TextureRect = scene._fleet.get("d_icon") as TextureRect
+	var want_tex: Texture2D = MapIcons.vessel_texture("INTERCEPTOR")
+	var fp_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	if d_icon == null or not d_icon.visible or d_icon.texture != want_tex:
+		scene.free()
+		return "FleetDetailIcon missing or wrong texture for INTERCEPTOR"
+	if not fp_rect.encloses(Rect2(d_icon.position, d_icon.size)):
+		scene.free()
+		return "FleetDetailIcon escapes FleetPanel bounds"
+	var d_tag: HudKit.Plate = scene._fleet["d_tag"]
+	if not fp_rect.encloses(Rect2(d_tag.position, d_tag.size)):
+		scene.free()
+		return "FleetDetailArch escapes FleetPanel bounds"
+
+	var sig_before: Array = scene.map_view.map_state_sig(0, scene.controller, scene.hud, scene.market_modal, scene.fleet_panel, scene.ticker_panel, 1.0)
+	scene.controller.ships[0]["archetype"] = "FREIGHTER"
+	var sig_after: Array = scene.map_view.map_state_sig(0, scene.controller, scene.hud, scene.market_modal, scene.fleet_panel, scene.ticker_panel, 1.0)
+	scene.free()
+	if sig_before == sig_after:
+		return "map_state_sig() did not invalidate when flagship archetype changed"
+	return "ok"

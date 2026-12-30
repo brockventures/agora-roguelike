@@ -375,10 +375,10 @@ func _process(delta: float) -> void:
 		_refresh_readouts(true)
 		return
 	loop.advance(delta)
-	if not settings.reduced_motion:
+	if not settings.reduced_motion and not modal_open and not paused:
 		_scroll_t += delta
-	if hud != null:
-		hud.advance_ticker(delta)
+		if hud != null:
+			hud.advance_ticker(delta)
 	_refresh_readouts(true)
 
 
@@ -1614,6 +1614,14 @@ func _save_settings() -> void:
 
 func _on_settings_changed() -> void:
 	settings.locale = Loc.current()
+	if settings.reduced_motion:
+		_scroll_t = 0.0
+		if hud != null:
+			hud._ticker_clock.clear()
+		if chrome_view != null:
+			chrome_view.reset_marquee_positions()
+		if hud_scroller != null:
+			hud_scroller.update_scrollers(card_panel)
 	_mark_ui_dirty()
 	apply_text_scale()
 	set_crt_enabled(settings.crt_filter)

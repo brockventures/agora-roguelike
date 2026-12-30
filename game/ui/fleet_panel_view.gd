@@ -113,6 +113,15 @@ func build(parent: Control, kit: HudKit) -> Panel:
 	nodes["hull_act_lbl"] = kit.label(p, "FleetHullStartAct", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
 	nodes["divider"] = kit.plate(p, Rect2(), HudTheme.INK)
 	nodes["divider2"] = kit.plate(p, Rect2(), HudTheme.INK)
+	var d_icon := TextureRect.new()
+	d_icon.name = "FleetDetailIcon"
+	d_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	d_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	d_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	d_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	d_icon.visible = false
+	p.add_child(d_icon)
+	nodes["d_icon"] = d_icon
 	nodes["d_name"] = kit.label(p, "FleetDetailName", HudTheme.ROLE_TITLE, 17, PAPER_TEXT_COLOR)
 	nodes["d_tag"] = kit.tag(p, "FleetDetailArch")
 	nodes["d_state"] = kit.tag(p, "FleetDetailState")
@@ -989,14 +998,27 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, manifest: Array, fence_lots: Array[Dictionary], ob_info: Dictionary, rx: float, top: float, rw: float, tight: bool) -> float:
 	var ry: float = top
 	var ship_sel = rc.ships[cursor] if cursor < rc.ships.size() else {}
+	var arch: String = FleetView.archetype_of(ship_sel)
+	var d_icon: TextureRect = nodes.get("d_icon") as TextureRect
+	var icon_tex: Texture2D = MapIcons.vessel_texture(arch)
+	var icon_sz: float = 24.0 if tight else 28.0
+	var show_icon: bool = d_icon != null and icon_tex != null
+	var icon_offset: float = (icon_sz + 8.0) if show_icon else 0.0
+	if d_icon != null:
+		d_icon.visible = show_icon
+		if show_icon:
+			d_icon.texture = icon_tex
+	var avail_top_w: float = maxf(80.0, rw - icon_offset)
 	var dn: Label = nodes["d_name"]
-	dn.text = tr("FLEET_HULL_N") % (cursor + 1)
-	var dnw: float = _kit.natural_width(dn, dn.text) + 2.0
-	dn.position = Vector2(rx, ry)
-	dn.size = Vector2(dnw, HudKit.line_height(dn))
-	var atone: Array = FLEET_ARCH_TONES[FleetView.archetype_of(ship_sel)]
+	var dn_text: String = tr("FLEET_HULL_N") % (cursor + 1)
+	var dn_nat: float = _kit.natural_width(dn, dn_text) + 2.0
+	var dnw: float = minf(dn_nat, avail_top_w * 0.5)
+	_kit.fit_text(dn, dn_text, dnw)
+	var dn_h: float = HudKit.wrapped_height(dn, dn.text, dnw) if dn.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(dn)
+	var atone: Array = FLEET_ARCH_TONES[arch]
 	var dt: HudKit.Plate = nodes["d_tag"]
-	_kit.set_tag(dt, FleetView.archetype_label(ship_sel), atone[0], atone[1], 210.0)
+	var dt_max_w: float = maxf(48.0, minf(210.0, avail_top_w - dnw - 6.0))
+	_kit.set_tag(dt, FleetView.archetype_label(ship_sel), atone[0], atone[1], dt_max_w)
 	var docked_now: bool = str(status["state"]) == FleetView.STATE_DOCKED
 	var ds: HudKit.Plate = nodes["d_state"]
 	var de: HudKit.Plate = nodes["d_eta"]
@@ -1004,9 +1026,14 @@ func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, m
 	de.visible = not docked_now
 	if not docked_now:
 		_kit.set_tag(de, tr("FLEET_ETA") % Loc.rounds_text(int(status["eta_rounds"])), HudTheme.INK, HudTheme.BONE, 230.0)
-	var lh: float = HudKit.line_height(dn)
-	dt.position = Vector2(rx + dnw + 6.0, ry + (lh - dt.size.y) * 0.5)
-	ry += lh + (0.0 if tight else 6.0)
+	var top_h: float = maxf(maxf(dn_h, dt.size.y), icon_sz if show_icon else 0.0)
+	if show_icon:
+		d_icon.position = Vector2(rx, ry + (top_h - icon_sz) * 0.5)
+		d_icon.size = Vector2(icon_sz, icon_sz)
+	dn.position = Vector2(rx + icon_offset, ry + (top_h - dn_h) * 0.5)
+	dn.size = Vector2(dnw, dn_h)
+	dt.position = Vector2(rx + icon_offset + dnw + 6.0, ry + (top_h - dt.size.y) * 0.5)
+	ry += top_h + (0.0 if tight else 6.0)
 	ds.position = Vector2(rx, ry)
 	de.position = Vector2(rx + ds.size.x + 6.0, ry)
 	if not docked_now and de.position.x + de.size.x > rx + rw:
@@ -1037,6 +1064,7 @@ func _layout_selected_hull(rc: RunController, status: Dictionary, cursor: int, m
 		bar.size = Vector2(rw - name_w - val_w - 12.0, sh - 6.0)
 		bar.bar_frac = float(vals[i][1]) / 100.0
 		bar.bar_color = meter_color(int(vals[i][1]), vals[i][3] as Color) if i < 2 else (HudTheme.RUST if int(vals[i][1]) >= 90 else vals[i][3] as Color)
+		bar.fill = (HudTheme.SLATE if HudTheme.contrast(bar.bar_color, HudTheme.SLATE) >= HudTheme.contrast(bar.bar_color, HudTheme.PAPER_DEEP) else HudTheme.PAPER_DEEP) if i < 2 else HudTheme.PAPER_DEEP
 		bar.queue_redraw()
 		vl.position = Vector2(rx + rw - val_w, ry)
 		vl.size = Vector2(val_w, sh)

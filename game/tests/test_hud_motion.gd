@@ -244,3 +244,97 @@ func test_hud_scroller_early_outs_when_no_overflow() -> String:
 		return "HudScroller did not early-out and reset position/hide when over <= 0.0"
 	return "ok"
 
+
+func test_scroller_quantizes_at_12fps_and_main_gates_marquee_on_pause_modal_and_rm() -> String:
+	var sc := HudScroller.new()
+	var card := Panel.new()
+	var clip := Control.new()
+	clip.size = Vector2(200.0, 100.0)
+	var content := Control.new()
+	content.size = Vector2(200.0, 300.0)
+	sc.scrollers.append({"clip": clip, "content": content})
+	sc.scroll_t = HudScroller.SIDEBAR_DWELL_TOP + HudMotion.STEP_S * 2.1
+	sc.update_scrollers(card)
+	var y_a: float = content.position.y
+	sc.scroll_t = HudScroller.SIDEBAR_DWELL_TOP + HudMotion.STEP_S * 2.9
+	sc.update_scrollers(card)
+	var y_b: float = content.position.y
+	sc.scroll_t = HudScroller.SIDEBAR_DWELL_TOP + HudMotion.STEP_S * 3.1
+	sc.update_scrollers(card)
+	var y_c: float = content.position.y
+	content.free()
+	clip.free()
+	card.free()
+	if not is_equal_approx(y_a, y_b) or is_equal_approx(y_b, y_c):
+		return "HudScroller did not quantize to 12 FPS (y_a=%.3f y_b=%.3f y_c=%.3f)" % [y_a, y_b, y_c]
+
+	var scene: Node = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	var main: Variant = scene
+	main.initialize_systems(RunController.new(null, 84))
+	main._resolve_child_nodes()
+	main._build_readouts()
+	main.hud.post_headline("LONG ".repeat(120), "MARKET", "INFO")
+	main._refresh_readouts()
+
+	# Paused gates both _scroll_t and hud.advance_ticker().
+	main.controller.sim_clock.set_paused(true)
+	var s0: float = main._scroll_t
+	var seq0: int = int(main.hud.galnet_headlines[0]["seq"])
+	var c0: float = float(main.hud._ticker_clock.get(seq0, 0.0))
+	main._process(0.05)
+	var paused_ok: bool = (main._scroll_t == s0) and (float(main.hud._ticker_clock.get(seq0, 0.0)) == c0)
+
+	# Open modal gates both _scroll_t and hud.advance_ticker().
+	main.controller.sim_clock.set_paused(false)
+	main.loop._set_overlay(M0Loop.OVERLAY_CHAPTER_11)
+	main._process(0.05)
+	var modal_ok: bool = (main._scroll_t == s0) and (float(main.hud._ticker_clock.get(seq0, 0.0)) == c0)
+
+	# Unpaused, no modal, reduced_motion off advances both.
+	main.loop._set_overlay(M0Loop.OVERLAY_NONE)
+	main._process(0.05)
+	var live_ok: bool = (main._scroll_t > s0) and (float(main.hud._ticker_clock.get(seq0, 0.0)) > c0)
+
+	# Enabling reduced_motion resets _scroll_t, clears _ticker_clock, and snaps positions to 0.
+	main._scroll_t = OrbitalHUD.TICKER_DWELL_SECONDS + 3.0
+	main.hud.advance_ticker(OrbitalHUD.TICKER_DWELL_SECONDS + 3.0)
+	main._refresh_readouts()
+	var scrolled_before_rm: float = main.ticker_labels[0].position.x
+	main.settings.set_reduced_motion(true)
+	var rm_reset_ok: bool = (
+		main._scroll_t == 0.0
+		and main.hud._ticker_clock.is_empty()
+		and main.ticker_labels[0].position.x == 0.0
+	)
+	scene.free()
+	if not paused_ok:
+		return "paused state did not gate _scroll_t and hud.advance_ticker()"
+	if not modal_ok:
+		return "open modal did not gate _scroll_t and hud.advance_ticker()"
+	if not live_ok:
+		return "live state did not advance _scroll_t and hud.advance_ticker()"
+	if scrolled_before_rm >= 0.0 or not rm_reset_ok:
+		return "enabling reduced_motion did not snap marquee back to 0.0 (before=%.2f)" % scrolled_before_rm
+	return "ok"
+
+
+func test_map_wake_and_dashed_ring_caches_and_phase_baking() -> String:
+	var mv := TacticalMapView.new()
+	var panel := Panel.new()
+	mv.map_panel = panel
+	var ring_phases: Array = mv._ensure_dashed_ring_cache(35.0, HudTheme.OCHRE)
+	var ring_phases_2: Array = mv._ensure_dashed_ring_cache(35.0, HudTheme.OCHRE)
+	var builds_ring: int = mv._dashed_ring_build_count
+	panel.free()
+	if builds_ring != 1 or ring_phases.size() != HudMotion.RING_MARCH_DRAWINGS or ring_phases != ring_phases_2:
+		return "dashed ring cache failed: builds=%d phases=%d" % [builds_ring, ring_phases.size()]
+	for p in ring_phases:
+		if not (p is Array) or (p as Array).size() != 2:
+			return "dashed ring phase entry must be [casing_pts, dash_pts]"
+	var src: String = FileAccess.get_file_as_string("res://ui/tactical_map_view.gd")
+	if not src.contains("pts.resize(MAP_WAKE_SEGMENTS + 1)") or not src.contains("cols.resize(MAP_WAKE_SEGMENTS + 1)"):
+		return "draw_wake() must pre-size pts and cols with resize(MAP_WAKE_SEGMENTS + 1)"
+	if not src.contains("draw_set_transform(center, 0.0, Vector2.ONE)"):
+		return "_draw_dashed_ring() must draw origin-centered phases via draw_set_transform()"
+	return "ok"
+

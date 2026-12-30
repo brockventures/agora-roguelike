@@ -211,7 +211,7 @@ func _layout_route_card_pass(max_w: float, pad: float, tight: bool, origin: Stri
 		_kit.set_tag(belt, tr("MAP_CARD_SMUGGLE") % lane_name, HudTheme.TEAL_DARK, HudTheme.BONE, inner_max)
 		belt_w = belt.size.x
 	elif toll > 0:
-		_kit.set_tag(belt, tr("MAP_CARD_BELT") % toll, HudTheme.RUST, HudTheme.BONE, inner_max)
+		_kit.set_tag(belt, tr("MAP_CARD_BELT") % toll, HudTheme.RUST_DARK, HudTheme.BONE, inner_max)
 		belt_w = belt.size.x
 	# The fuel_hedge perk, when owned: one small line under the fuel row.
 	var hedge: Label = route_card["hedge"]

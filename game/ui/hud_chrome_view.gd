@@ -65,6 +65,12 @@ func clear_sig() -> void:
 	_toast_last_anchor_top = -1.0
 
 
+func reset_marquee_positions() -> void:
+	for tl in ticker_labels:
+		if tl != null and tl.position.x != 0.0:
+			tl.position.x = 0.0
+
+
 func reset_for_new_run() -> void:
 	_wipe_born.clear()
 	_wipe_primed = false
@@ -76,6 +82,7 @@ func reset_for_new_run() -> void:
 	for cover in ticker_wipes:
 		if cover is CanvasItem:
 			(cover as CanvasItem).visible = false
+	reset_marquee_positions()
 	clear_sig()
 
 
@@ -481,7 +488,8 @@ func refresh_ticker(hud: OrbitalHUD, text_scale: float, ui_time: float, motion_o
 		if i < _ticker_seqs.size():
 			var seq: int = _ticker_seqs[i]
 			var clock_t: float = float(hud._ticker_clock.get(seq, 0.0))
-			var next_x: float = -OrbitalHUD.marquee_offset(clock_t, _ticker_widths[i], _ticker_view_w)
+			var stepped_t: float = float(HudMotion.step_index(clock_t, HudMotion.FPS)) * HudMotion.STEP_S
+			var next_x: float = -OrbitalHUD.marquee_offset(stepped_t, _ticker_widths[i], _ticker_view_w)
 			if not is_equal_approx(tl.position.x, next_x):
 				tl.position.x = next_x
 			wipe_row(i, seq, y, _ticker_row_h, ui_time, motion_on)
@@ -581,9 +589,9 @@ func on_rejected_toast(hud: OrbitalHUD) -> void:
 static func toast_kind_style(kind: String) -> Array:
 	match kind:
 		ToastTray.KIND_REJECTED:
-			return ["TOAST_REJECTED", HudTheme.RUST, HudTheme.BONE]
+			return ["TOAST_REJECTED", HudTheme.RUST_DARK, HudTheme.BONE]
 		ToastTray.KIND_INFO:
-			return ["TOAST_NOTICE", HudTheme.TEAL, HudTheme.BONE]
+			return ["TOAST_NOTICE", HudTheme.TEAL_DARK, HudTheme.BONE]
 	return ["TOAST_FILLED", HudTheme.OCHRE, HudTheme.INK]
 
 

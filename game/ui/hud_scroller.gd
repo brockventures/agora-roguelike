@@ -50,7 +50,8 @@ func update_scrollers(card_panel: Panel) -> void:
 			if content_zero.position.y != 0.0:
 				content_zero.position.y = 0.0
 			continue
-		var off: float = marquee_offset(scroll_t, over)
+		var stepped_t: float = float(HudMotion.step_index(scroll_t, HudMotion.FPS)) * HudMotion.STEP_S
+		var off: float = marquee_offset(stepped_t, over)
 		if view.has("entries"):
 			off = step_offset(view, off, over, card_panel)
 		var content: Control = view["content"]
