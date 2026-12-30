@@ -120,7 +120,7 @@ class Component extends DCLogic {
     const cur = this.props.ladderIndex ?? 0;
     const p = n => n.toFixed(1).padStart(6, ' ');
     const lines = [{ t: 'ARCADIA FOUNDRIES  ORE' }, { t: '' }];
-    asks.forEach((a, k) => { const i = asks.length - 1 - k; lines.push({ t: `${i === cur ? '>' : ' '} - ASK ${p(a[0])}  x${a[1]}`, sw: '#c74d24' }); });
+    asks.forEach((a, k) => { const i = asks.length - 1 - k; lines.push({ t: `${i === cur ? '>' : ' '} - ASK ${p(a[0])}  x${a[1]}`, sw: '#a83b18' }); });
     lines.push({ t: '---- spread 2.0 ----' });
     bids.forEach(b => lines.push({ t: `  + BID ${p(b[0])}  x${b[1]}`, sw: '#1a6b75' }));
     lines.push({ t: '' }, { t: 'ORDER  BUY  qty 1' }, { t: 'HELD   0 ORE   CARGO 0/100' });

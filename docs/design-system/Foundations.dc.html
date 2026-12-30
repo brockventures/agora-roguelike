@@ -190,7 +190,7 @@ class Component extends DCLogic {
   state = { palette: 'default', scale: 1, pseudo: false, checks: {} };
   renderVals() {
     const s = this.state;
-    const pals = { default: ['#1a6b75', '#c74d24', '#e6dcc3'], deuteranopia: ['#56B4E9', '#E69F00', '#1c1a17'], protanopia: ['#56B4E9', '#F0E442', '#1c1a17'] };
+    const pals = { default: ['#1a6b75', '#a83b18', '#e6dcc3'], deuteranopia: ['#56B4E9', '#E69F00', '#1c1a17'], protanopia: ['#56B4E9', '#F0E442', '#1c1a17'] };
     const p = pals[s.palette];
     const swatches = [
       ['INK', '#1c1a17', 'SLATE', '#2c353b', 'Contours, shadows, text on light. Slate: HUD chrome.', '#e6dcc3', '#e6dcc3'],
