@@ -477,7 +477,7 @@ func _build_map_status(controller: RunController, loop: M0Loop, hud: OrbitalHUD)
 	var plan: Dictionary = controller.can_depart(hud.active_station, loop.market, hud.active_lane)
 	var dest_name: String = Loc.station(hud.active_station)
 	if str(plan["reason"]) == "SAME_STATION":
-		# Keep docked parchment free of manual-speak ("MAP_PICK" stays reserved in CSV).
+		# Keep docked parchment free of manual-speak pick hints.
 		pass
 	elif int(plan["rounds"]) > 0:
 		if hud.active_lane != "":

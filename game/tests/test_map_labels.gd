@@ -273,14 +273,14 @@ func test_ticker_chips_follow_the_ticker_line_tones() -> String:
 
 func test_sol_clears_earth_map_excludes_open_board_and_no_manual_pick_hint() -> String:
 	var scene := _scene(84)
-	# Docked at selected station: no manual-speak MAP_PICK hint on the parchment.
+	# Docked at selected station: no manual-speak pick hint on the parchment.
 	scene.loop.dock_at("mars")
 	scene.hud.set_station("mars")
 	scene._refresh_readouts()
 	var map_txt: String = scene._map_text()
-	if map_txt.contains(scene.tr("MAP_PICK")):
+	if map_txt.contains("MAP_PICK") or map_txt.to_lower().contains("pick a destination"):
 		scene.free()
-		return "manual-speak MAP_PICK hint leaked onto map parchment: '%s'" % map_txt
+		return "manual-speak pick hint leaked onto map parchment: '%s'" % map_txt
 	# SOL clears KENNEDY ELEVATOR (earth) across all rounds.
 	for r in [0, 1, 7, 15, 23, 35]:
 		var layout: Dictionary = scene.map_layout(r)
