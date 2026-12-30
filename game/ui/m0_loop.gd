@@ -2128,6 +2128,11 @@ func pay_tribute(amount_cr: int = TRIBUTE_STEP_CR) -> Dictionary:
 	return encounter_ctrl.pay_tribute(self, amount_cr)
 
 
+## Shared deferred localization helper for Fleet/Contract/Overburn/Wingman/Fence/Tow/Tribute refusal reasons (#281).
+static func fleet_reason_arg(reason: String) -> Dictionary:
+	return Loc.fleet_reason_arg(reason)
+
+
 ## Accepts a station-to-station delivery contract offer from the Fleet/Station board (#217, #259).
 func accept_station_contract(contract_id: String = "") -> bool:
 	if overlay_state != OVERLAY_NONE or sleep_trap_active():
@@ -2135,7 +2140,7 @@ func accept_station_contract(contract_id: String = "") -> bool:
 	if controller == null or controller.contracts == null or controller.is_run_over() or controller.pending_bankruptcy:
 		last_contract_reason = "RUN_OVER"
 		if hud != null:
-			hud.post_headline_tr("HL_CONTRACT_REFUSED", [last_contract_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
+			hud.post_headline_tr("HL_CONTRACT_REFUSED", [fleet_reason_arg(last_contract_reason)], "MARKET", "WARNING")
 		_bump()
 		return false
 	var target_id: String = contract_id.strip_edges()
@@ -2145,7 +2150,7 @@ func accept_station_contract(contract_id: String = "") -> bool:
 		if offers.is_empty():
 			last_contract_reason = "NO_OFFER"
 			if hud != null:
-				hud.post_headline_tr("HL_CONTRACT_REFUSED", [last_contract_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
+				hud.post_headline_tr("HL_CONTRACT_REFUSED", [fleet_reason_arg(last_contract_reason)], "MARKET", "WARNING")
 			_bump()
 			return false
 		target_id = str(offers[0].get("id", ""))
@@ -2154,7 +2159,7 @@ func accept_station_contract(contract_id: String = "") -> bool:
 	last_contract_reason = "" if ok else str(res.get("reason", ""))
 	if not ok:
 		if hud != null:
-			hud.post_headline_tr("HL_CONTRACT_REFUSED", [last_contract_reason.to_lower().replace("_", " ")], "MARKET", "WARNING")
+			hud.post_headline_tr("HL_CONTRACT_REFUSED", [fleet_reason_arg(last_contract_reason)], "MARKET", "WARNING")
 		_bump()
 		return false
 	if hud != null:

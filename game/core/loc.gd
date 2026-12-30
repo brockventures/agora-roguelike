@@ -25,6 +25,56 @@ const CHOICES: Array[String] = [LOCALE_EN]
 const PSEUDO_ENV: String = "AGORA_PSEUDO"
 const LOCALE_ENV: String = "AGORA_LOCALE"
 
+## Reason code -> CSV key for Fleet/Contract/Overburn/Wingman/Fence/Tow/Tribute refusals (#281).
+const FLEET_REASON_KEYS: Dictionary = {
+	"RUN_OVER": "FLEET_REASON_RUN_OVER",
+	"IN_TRANSIT": "FLEET_REASON_IN_TRANSIT",
+	"NOT_IN_TRANSIT": "FLEET_REASON_NOT_IN_TRANSIT",
+	"NO_CONTROLLER": "FLEET_REASON_NO_CONTROLLER",
+	"NO_OFFER": "FLEET_REASON_NO_OFFER",
+	"NO_CR": "FLEET_REASON_NO_CR",
+	"INSUFFICIENT_CR": "FLEET_REASON_NO_CR",
+	"NO_FUEL": "FLEET_REASON_NO_FUEL",
+	"INSUFFICIENT_FUEL": "FLEET_REASON_NO_FUEL",
+	"LOW_HULL": "FLEET_REASON_LOW_HULL",
+	"INSUFFICIENT_HULL": "FLEET_REASON_LOW_HULL",
+	"INSUFFICIENT_RESOURCES": "FLEET_REASON_NO_RESOURCES",
+	"NO_DELAY": "FLEET_REASON_NO_DELAY",
+	"MAX_WINGMEN": "FLEET_REASON_MAX_WINGMEN",
+	"NO_FENCED_LOTS": "FLEET_REASON_NO_FENCED_LOTS",
+	"LOT_NOT_FOUND": "FLEET_REASON_LOT_NOT_FOUND",
+	"WINGMAN_NOT_FOUND": "FLEET_REASON_WINGMAN_NOT_FOUND",
+	"UNKNOWN_WINGMAN": "FLEET_REASON_UNKNOWN_WINGMAN",
+	"INVALID_ROLE": "FLEET_REASON_INVALID_ROLE",
+	"FULL_HULL": "FLEET_REASON_FULL_HULL",
+	"AT_FULL_CLOCK": "FLEET_REASON_AT_FULL_CLOCK",
+	"WOULD_BANKRUPT": "FLEET_REASON_WOULD_BANKRUPT",
+	"WRONG_STATION": "FLEET_REASON_WRONG_STATION",
+	"CARGO_FULL": "FLEET_REASON_CARGO_FULL",
+	"INVALID_QTY": "FLEET_REASON_INVALID_QTY",
+	"INVALID_MODE": "FLEET_REASON_INVALID_MODE",
+	"CR_OUT_OF_RANGE": "FLEET_REASON_CR_OUT_OF_RANGE",
+	"HAS_DEBT": "FLEET_REASON_HAS_DEBT",
+	"COOLDOWN": "FLEET_REASON_COOLDOWN",
+	"NOT_STRANDED": "FLEET_REASON_NOT_STRANDED",
+	"NO_HOLD_SPACE": "FLEET_REASON_NO_HOLD_SPACE",
+	"NOT_FOUND": "FLEET_REASON_NOT_FOUND",
+	"ALREADY_ACTIVE": "FLEET_REASON_ALREADY_ACTIVE",
+	"INVALID_CONTRACT": "FLEET_REASON_INVALID_CONTRACT",
+	"EXPIRED": "FLEET_REASON_EXPIRED",
+	"MAX_ACTIVE": "FLEET_REASON_MAX_ACTIVE",
+	"INVALID": "FLEET_REASON_INVALID",
+}
+
+## Starting Hull id -> CSV description key (mirrors data/hulls.json, #281).
+const HULL_DESC_KEYS: Dictionary = {
+	"HAULER": "HULL_HAULER_DESC",
+	"INTERCEPTOR": "HULL_INTERCEPTOR_DESC",
+	"FREIGHTER": "HULL_FREIGHTER_DESC",
+	"SCOUT": "HULL_SCOUT_DESC",
+	"SCRAP_BARGE": "HULL_SCRAP_BARGE_DESC",
+}
+
 static var _current: String = LOCALE_EN
 
 
@@ -185,6 +235,49 @@ static func rounds_text(n: int) -> String:
 ## A Rescue Project phase's name: its `RESCUE_PHASE_<ID>_NAME` row, else the data's own name.
 static func rescue_phase_name(ph: Dictionary) -> String:
 	return data_text("RESCUE_PHASE_%s_NAME" % slug(str(ph.get("id", ""))), str(ph.get("name", "")))
+
+
+## Maps a Fleet/Contract/Overburn/Wingman/Fence/Tow/Tribute reason code to its CSV key.
+static func fleet_reason_key(reason: String) -> String:
+	return str(FLEET_REASON_KEYS.get(reason.strip_edges().to_upper(), "FLEET_REASON_INVALID"))
+
+
+## Deferred localization arg for a Fleet refusal reason code.
+static func fleet_reason_arg(reason: String) -> Dictionary:
+	return key_arg(fleet_reason_key(reason))
+
+
+## Localized description for a starting hull entry from hulls.json.
+static func hull_desc(entry: Dictionary) -> String:
+	var key: String = str(entry.get("desc_key", ""))
+	if key == "":
+		key = str(HULL_DESC_KEYS.get(str(entry.get("id", "")).to_upper(), ""))
+	return data_text(key, str(entry.get("desc", "")))
+
+
+## Returns the CSV name key for a wingman model id, or "" when unknown.
+static func wingman_name_key(model_id: String) -> String:
+	var norm: String = model_id.strip_edges().to_lower()
+	if RunController.WINGMAN_MODELS.has(norm):
+		return str((RunController.WINGMAN_MODELS[norm] as Dictionary).get("name_key", ""))
+	return ""
+
+
+## Localized display name for a wingman model id or ship dictionary.
+static func wingman_name(model_or_ship) -> String:
+	var model_id: String = ""
+	var fallback: String = ""
+	if model_or_ship is Dictionary:
+		model_id = str((model_or_ship as Dictionary).get("model", ""))
+		fallback = str((model_or_ship as Dictionary).get("name", (model_or_ship as Dictionary).get("id", "")))
+	else:
+		model_id = str(model_or_ship)
+		fallback = model_id
+		var norm: String = model_id.strip_edges().to_lower()
+		if RunController.WINGMAN_MODELS.has(norm):
+			fallback = str((RunController.WINGMAN_MODELS[norm] as Dictionary).get("name", fallback))
+	var key: String = wingman_name_key(model_id)
+	return data_text(key, fallback) if key != "" else fallback
 
 
 # --- Deferred arguments (ticker headlines re-render on a language swap) ---

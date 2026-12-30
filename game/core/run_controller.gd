@@ -85,10 +85,10 @@ const WINGMAN_SHUTTLE_LEG_ROUNDS: int = 4
 const WINGMAN_SHUTTLE_PAYOUT_CR: int = 250
 const WINGMAN_REPAIR_CR_PER_PCT: int = 10
 const WINGMAN_MODELS: Dictionary = {
-	"armed_escort": {"id": "armed_escort", "name": "Escort Corvette", "price_cr": 8500, "default_role": "armed_escort"},
-	"auto_shuttle": {"id": "auto_shuttle", "name": "Cislunar Shuttle", "price_cr": 6000, "default_role": "auto_shuttle"},
-	"heavy_escort": {"id": "heavy_escort", "name": "Aegis Gunship", "price_cr": 12000, "default_role": "armed_escort"},
-	"courier_shuttle": {"id": "courier_shuttle", "name": "Relay Courier", "price_cr": 5000, "default_role": "auto_shuttle"},
+	"armed_escort": {"id": "armed_escort", "name": "Escort Corvette", "name_key": "WINGMAN_ARMED_ESCORT_NAME", "price_cr": 8500, "default_role": "armed_escort"},
+	"auto_shuttle": {"id": "auto_shuttle", "name": "Cislunar Shuttle", "name_key": "WINGMAN_AUTO_SHUTTLE_NAME", "price_cr": 6000, "default_role": "auto_shuttle"},
+	"heavy_escort": {"id": "heavy_escort", "name": "Aegis Gunship", "name_key": "WINGMAN_HEAVY_ESCORT_NAME", "price_cr": 12000, "default_role": "armed_escort"},
+	"courier_shuttle": {"id": "courier_shuttle", "name": "Relay Courier", "name_key": "WINGMAN_COURIER_SHUTTLE_NAME", "price_cr": 5000, "default_role": "auto_shuttle"},
 }
 ## Seeded macro regimes (#266).
 const MACRO_REGIMES: Array[String] = ["belt_boom", "solar_max", "credit_crunch"]
@@ -96,7 +96,9 @@ const MACRO_REGIME_SPECS: Dictionary = {
 	"belt_boom": {
 		"id": "belt_boom",
 		"name": "Belt Boom",
+		"name_key": "REGIME_BELT_BOOM_NAME",
 		"desc": "-25% belt tolls, +25% salvage yield, +15% piracy odds.",
+		"desc_key": "REGIME_BELT_BOOM_DESC",
 		"salvage_bps": 12500,
 		"effects": {
 			"toll_discount_bps": {"add": 2500, "mul_bps": 10000},
@@ -106,7 +108,9 @@ const MACRO_REGIME_SPECS: Dictionary = {
 	"solar_max": {
 		"id": "solar_max",
 		"name": "Solar Maximum",
+		"name_key": "REGIME_SOLAR_MAX_NAME",
 		"desc": "+35% storm/breach odds, +15% salvage yield, +10% Severance.",
+		"desc_key": "REGIME_SOLAR_MAX_DESC",
 		"salvage_bps": 11500,
 		"effects": {
 			"hazard_odds_bps": {"add": 0, "mul_bps": 13500},
@@ -116,7 +120,9 @@ const MACRO_REGIME_SPECS: Dictionary = {
 	"credit_crunch": {
 		"id": "credit_crunch",
 		"name": "Credit Crunch",
+		"name_key": "REGIME_CREDIT_CRUNCH_NAME",
 		"desc": "+25% debt interest, +15% burn rate, -5% liquidation value, +15% Severance.",
+		"desc_key": "REGIME_CREDIT_CRUNCH_DESC",
 		"salvage_bps": 10000,
 		"effects": {
 			"interest_bps": {"add": 0, "mul_bps": 12500},

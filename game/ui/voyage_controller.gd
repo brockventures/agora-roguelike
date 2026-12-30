@@ -175,14 +175,16 @@ func overburn_storm_delay(loop: M0Loop, mode: String = "auto") -> Dictionary:
 	var res: Dictionary = controller.overburn_storm_delay(mode)
 	if bool(res.get("ok", false)):
 		if loop.hud != null:
-			var spent_label: String = "-%d FUEL" % int(res.get("fuel_spent", 0)) if str(res.get("mode", "")) == "fuel" else "-%d%%" % int(res.get("hull_pct_spent", 0))
-			loop.hud.post_headline_tr("HL_OVERBURN_DONE", [int(res.get("delay_negated", 0)), spent_label], "TRANSIT", "INFO")
+			if str(res.get("mode", "")) == "fuel":
+				loop.hud.post_headline_tr("HL_OVERBURN_DONE_FUEL", [int(res.get("delay_negated", 0)), int(res.get("fuel_spent", 0)), Loc.commodity_arg("FUEL", false)], "TRANSIT", "INFO")
+			else:
+				loop.hud.post_headline_tr("HL_OVERBURN_DONE", [int(res.get("delay_negated", 0)), "-%d%%" % int(res.get("hull_pct_spent", 0))], "TRANSIT", "INFO")
 			if loop.hud.tactile_audio != null:
 				loop.hud.tactile_audio.play_sfx(TactileAudio.TRANSIT_BURN)
 		loop.action_handled.emit(M0Loop.ACT_OVERBURN)
 	else:
 		if loop.hud != null:
-			loop.hud.post_headline_tr("HL_OVERBURN_REFUSED", [str(res.get("reason", "INVALID")).to_lower().replace("_", " ")], "TRANSIT", "WARNING")
+			loop.hud.post_headline_tr("HL_OVERBURN_REFUSED", [M0Loop.fleet_reason_arg(str(res.get("reason", "INVALID")))], "TRANSIT", "WARNING")
 		loop._bump()
 	return res
 
@@ -210,14 +212,16 @@ func buy_wingman(loop: M0Loop, role_or_model: String = "") -> Dictionary:
 	if bool(res.get("ok", false)):
 		var ship: Dictionary = res.get("ship", {}) as Dictionary
 		var role_key: String = "FLEET_ROLE_ESCORT" if str(ship.get("role", "")) == RunController.WINGMAN_ROLE_ESCORT else "FLEET_ROLE_SHUTTLE"
+		var wm_key: String = Loc.wingman_name_key(str(ship.get("model", "")))
+		var wm_arg = Loc.key_arg(wm_key) if wm_key != "" else str(ship.get("name", ship.get("id", "")))
 		if loop.hud != null:
-			loop.hud.post_headline_tr("HL_WINGMAN_BOUGHT", [str(ship.get("name", ship.get("id", ""))), Loc.key_arg(role_key), Loc.group_digits(int(res.get("price", 0)))], "MARKET", "INFO")
+			loop.hud.post_headline_tr("HL_WINGMAN_BOUGHT", [wm_arg, Loc.key_arg(role_key), Loc.group_digits(int(res.get("price", 0)))], "MARKET", "INFO")
 			if loop.hud.tactile_audio != null:
 				loop.hud.tactile_audio.play_sfx(TactileAudio.MARKET_BELL)
 		loop.action_handled.emit(M0Loop.ACT_BUY_WINGMAN)
 	else:
 		if loop.hud != null:
-			loop.hud.post_headline_tr("HL_WINGMAN_REFUSED", [str(res.get("reason", "INVALID")).to_lower().replace("_", " ")], "MARKET", "WARNING")
+			loop.hud.post_headline_tr("HL_WINGMAN_REFUSED", [M0Loop.fleet_reason_arg(str(res.get("reason", "INVALID")))], "MARKET", "WARNING")
 		loop._bump()
 	return res
 
@@ -251,16 +255,22 @@ func toggle_wingman_role(loop: M0Loop, wingman_id: String = "") -> Dictionary:
 		loop._bump()
 		return {"ok": false, "reason": "WINGMAN_NOT_FOUND"}
 	var cur_role: String = RunController.WINGMAN_ROLE_ESCORT
+	var cur_model: String = ""
+	var cur_name: String = ""
 	for s in controller.ships:
 		if s is Dictionary and str(s.get("id", "")) == target_id:
 			cur_role = str(s.get("role", RunController.WINGMAN_ROLE_ESCORT))
+			cur_model = str(s.get("model", ""))
+			cur_name = str(s.get("name", ""))
 			break
 	var next_role: String = RunController.WINGMAN_ROLE_SHUTTLE if cur_role == RunController.WINGMAN_ROLE_ESCORT else RunController.WINGMAN_ROLE_ESCORT
 	var res: Dictionary = controller.assign_wingman_role(target_id, next_role)
 	if bool(res.get("ok", false)):
 		var role_key: String = "FLEET_ROLE_ESCORT" if next_role == RunController.WINGMAN_ROLE_ESCORT else "FLEET_ROLE_SHUTTLE"
+		var wm_key: String = Loc.wingman_name_key(cur_model)
+		var wm_arg = Loc.key_arg(wm_key) if wm_key != "" else (cur_name if cur_name != "" else target_id.to_upper())
 		if loop.hud != null:
-			loop.hud.post_headline_tr("HL_WINGMAN_ROLE", [target_id.to_upper(), Loc.key_arg(role_key)], "MARKET", "INFO")
+			loop.hud.post_headline_tr("HL_WINGMAN_ROLE", [wm_arg, Loc.key_arg(role_key)], "MARKET", "INFO")
 		loop._click()
 		loop.action_handled.emit(M0Loop.ACT_TOGGLE_WINGMAN_ROLE)
 	else:
@@ -313,7 +323,7 @@ func claim_fenced_lot(loop: M0Loop, lot_id: String = "", qty: int = 0) -> Dictio
 		loop.action_handled.emit(M0Loop.ACT_CLAIM_FENCED_LOT)
 	else:
 		if loop.hud != null:
-			loop.hud.post_headline_tr("HL_FENCE_REFUSED", [str(res.get("reason", "INVALID")).to_lower().replace("_", " ")], "MARKET", "WARNING")
+			loop.hud.post_headline_tr("HL_FENCE_REFUSED", [M0Loop.fleet_reason_arg(str(res.get("reason", "INVALID")))], "MARKET", "WARNING")
 		loop._bump()
 	return res
 

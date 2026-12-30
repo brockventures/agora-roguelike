@@ -897,3 +897,59 @@ HUD_PROMPT_ACCEPT,Accept
 HUD_PROMPT_BORROW,Borrow
 HUD_PROMPT_PAY_DEBT,Pay Debt
 MAP_DESK_ACTIONS,DESK ACTIONS
+FLEET_REASON_RUN_OVER,run unavailable
+FLEET_REASON_IN_TRANSIT,not docked
+FLEET_REASON_NOT_IN_TRANSIT,not in transit
+FLEET_REASON_NO_CONTROLLER,controller unavailable
+FLEET_REASON_NO_OFFER,no contract offer available
+FLEET_REASON_NO_CR,not enough CR
+FLEET_REASON_NO_FUEL,not enough fuel
+FLEET_REASON_LOW_HULL,hull integrity too low
+FLEET_REASON_NO_RESOURCES,not enough fuel or hull
+FLEET_REASON_NO_DELAY,no storm delay to clear
+FLEET_REASON_MAX_WINGMEN,maximum wingmen reached
+FLEET_REASON_NO_FENCED_LOTS,no fenced lots available
+FLEET_REASON_LOT_NOT_FOUND,fenced lot not found
+FLEET_REASON_WINGMAN_NOT_FOUND,wingman not found
+FLEET_REASON_UNKNOWN_WINGMAN,unknown wingman model
+FLEET_REASON_INVALID_ROLE,invalid wingman role
+FLEET_REASON_FULL_HULL,hull already at 100%
+FLEET_REASON_AT_FULL_CLOCK,clock already at maximum
+FLEET_REASON_WOULD_BANKRUPT,would leave you insolvent
+FLEET_REASON_WRONG_STATION,wrong station
+FLEET_REASON_CARGO_FULL,cargo hold full
+FLEET_REASON_INVALID_QTY,invalid quantity
+FLEET_REASON_INVALID_MODE,invalid overburn mode
+FLEET_REASON_CR_OUT_OF_RANGE,credits out of tow range
+FLEET_REASON_HAS_DEBT,outstanding debt disqualifies tow
+FLEET_REASON_COOLDOWN,distress tow on cooldown
+FLEET_REASON_NOT_STRANDED,ship is not stranded
+FLEET_REASON_NO_HOLD_SPACE,no cargo hold space
+FLEET_REASON_NOT_FOUND,contract not found
+FLEET_REASON_ALREADY_ACTIVE,contract already active
+FLEET_REASON_INVALID_CONTRACT,invalid contract
+FLEET_REASON_EXPIRED,contract expired
+FLEET_REASON_MAX_ACTIVE,maximum active contracts reached
+FLEET_REASON_INVALID,action unavailable
+WINGMAN_ARMED_ESCORT_NAME,Escort Corvette
+WINGMAN_AUTO_SHUTTLE_NAME,Cislunar Shuttle
+WINGMAN_HEAVY_ESCORT_NAME,Aegis Gunship
+WINGMAN_COURIER_SHUTTLE_NAME,Relay Courier
+REGIME_BELT_BOOM_NAME,Belt Boom
+REGIME_BELT_BOOM_DESC,"-25% belt tolls, +25% salvage yield, +15% piracy odds."
+REGIME_SOLAR_MAX_NAME,Solar Maximum
+REGIME_SOLAR_MAX_DESC,"+35% storm/breach odds, +15% salvage yield, +10% Severance."
+REGIME_CREDIT_CRUNCH_NAME,Credit Crunch
+REGIME_CREDIT_CRUNCH_DESC,"+25% debt interest, +15% burn rate, -5% liquidation value, +15% Severance."
+MANDATE_AUSTERITY_CHARTER_NAME,Austerity Charter
+MANDATE_AUSTERITY_CHARTER_DESC,"+20% burn rate, -5% liquidation value, +25% Severance."
+MANDATE_REDLINE_SOL_NAME,Redline Sol
+MANDATE_REDLINE_SOL_DESC,"+30% storm/breach odds, +25% piracy odds, +25% Severance."
+MANDATE_PREDATORY_CREDIT_NAME,Predatory Credit
+MANDATE_PREDATORY_CREDIT_DESC,"+100 bps debt interest, -1,000 CR fresh start, +25% Severance."
+HULL_HAULER_DESC,Balanced Sol freight chassis with no trade-off penalties.
+HULL_INTERCEPTOR_DESC,"High-speed runner with smaller hold, lower raid profile, and heavier fuel burn."
+HULL_FREIGHTER_DESC,"Heavy bulk carrier with massive cargo bays, slow burns, and high piracy exposure."
+HULL_SCOUT_DESC,"Long-range pathfinder tuned for fuel economy, evasion, and derelict recovery."
+HULL_SCRAP_BARGE_DESC,"Belt breaker hulk with extra bays, overlooked by raiders, built for salvage yields."
+HL_OVERBURN_DONE_FUEL,"OVERBURN COMPLETE: Cleared %dR delay (-%d %s)."

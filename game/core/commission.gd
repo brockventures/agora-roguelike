@@ -13,7 +13,9 @@ const MANDATES: Array[Dictionary] = [
 	{
 		"id": "austerity_charter",
 		"name": "Austerity Charter",
+		"name_key": "MANDATE_AUSTERITY_CHARTER_NAME",
 		"desc": "+20% burn rate, -5% liquidation value, +25% Severance.",
+		"desc_key": "MANDATE_AUSTERITY_CHARTER_DESC",
 		"severance_bps": MANDATE_SEVERANCE_BPS,
 		"effects": {
 			"burn_rate": {"add": 0, "mul_bps": 12000},
@@ -24,7 +26,9 @@ const MANDATES: Array[Dictionary] = [
 	{
 		"id": "redline_sol",
 		"name": "Redline Sol",
+		"name_key": "MANDATE_REDLINE_SOL_NAME",
 		"desc": "+30% storm/breach odds, +25% piracy odds, +25% Severance.",
+		"desc_key": "MANDATE_REDLINE_SOL_DESC",
 		"severance_bps": MANDATE_SEVERANCE_BPS,
 		"effects": {
 			"hazard_odds_bps": {"add": 0, "mul_bps": 13000},
@@ -35,7 +39,9 @@ const MANDATES: Array[Dictionary] = [
 	{
 		"id": "predatory_credit",
 		"name": "Predatory Credit",
+		"name_key": "MANDATE_PREDATORY_CREDIT_NAME",
 		"desc": "+100 bps debt interest, -1,000 CR fresh start, +25% Severance.",
+		"desc_key": "MANDATE_PREDATORY_CREDIT_DESC",
 		"severance_bps": MANDATE_SEVERANCE_BPS,
 		"effects": {
 			"interest_bps": {"add": 100, "mul_bps": 10000},

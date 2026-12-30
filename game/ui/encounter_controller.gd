@@ -314,7 +314,7 @@ func request_distress_tow(loop: M0Loop) -> bool:
 	if not bool(st.get("eligible", false)):
 		last_tow_reason = str(st.get("reason", "INVALID"))
 		if loop.hud != null:
-			loop.hud.post_headline_tr("HL_DISTRESS_TOW_REFUSED", [last_tow_reason.to_lower().replace("_", " ")], "TRANSIT", "WARNING")
+			loop.hud.post_headline_tr("HL_DISTRESS_TOW_REFUSED", [M0Loop.fleet_reason_arg(last_tow_reason)], "TRANSIT", "WARNING")
 		loop._bump()
 		return false
 	var fee: int = int(st.get("fee_cr", mini(TOW_MIN_CR, maxi(0, controller.cr - TOW_EXIT_RESERVE_CR))))
@@ -366,7 +366,7 @@ func pay_tribute(loop: M0Loop, amount_cr: int = TRIBUTE_STEP_CR) -> Dictionary:
 	if not bool(st.get("ok", false)):
 		last_tribute_reason = str(st.get("reason", "INVALID"))
 		if loop.hud != null:
-			loop.hud.post_headline_tr("HL_TRIBUTE_REFUSED", [last_tribute_reason.to_lower().replace("_", " ")], "CRISIS", "WARNING")
+			loop.hud.post_headline_tr("HL_TRIBUTE_REFUSED", [M0Loop.fleet_reason_arg(last_tribute_reason)], "CRISIS", "WARNING")
 		loop._bump()
 		return {"ok": false, "reason": last_tribute_reason}
 	var spend: int = int(st["amount_cr"])

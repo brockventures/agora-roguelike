@@ -497,8 +497,8 @@ func _layout_header(rc: RunController, p: Panel, x0: float, w: float, tight: boo
 	nav.visible = rc.ships.size() > 1
 	nav.position = Vector2(x0 + w - 140.0, y + eh + th - HudKit.line_height(nav) - 2.0)
 	nav.size = Vector2(140.0, HudKit.line_height(nav))
-	var r_name: String = str(regime_info.get("name", "")).to_upper()
-	var m_name: String = str(mandate_info.get("name", "")).to_upper()
+	var r_name: String = Loc.data_text(str(regime_info.get("name_key", "")), str(regime_info.get("name", ""))).to_upper() if not regime_info.is_empty() else ""
+	var m_name: String = Loc.data_text(str(mandate_info.get("name_key", "")), str(mandate_info.get("name", ""))).to_upper() if not mandate_info.is_empty() else ""
 	var ind_text: String = ""
 	if r_name != "" and m_name != "":
 		ind_text = tr("FLEET_REGIME_MANDATE_IND") % [tr("FLEET_REGIME_IND") % r_name, tr("FLEET_MANDATE_IND") % m_name]
