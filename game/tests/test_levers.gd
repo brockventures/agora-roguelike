@@ -763,6 +763,21 @@ func test_the_sidebar_notes_follow_the_levers() -> String:
 			return "missing row '%s' in %s" % [want, str(texts)]
 	if not str(texts[texts.find("MARGIN PRESSURE") + 1]).begins_with("COLLATERAL ") or not texts.any(func(t): return str(t).ends_with("CALL BELOW 105%")):
 		return "margin row: %s" % str(texts)
+	var def_b: Dictionary = InputRemap.defaults()
+	var k_f9 := InputEventKey.new()
+	k_f9.physical_keycode = KEY_F9
+	var j_p1 := InputEventJoypadButton.new()
+	j_p1.button_index = JOY_BUTTON_PADDLE1
+	var rb_k: Dictionary = InputRemap.rebind(def_b, M0Loop.ACT_CREDIT, k_f9)
+	var rb_j: Dictionary = InputRemap.rebind(rb_k["bindings"], M0Loop.ACT_CREDIT, j_p1)
+	var credit_rebind_texts: Array = []
+	if bool(rb_k.get("ok", false)) and bool(rb_j.get("ok", false)):
+		InputRemap.apply(rb_j["bindings"])
+		for n in lp.lever_notes("mars"):
+			credit_rebind_texts.append(str(n["text"]))
+		InputRemap.apply(def_b)
+	if not bool(rb_k.get("ok", false)) or not bool(rb_j.get("ok", false)) or not credit_rebind_texts.has("F9 / PADDLE 1 EXTENDS THE LINE"):
+		return "rebound credit hint missing in %s" % str(credit_rebind_texts)
 	w.open_credit(rc, "mars")
 	texts = []
 	for n in lp.lever_notes("mars"):
@@ -789,6 +804,21 @@ func test_the_shares_key_tenders_when_no_lot_is_on_offer() -> String:
 	for want in ["TENDER OFFER", "TENDER: 50 SHARES @ 96 CR", "YOU HOLD 0 OF 451 SHARES", "F / L3 BUYS THE LOT"]:
 		if not rows.has(want):
 			return "missing '%s' in %s" % [want, str(rows)]
+	var def_b: Dictionary = InputRemap.defaults()
+	var k_f10 := InputEventKey.new()
+	k_f10.physical_keycode = KEY_F10
+	var j_p2 := InputEventJoypadButton.new()
+	j_p2.button_index = JOY_BUTTON_PADDLE2
+	var rb_k: Dictionary = InputRemap.rebind(def_b, M0Loop.ACT_SHARES, k_f10)
+	var rb_j: Dictionary = InputRemap.rebind(rb_k["bindings"], M0Loop.ACT_SHARES, j_p2)
+	var tender_rebind_rows: Array = []
+	if bool(rb_k.get("ok", false)) and bool(rb_j.get("ok", false)):
+		InputRemap.apply(rb_j["bindings"])
+		for n in lp.lever_notes("mars"):
+			tender_rebind_rows.append(str(n["text"]))
+		InputRemap.apply(def_b)
+	if not bool(rb_k.get("ok", false)) or not bool(rb_j.get("ok", false)) or not tender_rebind_rows.has("F10 / PADDLE 2 BUYS THE LOT"):
+		return "rebound shares hint missing in %s" % str(tender_rebind_rows)
 	if not lp.dispatch_action(M0Loop.ACT_SHARES) or int(w.state(ARES).shares["player"]) != 50:
 		return "the key did not tender: '%s'" % lp.last_shares_reason
 	if not _any(_texts(c["hud"]), "You tender for 50 ARES HEAVY shares at 96 CR each: 50 of 451 held"):
