@@ -2014,3 +2014,99 @@ func test_sibling_overlaps_and_fleet_top_at_130_pseudo() -> String:
 			scene.free()
 	Loc.set_locale(Loc.LOCALE_EN)
 	return "ok" if bad.is_empty() else "sibling/fleet-top checks failed (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad.slice(0, 12)))]
+
+
+## Regression test: when HudKit.fit_text falls back to AUTOWRAP_WORD_SMART on a label whose
+## prior size.x was narrow/zero (e.g. fresh 1px-wide Label at 1.3x pseudo-locale), Godot must
+## wrap at max_w rather than stacking one glyph per line (570-855px tall) and centering the
+## text out of its clipped Fleet button/row bounds.
+func test_fleet_wrapped_labels_visible_at_130_pseudo() -> String:
+	var bad: Array[String] = []
+	# 1. Direct HudKit.fit_text invariant on a fresh narrow Label.
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	var holder := Control.new()
+	var kit := HudKit.new()
+	kit.apply_scale(1.3)
+	var fresh_l: Label = kit.label(holder, "FreshWrap", HudTheme.ROLE_LABEL, 12, HudTheme.INK, HORIZONTAL_ALIGNMENT_CENTER)
+	var sample_text: String = "[____ÖÖṼÉÉŘßŨŨŘй (-2 F́ŨŨÉÉŁ ÖÖŘ -10% ĤŨŨŁŁ)____]"
+	var wrap_w: float = 330.0
+	kit.fit_text(fresh_l, sample_text, wrap_w)
+	var want_h: float = HudKit.wrapped_height(fresh_l, sample_text, wrap_w)
+	fresh_l.size = Vector2(wrap_w, want_h)
+	if fresh_l.autowrap_mode != TextServer.AUTOWRAP_WORD_SMART:
+		bad.append("fresh_l expected AUTOWRAP_WORD_SMART, got %d" % int(fresh_l.autowrap_mode))
+	if fresh_l.size.y > want_h + 1.0:
+		bad.append("fresh_l size.y %.1f exceeded wrapped_height %.1f" % [fresh_l.size.y, want_h])
+	if fresh_l.get_minimum_size().y > want_h + 1.0:
+		bad.append("fresh_l min.y %.1f exceeded wrapped_height %.1f" % [fresh_l.get_minimum_size().y, want_h])
+	holder.free()
+
+	# 2. Full FleetPanel at 1.3x pseudo-locale after an EN 1.0x refresh (mirrors shots_e6_fleet).
+	Loc.set_locale(Loc.LOCALE_EN)
+	var scene := _scene()
+	scene.settings.set_locale(Loc.LOCALE_EN)
+	scene.settings.set_text_scale(1.0)
+	scene.apply_text_scale()
+	scene.start_new_run(84)
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 5000
+	lp.dock_at("mars")
+	scene.hud.set_commodity("ORE")
+	rc.ships = [
+		{"id": "starter_hull", "hull_value_cr": 0},
+		{"id": "fleet_2", "hull_value_cr": 0, "archetype": "INTERCEPTOR", "hull_pct": 62, "shield_pct": 18},
+		{"id": "fleet_3", "hull_value_cr": 0, "archetype": "FREIGHTER", "hull_pct": 100, "shield_pct": 85},
+		{"id": "fleet_4", "hull_value_cr": 0, "archetype": "SCRAP_BARGE", "hull_pct": 41, "shield_pct": 0},
+		{"id": "fleet_5", "hull_value_cr": 0, "archetype": "SCOUT"},
+	]
+	rc.cargo = {"ORE": 28, "FUEL": 12, "FRAG": 6}
+	rc.sim_clock.pause()
+	scene._refresh_readouts()
+
+	rc.cr = 100000
+	rc.depart("ceres")
+	if not rc.transit.is_empty() and int(rc.transit.get("delay_rounds", 0)) <= 0:
+		rc.transit["delay_rounds"] = 1
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	scene.settings.set_text_scale(1.3)
+	scene.apply_text_scale()
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.dispatch_action(M0Loop.ACT_DOWN)
+	lp.dispatch_action(M0Loop.ACT_DOWN)
+	lp.dispatch_action(M0Loop.ACT_DOWN)
+	scene._refresh_readouts()
+
+	var targets: Array = [
+		["bounty_lbl", scene._fleet["bounty_lbl"], scene._fleet["bounty_bg"]],
+		["overburn_lbl", scene._fleet["overburn_lbl"], scene._fleet["overburn_bg"]],
+		["u_rows[2].name", scene._fleet["u_rows"][2]["name"], scene._fleet["u_rows"][2]["bg"]],
+	]
+	for t in targets:
+		var nm: String = str(t[0])
+		var l: Label = t[1]
+		var bg: Control = t[2]
+		if not l.visible or l.text == "":
+			bad.append("%s must be visible with non-empty text (vis=%s text=%s)" % [nm, str(l.visible), JSON.stringify(l.text)])
+			continue
+		var need: Vector2 = text_extent(l, l.text, l.size)
+		if l.size.y > need.y + 1.0:
+			bad.append("%s size.y %.1f exceeds text extent %.1f (clamped to narrow wrap?)" % [nm, l.size.y, need.y])
+		if l.size.y + 0.5 < need.y:
+			bad.append("%s size.y %.1f shorter than text extent %.1f" % [nm, l.size.y, need.y])
+		if l.get_line_count() < 1 or l.get_visible_line_count() != l.get_line_count():
+			bad.append("%s lines=%d visible_lines=%d" % [nm, l.get_line_count(), l.get_visible_line_count()])
+		var bg_rect := Rect2(bg.position, bg.size)
+		var l_rect := Rect2(l.position, l.size)
+		if not bg_rect.encloses(l_rect):
+			bad.append("%s rect %s escapes its plate %s" % [nm, str(l_rect), str(bg_rect)])
+		if not Rect2(Vector2.ZERO, scene.fleet_panel.size).encloses(l_rect):
+			bad.append("%s rect %s escapes FleetPanel %s" % [nm, str(l_rect), str(scene.fleet_panel.size)])
+		if nm == "u_rows[2].name" and l.autowrap_mode != TextServer.AUTOWRAP_WORD_SMART:
+			bad.append("%s expected wrapped mode at 1.3x pseudo, got %d" % [nm, int(l.autowrap_mode)])
+		if (nm == "bounty_lbl" or nm == "overburn_lbl") and l.autowrap_mode != TextServer.AUTOWRAP_WORD_SMART:
+			bad.append("%s expected wrapped mode at 1.3x pseudo, got %d" % [nm, int(l.autowrap_mode)])
+
+	scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if bad.is_empty() else "fleet wrapped labels failed (%d): %s" % [bad.size(), "\n  ".join(PackedStringArray(bad))]

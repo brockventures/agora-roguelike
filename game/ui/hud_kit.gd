@@ -212,10 +212,17 @@ func fit_text(l: Label, text: String, max_w: float) -> float:
 	if not l.has_theme_font_override("font") or l.get_theme_font("font") != chosen_font:
 		l.add_theme_font_override("font", chosen_font)
 	if not fitted:
+		var wrap_w: float = maxf(1.0, max_w)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# Until it re-shapes, the label's cached minimum width is the unwrapped line's, which
-	# would clamp any size the caller sets to the narrower wrap width.
-	refresh_theme(l)
+		# Update width before re-shaping so Godot never wraps against a stale 1px width
+		# (which stacks one glyph per line and clamps subsequent size.y assignments).
+		l.size.x = wrap_w
+		refresh_theme(l)
+		l.size = Vector2(wrap_w, wrapped_height(l, text, wrap_w))
+	else:
+		# Until it re-shapes, the label's cached minimum width is the unwrapped line's, which
+		# would clamp any size the caller sets to the narrower wrap width.
+		refresh_theme(l)
 	return w if fitted else max_w
 
 
