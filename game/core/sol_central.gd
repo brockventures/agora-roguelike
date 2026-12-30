@@ -411,6 +411,33 @@ static func _affordable_qty(rc: RunController, unit_price: int, budget: int, upp
 	return lo
 
 
+static func _buy_is_solvent(rc: RunController, commodity: String, qty: int, price: int) -> bool:
+	var cost: int = qty * price
+	var fee: int = rc.trade_fee(cost)
+	var snap: Dictionary = rc.snapshot()
+	snap["cr"] = rc.cr - (cost + fee)
+	var snap_cargo: Dictionary = snap.get("cargo", {})
+	snap_cargo[commodity] = int(snap_cargo.get(commodity, 0)) + qty
+	snap["cargo"] = snap_cargo
+	return not bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"])
+
+
+static func _solvent_buy_qty(rc: RunController, commodity: String, price: int, upper: int) -> int:
+	if upper <= 0 or price <= 0:
+		return 0
+	if _buy_is_solvent(rc, commodity, upper, price):
+		return upper
+	var lo: int = 0
+	var hi: int = upper - 1
+	while lo < hi:
+		var mid: int = (lo + hi + 1) >> 1
+		if _buy_is_solvent(rc, commodity, mid, price):
+			lo = mid
+		else:
+			hi = mid - 1
+	return lo
+
+
 ## Closes one auction: re-validates what the player can still pay for, crosses,
 ## settles and clears the buffer.
 static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, market: StationMarket) -> Array:
@@ -476,6 +503,7 @@ static func _close(w: Barons, id: String, au: Dictionary, rc: RunController, mar
 		if str(o["side"]) == SIDE_BUY:
 			f = mini(f, maxi(0, int(s.inventory.get(c, 0))))
 			f = _affordable_qty(rc, price, rc.cr, f)
+			f = _solvent_buy_qty(rc, c, price, f)
 			if f <= 0:
 				continue
 		else:

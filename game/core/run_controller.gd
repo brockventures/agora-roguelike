@@ -1241,12 +1241,16 @@ func _short_mark_price_for(station: String, commodity: String, w_mods: Array, c_
 		return 0
 	var base: float = float(base_map[comm])
 	var price_bps: int = 0
+	var ask_price_bps: int = 0
 	for mod_group in [w_mods, c_mods]:
 		for m in mod_group:
 			if m is Dictionary and StationMarket._mod_matches(m, st, comm):
 				price_bps += int(m.get("price_bps", 0))
+				ask_price_bps += int(m.get("ask_price_bps", 0))
 	if price_bps != 0:
 		base *= float(maxi(1000, 10000 + price_bps)) / 10000.0
+	if ask_price_bps != 0:
+		base *= float(maxi(1000, 10000 + ask_price_bps)) / 10000.0
 	return maxi(1, Transit.py_round(base))
 
 
@@ -1347,8 +1351,6 @@ func open_short(commodity: String, qty: int, price: int = -1, mkt: StationMarket
 			var fill: Dictionary = mkt.execute(docked_at, comm, "SELL", qty, 0.0)
 			res["counterparty"] = str(fill.get("counterparty", ""))
 			res["counterparty_id"] = str(fill.get("counterparty_id", ""))
-			if world != null:
-				world.record_trade(docked_at, comm, "SELL", qty)
 		cr -= int(res["margin_cr"]) + fee
 		res["fee_cr"] = fee
 		record_audit_trade(qty)

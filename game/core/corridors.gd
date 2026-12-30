@@ -349,7 +349,7 @@ static func settle_pending_raid(w: Barons, rc: RunController, pending: Dictionar
 		taken += int(stripped[c])
 	var lost_val: int = maxi(0, val_before - int(hold_value(rc)["value"])) if taken > 0 else 0
 	var ins_payout: int = 0
-	if choice == "surrender" and taken > 0 and not rc.transit.is_empty() and bool(rc.transit.get("insured", false)):
+	if (choice == "surrender" or choice == "fight") and taken > 0 and not rc.transit.is_empty() and bool(rc.transit.get("insured", false)):
 		ins_payout = Hazards.insurance_payout(lost_val)
 		if ins_payout > 0:
 			rc.cr += ins_payout

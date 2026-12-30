@@ -296,7 +296,7 @@ func test_market_liquidity_audit_auction_and_lever_wiring() -> String:
 	if bool(bad_cov["ok"]) or str(bad_cov["reason"]) != "INSUFFICIENT_LIQUIDITY" or not rc.short_desk.has_open():
 		return "empty ask book must reject cover_short with INSUFFICIENT_LIQUIDITY: %s" % str(bad_cov)
 
-	# 2. Live book drains depth on open_short and applies world.record_trade sell pressure.
+	# 2. Live book drains depth on open_short without recording physical sell pressure on baron.
 	var live_mkt := StationMarket.new(["earth", "ceres"])
 	var rc2 := RunController.new(null, 273, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
 	rc2.world = Barons.for_new_run()
@@ -309,8 +309,8 @@ func test_market_liquidity_audit_auction_and_lever_wiring() -> String:
 	if after_bids != before_bids - 10:
 		return "open_short did not execute on StationMarket book: %d -> %d" % [before_bids, after_bids]
 	var sc_state: BaronState = rc2.world.state("sol_central")
-	if sc_state == null or int(sc_state.pressure_bps.get("FOOD", 0)) <= 0:
-		return "open_short did not record sell pressure on anchoring baron: %s" % str(sc_state.pressure_bps if sc_state != null else {})
+	if sc_state == null or int(sc_state.pressure_bps.get("FOOD", 0)) != 0:
+		return "synthetic open_short must not record physical sell pressure on baron: %s" % str(sc_state.pressure_bps if sc_state != null else {})
 
 	# 3. Antitrust audit enforces cap and deducts fee on open_short and cover_short.
 	rc2.crisis_deck = CrisisDeck.new(273)
@@ -422,4 +422,41 @@ func test_in_transit_ceres_short_and_live_mod_mark_to_market() -> String:
 		return "expected crisis +5000 bps Ceres mark 14 (9.5 * 1.5), got %d" % int(rc.short_desk.positions[0]["last_mark_price"])
 	if rc.pending_bankruptcy:
 		return "advance_short_desk should call reassess() and clear resolved pending_bankruptcy"
+	return "ok"
+
+
+func test_short_mark_price_includes_ask_price_bps_and_isolates_baron_pressure() -> String:
+	var rc := RunController.new(null, 283, DoomsdayClock.new(36000, 0, 0, 0), {}, 4)
+	rc.world = Barons.for_new_run()
+	var mkt := StationMarket.new(["earth", "mars"])
+	mkt.set_world(rc.world)
+	rc.docked_at = "mars"
+	var mars_baron: String = rc.world.baron_at("mars")
+	if mars_baron == "":
+		return "setup: expected baron anchoring mars"
+	var op: Dictionary = rc.open_short("ORE", 10, -1, mkt)
+	if not bool(op["ok"]):
+		return "setup: open_short on mars ORE failed: %s" % str(op)
+	var bs: BaronState = rc.world.state(mars_baron)
+	if int(bs.pressure_bps.get("ORE", 0)) != 0:
+		return "synthetic open_short must not add physical Baron sell pressure: %s" % str(bs.pressure_bps)
+
+	# 1. Bid-only Levers sell pressure (price_bps: -2000, ask_price_bps: +2500) on top of
+	#    pipeline outsider_ask_bps (+800) must NOT understate MtM (15.0 * 0.8 * 1.33 = 15.96 -> 16).
+	rc.world.record_trade("mars", "ORE", "SELL", 50)
+	if int(bs.pressure_bps.get("ORE", 0)) != 2000:
+		return "setup: physical record_trade must apply 2000 pressure_bps, got %s" % str(bs.pressure_bps)
+	rc.advance_short_desk(1)
+	var mark_under_pressure: int = int(rc.short_desk.positions[0]["last_mark_price"])
+	if mark_under_pressure != 16:
+		return "bid-only Levers pressure distorted short cover MtM: expected 16, got %d" % mark_under_pressure
+
+	# 2. Corner squeeze (ask_price_bps: +5000) + outsider_ask_bps (+800) raises MtM cover liability
+	#    to cover ask (15.0 * 1.58 = 23.7 -> 24).
+	bs.pressure_bps.clear()
+	bs.scratch["corner"] = {"ORE": 1}
+	rc.advance_short_desk(2)
+	var mark_squeezed: int = int(rc.short_desk.positions[0]["last_mark_price"])
+	if mark_squeezed != 24:
+		return "expected corner ask_price_bps squeeze mark 24 (15.0 * 1.58), got %d" % mark_squeezed
 	return "ok"

@@ -867,3 +867,59 @@ func test_close_blocks_buy_when_inventory_empty_and_caps_to_available() -> Strin
 	if lapses2.is_empty() or int(lapses2[0]["qty"]) != 5:
 		return "expected 5 lapsed units after capping to 3, got %s" % str(ev2)
 	return "ok"
+
+
+func test_close_caps_buy_fill_to_preserve_chapter11_solvency() -> String:
+	# Case 1: leveraged corp gets partial fill capped right at the Chapter 11 solvency line.
+	var c := _ctx()
+	var rc: RunController = c["rc"]
+	var w: Barons = c["world"]
+	w.data["consequence"]["random_event_bps"] = 0
+	var com: String = str(_auction(c, 5)["commodity"])
+	rc.cr = 2000
+	rc.cargo.clear()
+	var limit: int = _best_ask(c, com) + 12
+	if not bool(_queue(c, 5, "BUY", 20, limit)["ok"]):
+		return "failed to queue leveraged auction buy"
+	var res: Dictionary = SolCentral.resolve(w, SOL, com, _buffer(c), c["market"])
+	var price: int = int(res["price"])
+	if price <= 0 or int(res["volume"]) != 20:
+		return "setup: expected full 20-unit cross before solvency cap: %s" % str(res)
+	var haircut: int = rc.haircut_bps()
+	var base_liq: int = int(rc.assess()["liquidation_value"])
+	var target_qty: int = 5
+	var drop_at_target: int = target_qty * price - Piracy.cargo_value(com, target_qty) * haircut / 10000
+	var drop_at_next: int = (target_qty + 1) * price - Piracy.cargo_value(com, target_qty + 1) * haircut / 10000
+	if drop_at_target <= 0 or drop_at_next <= drop_at_target:
+		return "setup: unexpected haircut drop profile at price=%d (%d -> %d)" % [price, drop_at_target, drop_at_next]
+	rc.doomsday.principal_debt = base_liq - drop_at_target
+	if bool(rc.assess()["insolvent"]):
+		return "setup: corp must start solvent before auction close"
+	var ev: Array = _boundary(c, 6)
+	var clears: Array = ev.filter(func(e): return str(e["kind"]) == "auction_clear")
+	var lapses: Array = ev.filter(func(e): return str(e["kind"]) == "auction_lapse")
+	if bool(rc.assess()["insolvent"]):
+		return "auction BUY fill pushed leveraged corp into Chapter 11: assess=%s ev=%s" % [str(rc.assess()), str(ev)]
+	if clears.is_empty() or int(clears[0]["bought"]) != target_qty or int(rc.cargo.get(com, 0)) != target_qty:
+		return "expected leveraged BUY capped to %d units, got ev=%s cargo=%s" % [target_qty, str(ev), str(rc.cargo)]
+	if lapses.is_empty() or int(lapses[0]["qty"]) != 20 - target_qty:
+		return "expected %d lapsed units after solvency cap, got %s" % [20 - target_qty, str(ev)]
+
+	# Case 2: zero solvency headroom rejects the BUY fill completely.
+	var c2 := _ctx()
+	var rc2: RunController = c2["rc"]
+	var w2: Barons = c2["world"]
+	w2.data["consequence"]["random_event_bps"] = 0
+	var com2: String = str(_auction(c2, 5)["commodity"])
+	rc2.cr = 2000
+	rc2.cargo.clear()
+	if not bool(_queue(c2, 5, "BUY", 10, _best_ask(c2, com2) + 12)["ok"]):
+		return "failed to queue zero-headroom auction buy"
+	rc2.doomsday.principal_debt = int(rc2.assess()["liquidation_value"])
+	var cr0: int = rc2.cr
+	var ev2: Array = _boundary(c2, 6)
+	if _kinds(ev2).has("auction_clear") or not _kinds(ev2).has("auction_lapse"):
+		return "expected zero-headroom BUY to lapse completely, got %s" % str(ev2)
+	if rc2.cr != cr0 or int(rc2.cargo.get(com2, 0)) != 0 or bool(rc2.assess()["insolvent"]):
+		return "zero-headroom BUY mutated state or caused insolvency: cr=%d cargo=%s assess=%s" % [rc2.cr, str(rc2.cargo), str(rc2.assess())]
+	return "ok"

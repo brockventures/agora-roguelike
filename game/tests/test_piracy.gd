@@ -614,3 +614,78 @@ func test_piracy_fence_direct_and_alias_parity() -> String:
 	if not bool(res["ok"]) or not desk.fenced_lots().is_empty():
 		return "Piracy/PiracyFence roundtrip buy failed: %s" % str(res)
 	return "ok"
+
+
+func test_insured_piracy_fight_loss_pays_out_while_pay_and_escape_do_not() -> String:
+	# 1. Fight loss on an insured voyage indemnifies the lost cargo value.
+	var w := Barons.for_new_run()
+	var rc := RunController.new(null, 283, DoomsdayClock.new(36000, 0, 0, 0), {}, 10)
+	rc.world = w
+	rc.cr = 30000
+	rc.cargo = {"MACHINERY": 100}
+	rc.cargo_capacity = 200
+	var dep: Dictionary = rc.depart("ceres", null, "", true)
+	if not bool(dep["ok"]) or not bool(rc.transit.get("insured", false)):
+		return "setup: insured depart failed"
+	var desk := Piracy.new([1.0, 1.0], null, null, 283)
+	desk.bags.force("raid", true)
+	var rolled = desk.roll_departure("raid-fight-ins", StationMarket.PLAYER_ID, "earth", "ceres", true, "MACHINERY", 100, false, 1, "", 2120, 100)
+	if rolled == null or not bool(rolled.get("raided", false)):
+		return "setup: expected forced raid"
+	desk.bags.force("escape", false)
+	var pending: Dictionary = {
+		"desk": desk,
+		"demand": rolled["demand"],
+		"transit_id": "raid-fight-ins",
+		"origin": "earth",
+		"destination": "ceres",
+		"commodity": "MACHINERY",
+		"value": 2120,
+		"sponsor": "",
+		"apply_bounty": false,
+		"was_traced": false,
+		"round_num": 1,
+	}
+	var cr_before: int = rc.cr
+	var val_before: int = int(Corridors.hold_value(rc)["value"])
+	var evs: Array = []
+	var settled: Dictionary = Corridors.settle_pending_raid(w, rc, pending, "fight", evs)
+	if not bool(settled["ok"]) or str(settled["status"]) != "lost" or int(settled["qty_taken"]) != 50:
+		return "expected lost fight taking 50 units, got %s" % str(settled)
+	var lost_val: int = val_before - int(Corridors.hold_value(rc)["value"])
+	var expected_payout: int = Hazards.insurance_payout(lost_val)
+	if expected_payout <= 0 or int(settled["insurance_payout"]) != expected_payout:
+		return "expected insurance payout %d on fight loss, got %s" % [expected_payout, str(settled)]
+	if rc.cr != cr_before + expected_payout:
+		return "expected rc.cr %d after fight insurance payout, got %d" % [cr_before + expected_payout, rc.cr]
+	if int(rc.transit.get("insurance_payout", 0)) != expected_payout:
+		return "expected transit insurance_payout %d, got %s" % [expected_payout, str(rc.transit)]
+	if evs.is_empty() or int(evs[0].get("insurance_payout", 0)) != expected_payout:
+		return "expected event insurance_payout %d, got %s" % [expected_payout, str(evs)]
+
+	# 2. Fight escape (taken == 0) emits no insurance payout.
+	var desk_esc := Piracy.new([1.0, 1.0], null, null, 284)
+	var rolled_esc = desk_esc.roll_departure("raid-fight-esc", StationMarket.PLAYER_ID, "earth", "ceres", true, "MACHINERY", 50, false, 2, "", 1060, 50)
+	desk_esc.bags.force("escape", true)
+	var pending_esc: Dictionary = pending.duplicate()
+	pending_esc["desk"] = desk_esc
+	pending_esc["demand"] = rolled_esc["demand"]
+	pending_esc["transit_id"] = "raid-fight-esc"
+	var cr_before_esc: int = rc.cr
+	var settled_esc: Dictionary = Corridors.settle_pending_raid(w, rc, pending_esc, "fight", [])
+	if not bool(settled_esc["ok"]) or str(settled_esc["status"]) != "escaped" or int(settled_esc["insurance_payout"]) != 0 or rc.cr != cr_before_esc:
+		return "escaped fight must not pay insurance: %s cr=%d->%d" % [str(settled_esc), cr_before_esc, rc.cr]
+
+	# 3. Cash ransom ("pay", taken == 0) remains unindemnified.
+	var desk_pay := Piracy.new([1.0, 1.0], null, null, 285)
+	var rolled_pay = desk_pay.roll_departure("raid-pay-ins", StationMarket.PLAYER_ID, "earth", "ceres", true, "MACHINERY", 50, false, 3, "", 1060, 50)
+	var ransom: int = int(rolled_pay["demand"]["ransom"])
+	var pending_pay: Dictionary = pending.duplicate()
+	pending_pay["desk"] = desk_pay
+	pending_pay["demand"] = rolled_pay["demand"]
+	pending_pay["transit_id"] = "raid-pay-ins"
+	var cr_before_pay: int = rc.cr
+	var settled_pay: Dictionary = Corridors.settle_pending_raid(w, rc, pending_pay, "pay", [])
+	if not bool(settled_pay["ok"]) or int(settled_pay["insurance_payout"]) != 0 or rc.cr != cr_before_pay - ransom:
+		return "cash ransom must remain unindemnified: %s cr=%d->%d ransom=%d" % [str(settled_pay), cr_before_pay, rc.cr, ransom]
+	return "ok"
