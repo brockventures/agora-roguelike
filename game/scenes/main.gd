@@ -785,6 +785,7 @@ static func initial_run_seed() -> int:
 ## Creates a fresh RunController and binds it to the HUD, loop and clock.
 func start_new_run(p_seed: int = DEFAULT_RUN_SEED) -> RunController:
 	var rc: RunController = run_persistence.start_new_run(loop, p_seed)
+	rc.attach_macro_regime()
 	initialize_systems(rc)
 	return rc
 
@@ -901,6 +902,23 @@ func _on_run_restarted(rc: RunController) -> void:
 	controller = rc
 	if toasts != null:
 		toasts.clear()
+	if chrome_view != null:
+		chrome_view.reset_for_new_run()
+	if map_view != null:
+		map_view.clear_sig()
+	if trading_deck_view != null:
+		trading_deck_view.clear_sig()
+	if modal_ctrl != null:
+		modal_ctrl.clear_sig()
+	if fleet_view != null:
+		fleet_view.clear_fast_key()
+	_trade_flash_born = -1.0
+	_trade_flash_side = ""
+	_last_trade_flash_alpha = 0.0
+	if trading_deck_view != null and trading_deck_view.ticket.has("flash"):
+		(trading_deck_view.ticket["flash"] as CanvasItem).visible = false
+	_last_paused_speed_sig = []
+	_fleet_park_sig = []
 	_bind_steam_hooks()
 	_bind_round_pulse_controller()
 	_onb_bind_controller()

@@ -2326,3 +2326,42 @@ func test_claim_fenced_lot_full_hold_reports_cargo_full() -> String:
 	return "ok"
 
 
+func test_start_next_run_carries_macro_regime_and_mandate() -> String:
+	var packed: PackedScene = load(MAIN_SCENE_PATH)
+	var main: MainScene = packed.instantiate()
+	var rc1: RunController = main.start_new_run(17)
+	var expected_r1: String = RunController.roll_macro_regime(17)
+	if rc1.macro_regime != expected_r1 or rc1.macro_regime == "":
+		main.free()
+		return "start_new_run did not attach seeded macro_regime: got=%s want=%s" % [rc1.macro_regime, expected_r1]
+	rc1.profile.rescues_completed = 1
+	var m_res: Dictionary = rc1.apply_mandate("austerity_charter")
+	if not bool(m_res.get("ok", false)):
+		main.free()
+		return "failed to apply mandate on Run 1: %s" % str(m_res)
+	var rc2: RunController = main.loop.start_next_run()
+	var expected_r2: String = RunController.roll_macro_regime(rc2.run_seed) if rc2 != null else ""
+	var ok_regime: bool = rc2 != null and rc2.macro_regime == expected_r2 and rc2.macro_regime != ""
+	var ok_mandate: bool = rc2 != null and rc2.active_mandate == "austerity_charter"
+	var ref_rc: RunController = RunController.new(rc2.profile, rc2.run_seed) if rc2 != null else null
+	if ref_rc != null:
+		ref_rc.attach_macro_regime(expected_r2)
+		ref_rc.apply_mandate("austerity_charter")
+	var ok_mods: bool = rc2 != null and ref_rc != null and rc2.haircut_bps() == ref_rc.haircut_bps() and rc2.interest_rate_bps() == ref_rc.interest_rate_bps()
+	var got_regime: String = rc2.macro_regime if rc2 != null else "null"
+	var got_mandate: String = rc2.active_mandate if rc2 != null else "null"
+	main.free()
+	if not ok_regime:
+		return "start_next_run did not re-attach seeded macro_regime: got=%s want=%s" % [got_regime, expected_r2]
+	if not ok_mandate:
+		return "start_next_run did not carry forward active_mandate: got=%s" % got_mandate
+	if not ok_mods:
+		return "Run 2 modifiers did not reflect carried macro_regime/active_mandate"
+	# Bare controller without macro_regime or active_mandate stays bare across start_next_run.
+	var bare_lp := M0Loop.new(OrbitalHUD.new(RunController.new(null, 18)))
+	var bare_next: RunController = bare_lp.start_next_run()
+	if bare_next == null or bare_next.macro_regime != "" or bare_next.active_mandate != "":
+		return "bare controller must stay bare across start_next_run"
+	return "ok"
+
+

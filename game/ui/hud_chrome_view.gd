@@ -65,6 +65,20 @@ func clear_sig() -> void:
 	_toast_last_anchor_top = -1.0
 
 
+func reset_for_new_run() -> void:
+	_wipe_born.clear()
+	_wipe_primed = false
+	_ticker_seqs.clear()
+	_ticker_widths.clear()
+	_ticker_wipe_fracs.clear()
+	for _i in ticker_wipes.size():
+		_ticker_wipe_fracs.append(-1.0)
+	for cover in ticker_wipes:
+		if cover is CanvasItem:
+			(cover as CanvasItem).visible = false
+	clear_sig()
+
+
 # --- Header: wordmark, paper tabs, stacked stat chips ---
 
 func build_header(p_header_panel: Panel, kit: HudKit) -> void:

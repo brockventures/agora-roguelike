@@ -2770,9 +2770,15 @@ func _open_perk_select() -> void:
 ## above become RunController modifiers), new seed, fresh books, docked at the
 ## M0 station. Returns the new controller.
 func start_next_run() -> RunController:
+	var prev_regime: String = controller.macro_regime if controller != null else ""
+	var prev_mandate: String = controller.active_mandate if controller != null else ""
 	var rc: RunController = CollapseFlow.prepare_next_run(controller, hud)
 	if rc == null:
 		return null
+	if prev_regime != "":
+		rc.attach_macro_regime()
+	if prev_mandate != "":
+		rc.apply_mandate(prev_mandate)
 	focus_trap = {}  # a new run starts on its own defaults, not the old corp's focus
 	_broken_ids = []
 	market = StationMarket.new()

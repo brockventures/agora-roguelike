@@ -443,3 +443,64 @@ func test_map_beacon_pulse_steps_at_12fps_and_respects_reduced_motion() -> Strin
 	if rm_phase != 0.0 or rm_radius != 0.0:
 		return "reduced_motion must zero beacon pulse (%f, %f)" % [rm_phase, rm_radius]
 	return "ok"
+
+
+func test_run_restart_resets_ticker_wipe_and_trade_flash() -> String:
+	var scene := _scene()
+	# Run 1: post a fresh headline (seq 4), let its wipe finish, and trigger a trade flash.
+	scene.freeze_motion_at(10.0)
+	scene.hud.post_headline("Run 1 headline occupying seq 4.", "MARKET", "INFO")
+	var seq1: int = scene.hud._headline_seq
+	scene._refresh_readouts()
+	var r1_start: float = _revealed(scene, 0)
+	scene.freeze_motion_at(10.0 + 3.0 / MainScene.MOTION_FPS)
+	scene._refresh_readouts()
+	var r1_done: float = _revealed(scene, 0)
+	scene.trigger_trade_flash("BUY")
+	var flash_rect: ColorRect = scene._ticket["flash"]
+	if r1_start != 0.0 or r1_done != 1.0 or scene._trade_flash_born < 0.0 or not flash_rect.visible:
+		scene.free()
+		return "Run 1 setup failed: r1_start=%f r1_done=%f flash_born=%f flash_vis=%s" % [r1_start, r1_done, scene._trade_flash_born, str(flash_rect.visible)]
+
+	# Restart into Run 2: wipe tracking, ticker seq cache, and trade flash must reset.
+	scene.loop.start_next_run()
+	var err := ""
+	if not scene.chrome_view._wipe_born.is_empty():
+		err = "_wipe_born leaked across restart: %s" % str(scene.chrome_view._wipe_born)
+	elif scene.chrome_view._wipe_primed:
+		err = "_wipe_primed must reset to false on restart"
+	elif not scene.chrome_view._ticker_seqs.is_empty():
+		err = "_ticker_seqs leaked across restart: %s" % str(scene.chrome_view._ticker_seqs)
+	elif scene.chrome_view._ticker_wipe_fracs.size() != scene.ticker_wipes.size():
+		err = "_ticker_wipe_fracs size mismatch after restart: %d vs %d" % [scene.chrome_view._ticker_wipe_fracs.size(), scene.ticker_wipes.size()]
+	elif scene._trade_flash_born != -1.0 or flash_rect.visible:
+		err = "trade flash leaked across restart: born=%f vis=%s" % [scene._trade_flash_born, str(flash_rect.visible)]
+	if err == "":
+		for f in scene.chrome_view._ticker_wipe_fracs:
+			if f != -1.0:
+				err = "_ticker_wipe_fracs entry not reset to -1.0: %s" % str(scene.chrome_view._ticker_wipe_fracs)
+				break
+	if err != "":
+		scene.free()
+		return err
+
+	# First Run-2 refresh primes the re-seeded default headlines without wiping them.
+	scene.freeze_motion_at(20.0)
+	scene._refresh_readouts()
+	var r2_seed: float = _revealed(scene, 0)
+	# First fresh Run-2 headline reuses seq 4 and must wipe in cleanly in thirds.
+	scene.hud.post_headline("Run 2 headline reusing seq 4.", "REGULATION", "WARNING")
+	var seq2: int = scene.hud._headline_seq
+	var got: Array = []
+	for k in 4:
+		scene.freeze_motion_at(20.0 + float(k) / MainScene.MOTION_FPS)
+		scene._refresh_readouts()
+		got.append(snappedf(_revealed(scene, 0), 0.001))
+	scene.free()
+	if seq2 != seq1:
+		return "expected Run 2 headline seq to reset and match Run 1 (%d vs %d)" % [seq2, seq1]
+	if r2_seed != 1.0:
+		return "Run 2 default headlines must show whole on first refresh, got %f" % r2_seed
+	if got != [0.0, 0.333, 0.667, 1.0]:
+		return "Run 2 headline did not wipe in cleanly: %s" % str(got)
+	return "ok"
