@@ -420,8 +420,7 @@ func test_palette_constants_match_the_design_system_tokens() -> String:
 	for k in pairs:
 		if not Color(css[k]).is_equal_approx(pairs[k]):
 			return "%s: tokens %s, HudTheme %s" % [k, css[k], pairs[k].to_html(false)]
-	# Default ask is darkened from CSS --ag-ask (#c74d24) to #a83b18 (#237) to clear WCAG 1.4.11 >= 3.0:1 on PAPER/PAPER_DEEP.
-	if not Palette.bid_color(Palette.DEFAULT).is_equal_approx(Color(css["ag-bid"])) or not Palette.ask_color(Palette.DEFAULT).is_equal_approx(Color("a83b18")):
+	if not Palette.bid_color(Palette.DEFAULT).is_equal_approx(Color(css["ag-bid"])) or not Palette.ask_color(Palette.DEFAULT).is_equal_approx(Color(css["ag-ask"])):
 		return "default bid/ask mismatch: %s / %s" % [Palette.bid_color(Palette.DEFAULT).to_html(false), Palette.ask_color(Palette.DEFAULT).to_html(false)]
 	var pal := RegEx.create_from_string("data-palette=\"(\\w+)\"\\] \\{ --ag-bid: (#\\w+); --ag-ask: (#\\w+);")
 	var f := FileAccess.open(TOKENS_DIR + "colors.css", FileAccess.READ)

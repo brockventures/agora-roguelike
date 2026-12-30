@@ -30,7 +30,7 @@
 
   /* market meaning (default) */
   --ag-bid: #1a6b75;
-  --ag-ask: #c74d24;
+  --ag-ask: #a83b18;
   --ag-bid-ink: var(--ag-bone);
   --ag-ask-ink: var(--ag-ink);
 }
