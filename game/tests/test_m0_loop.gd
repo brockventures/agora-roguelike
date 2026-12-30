@@ -623,8 +623,8 @@ func test_priority_sounds_are_never_dropped_behind_clicks() -> String:
 	var alarm_voice: int = main.choose_sfx_voice(true, busy)
 	# All voices busy: an alarm steals the oldest routine voice, never a priority one.
 	busy.fill(true)
-	main._voice_order.assign([5, 2, 9, 7, 3, 4])
-	main._voice_priority.assign([false, false, false, false, true, true])
+	main.audio_driver._voice_order.assign([5, 2, 9, 7, 3, 4])
+	main.audio_driver._voice_priority.assign([false, false, false, false, true, true])
 	var stolen: int = main.choose_sfx_voice(true, busy)
 	var routine_none: int = main.choose_sfx_voice(false, busy)
 	var is_prio: bool = main.tactile_audio.is_priority_sound(TactileAudio.ALARM_CRITICAL) and main.tactile_audio.is_priority_sound(TactileAudio.ALARM_WARNING) and main.tactile_audio.is_priority_sound(TactileAudio.MARKET_BELL) and not main.tactile_audio.is_priority_sound(TactileAudio.KEY_CLICK_DOWN)
