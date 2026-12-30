@@ -318,11 +318,20 @@ func test_real_input_events_drive_the_loop() -> String:
 	var cr0: int = ctx["rc"].cr
 	if not lp.handle_input(a) or ctx["rc"].cr >= cr0:
 		return "A did not submit"
+	var cr_after_buy: int = ctx["rc"].cr
+	var fills_after_buy: int = lp.total_fills
 	var released := InputEventJoypadButton.new()
 	released.button_index = JOY_BUTTON_A
 	released.pressed = false
-	if lp.handle_input(released):
+	if not lp.handle_input(released):
+		return "tracked release of pressed A should be consumed"
+	if ctx["rc"].cr != cr_after_buy or lp.total_fills != fills_after_buy:
 		return "button release must not act"
+	var untracked_rel := InputEventJoypadButton.new()
+	untracked_rel.button_index = JOY_BUTTON_A
+	untracked_rel.pressed = false
+	if lp.handle_input(untracked_rel):
+		return "untracked button release must return false"
 	var down := InputEventKey.new()
 	down.physical_keycode = KEY_S
 	down.pressed = true
@@ -1052,15 +1061,24 @@ func test_distinct_trade_auction_overlay_and_release_sfx() -> String:
 	if not heard.has(TactileAudio.MODAL_CLOSE):
 		return "_set_overlay close did not play MODAL_CLOSE: %s" % str(heard)
 
-	# 4. Action release emits KEY_CLICK_UP.
+	# 4. Tracked action release emits KEY_CLICK_UP; untracked release does not.
+	lp.set_tab(M0Loop.Tab.MARKET)
+	var untracked_rel := InputEventAction.new()
+	untracked_rel.action = M0Loop.ACT_RIGHT
+	untracked_rel.pressed = false
 	heard.clear()
 	hud.tactile_audio.advance_time(1.0)
-	var rel := InputEventAction.new()
-	rel.action = M0Loop.ACT_RIGHT
-	rel.pressed = false
-	lp.handle_input(rel)
-	if not heard.has(TactileAudio.KEY_CLICK_UP):
-		return "action release did not play KEY_CLICK_UP: %s" % str(heard)
+	if lp.handle_input(untracked_rel) or heard.has(TactileAudio.KEY_CLICK_UP):
+		return "untracked action release must not play KEY_CLICK_UP or return true: %s" % str(heard)
+	var press_r := InputEventAction.new()
+	press_r.action = M0Loop.ACT_RIGHT
+	press_r.pressed = true
+	if not lp.handle_input(press_r):
+		return "ACT_RIGHT press on Tab.MARKET failed"
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if not lp.handle_input(untracked_rel) or not heard.has(TactileAudio.KEY_CLICK_UP):
+		return "tracked action release did not play KEY_CLICK_UP: %s" % str(heard)
 	return "ok"
 
 
@@ -1997,5 +2015,117 @@ func test_encounter_and_voyage_controller_delegation() -> String:
 	if lp.escort_enabled or lp.insurance_enabled or lp.last_depart_reason != "" or lp.has_pending_salvage() or lp.salvage_cursor != 0:
 		bad.append("reset_for_new_run() did not clear transient state")
 	return "ok" if bad.is_empty() else "; ".join(PackedStringArray(bad))
+
+
+func test_act_project_refusal_at_rescue_site_does_not_open_sovereign_decree() -> String:
+	var ctx := _loop(272)
+	var rc: RunController = ctx["rc"]
+	var lp: M0Loop = ctx["loop"]
+	rc.world = Barons.for_new_run()
+	lp._attach_world()
+	rc.attach_sovereign()
+	rc.sovereign = SovereignTakeover.load_default()
+	rc.sovereign.start(rc.sim_clock.total_ticks)
+	for id in rc.world.ids():
+		Takeover.take(rc.world, id, Takeover.PLAYER, rc)
+	rc.open_rescue()
+	var site: String = str(rc.rescue.current()["site"])
+	# At the active Rescue site with an empty hold: ACT_PROJECT must refuse delivery
+	# and MUST NOT pop OVERLAY_SOVEREIGN_DECREE.
+	lp.dock_at(site)
+	rc.cargo = {}
+	var handled_at_site: bool = lp.dispatch_action(M0Loop.ACT_PROJECT)
+	if handled_at_site:
+		return "refused delivery at active Rescue site should return false"
+	if lp.overlay_state == M0Loop.OVERLAY_SOVEREIGN_DECREE:
+		return "refused delivery at active Rescue site must not open OVERLAY_SOVEREIGN_DECREE"
+	if lp.last_project_reason == "":
+		return "expected non-empty last_project_reason after refused delivery at Rescue site"
+	# Away from the active Rescue site with sovereign active: ACT_PROJECT opens the decree.
+	var other_site: String = "earth" if site != "earth" else "mars"
+	lp.dock_at(other_site)
+	var handled_away: bool = lp.dispatch_action(M0Loop.ACT_PROJECT)
+	if not handled_away or lp.overlay_state != M0Loop.OVERLAY_SOVEREIGN_DECREE:
+		return "ACT_PROJECT away from Rescue site should open OVERLAY_SOVEREIGN_DECREE (handled=%s overlay=%s)" % [str(handled_away), lp.overlay_state]
+	return "ok"
+
+
+func test_release_sfx_tracks_pressed_actions_and_ignores_blocked_releases() -> String:
+	var ctx := _loop(273)
+	var rc: RunController = ctx["rc"]
+	var hud: OrbitalHUD = ctx["hud"]
+	var lp: M0Loop = ctx["loop"]
+	var heard: Array = []
+	hud.tactile_audio.sound_played.connect(func(id, _bus, _db, _pitch): heard.append(id))
+	lp.set_tab(M0Loop.Tab.MARKET)
+
+	var make_act := func(act: String, pressed: bool) -> InputEventAction:
+		var ev := InputEventAction.new()
+		ev.action = act
+		ev.pressed = pressed
+		return ev
+
+	# 1. Blocked action behind a modal must not record or emit KEY_CLICK_UP on release.
+	lp._set_overlay(M0Loop.OVERLAY_CHAPTER_11)
+	if lp.handle_input(make_act.call(M0Loop.ACT_TAB_NEXT, true)):
+		return "ACT_TAB_NEXT must be blocked behind OVERLAY_CHAPTER_11"
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if lp.handle_input(make_act.call(M0Loop.ACT_TAB_NEXT, false)) or heard.has(TactileAudio.KEY_CLICK_UP):
+		return "blocked release behind modal must not emit KEY_CLICK_UP or return true"
+
+	# 2. Modal-handled press/release emits KEY_CLICK_UP on release.
+	lp.crisis_deck.active = [{"uid": 701, "id": "localized_shortage", "kind": "shortage", "tier": "early", "name": "Shortage", "text": "Shortage", "band": "low", "station": "mars", "commodity": "ORE", "started_round": 1, "expires_round": 10, "rounds": 9, "effects": {"depth_bps": 5000}}]
+	lp.crisis_deck.awaiting_ack = [701]
+	lp._set_overlay(M0Loop.OVERLAY_CRISIS)
+	lp.crisis_cursor = 1
+	if not lp.handle_input(make_act.call(M0Loop.ACT_UP, true)):
+		return "ACT_UP inside crisis dilemma should be handled"
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if not lp.handle_input(make_act.call(M0Loop.ACT_UP, false)) or not heard.has(TactileAudio.KEY_CLICK_UP):
+		return "modal-handled release should emit KEY_CLICK_UP and return true"
+
+	# 3. _held.clear() clears tracked presses so a later release emits no KEY_CLICK_UP.
+	lp._set_overlay(M0Loop.OVERLAY_NONE)
+	if not lp.handle_input(make_act.call(M0Loop.ACT_RIGHT, true)):
+		return "ACT_RIGHT press failed"
+	lp._held.clear()
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if lp.handle_input(make_act.call(M0Loop.ACT_RIGHT, false)) or heard.has(TactileAudio.KEY_CLICK_UP):
+		return "release after _held.clear() must not emit KEY_CLICK_UP or return true"
+
+	# 4. start_next_run() clears tracked presses.
+	if not lp.handle_input(make_act.call(M0Loop.ACT_TAB_NEXT, true)):
+		return "ACT_TAB_NEXT press failed"
+	lp.start_next_run()
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if lp.handle_input(make_act.call(M0Loop.ACT_TAB_NEXT, false)) or heard.has(TactileAudio.KEY_CLICK_UP):
+		return "release after start_next_run() must not emit KEY_CLICK_UP or return true"
+
+	# 5. Normal press followed by sleep trap suppresses KEY_CLICK_UP and clears tracked entry.
+	lp.set_tab(M0Loop.Tab.MARKET)
+	if not lp.handle_input(make_act.call(M0Loop.ACT_RIGHT, true)):
+		return "ACT_RIGHT press before sleep failed"
+	lp.controller.sim_clock.pause()
+	lp.sleep_pause_active = true
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if lp.handle_input(make_act.call(M0Loop.ACT_RIGHT, false)) or heard.has(TactileAudio.KEY_CLICK_UP):
+		return "release under sleep trap must not emit KEY_CLICK_UP or return true"
+
+	# 6. Normal press followed by unrelated modal appearing suppresses KEY_CLICK_UP.
+	lp.sleep_pause_active = false
+	lp.controller.sim_clock.resume()
+	if not lp.handle_input(make_act.call(M0Loop.ACT_RIGHT, true)):
+		return "ACT_RIGHT press before async modal failed"
+	lp._set_overlay(M0Loop.OVERLAY_CHAPTER_11)
+	heard.clear()
+	hud.tactile_audio.advance_time(1.0)
+	if lp.handle_input(make_act.call(M0Loop.ACT_RIGHT, false)) or heard.has(TactileAudio.KEY_CLICK_UP):
+		return "release after async modal appeared must not emit KEY_CLICK_UP or return true"
+	return "ok"
 
 

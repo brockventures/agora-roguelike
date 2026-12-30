@@ -671,3 +671,38 @@ func test_onb_sync_context_uses_profile_runs_completed_floor() -> String:
 	if lift != 0:
 		return "Run-1 severance lift must not grant when profile.runs_completed=1, got %d" % lift
 	return "ok"
+
+
+func test_onb_hold_submit_release_emits_no_click_up() -> String:
+	var m := _main(true)
+	var heard: Array = []
+	m.tactile_audio.sound_played.connect(func(id, _bus, _db, _p): heard.append(id))
+	m._process(FRAME)
+	if not m.is_onboarding_held():
+		m.free()
+		return "expected onboarding hold to be raised on first frame"
+	var press_a := _btn(JOY_BUTTON_A)
+	var rel_a := InputEventJoypadButton.new()
+	rel_a.button_index = JOY_BUTTON_A
+	rel_a.pressed = false
+	if not m.handle_input(press_a) or m.is_onboarding_held():
+		m.free()
+		return "ACT_SUBMIT press did not clear _onb_hold"
+	heard.clear()
+	m.tactile_audio.advance_time(1.0)
+	var rel_consumed: bool = m.handle_input(rel_a)
+	var click_on_dismiss_rel: bool = heard.has(TactileAudio.KEY_CLICK_UP)
+	if not rel_consumed or click_on_dismiss_rel:
+		m.free()
+		return "ACT_SUBMIT release after clearing _onb_hold must be suppressed with no KEY_CLICK_UP (consumed=%s heard=%s)" % [str(rel_consumed), str(heard)]
+	# Subsequent normal ACT_SUBMIT press + release on Market tab plays KEY_CLICK_UP normally.
+	m.loop.set_tab(M0Loop.Tab.MARKET)
+	m.controller.cr = 20000
+	if not m.handle_input(press_a):
+		m.free()
+		return "normal ACT_SUBMIT press after hold dismissal failed"
+	heard.clear()
+	m.tactile_audio.advance_time(1.0)
+	var normal_rel_ok: bool = m.handle_input(rel_a) and heard.has(TactileAudio.KEY_CLICK_UP)
+	m.free()
+	return "ok" if normal_rel_ok else "subsequent normal ACT_SUBMIT release did not emit KEY_CLICK_UP: %s" % str(heard)

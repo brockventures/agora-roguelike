@@ -255,6 +255,7 @@ var _onb_hold: String:
 		return onboarding_ctrl.hold
 	set(v):
 		onboarding_ctrl.hold = v
+var _suppress_submit_release: bool = false
 var _onb_shown: Dictionary:
 	get:
 		return onboarding_ctrl.shown
@@ -305,6 +306,7 @@ func _init() -> void:
 
 
 func _on_settings_closed() -> void:
+	_suppress_submit_release = false
 	if loop != null:
 		loop._held.clear()
 	if hud != null and hud.gamepad_focus != null:
@@ -443,6 +445,7 @@ func handle_input(event: InputEvent) -> bool:
 					return true
 			return settings_menu.handle_event(event)
 		if InputMap.has_action(InputRemap.ACT_SETTINGS) and event.is_action_pressed(InputRemap.ACT_SETTINGS) and not event.is_echo():
+			_suppress_submit_release = false
 			if loop != null:
 				loop._held.clear()
 			if hud != null and hud.gamepad_focus != null:
@@ -451,6 +454,7 @@ func handle_input(event: InputEvent) -> bool:
 			return true
 		if loop != null and loop.tab == M0Loop.Tab.MAP and loop.overlay_state == M0Loop.OVERLAY_NONE and not _modal_has_focus() and _onb_hold == "":
 			if event is InputEventKey and event.is_pressed() and not event.is_echo() and InputRemap.key_code_of(event as InputEventKey) == KEY_ESCAPE:
+				_suppress_submit_release = false
 				loop._held.clear()
 				if hud != null and hud.gamepad_focus != null:
 					hud.gamepad_focus.end_qty_hold()
@@ -473,12 +477,19 @@ func handle_input(event: InputEvent) -> bool:
 				if resumed:
 					_mark_ui_dirty()
 				return resumed
+	if _suppress_submit_release:
+		if event.is_action_released(M0Loop.ACT_SUBMIT):
+			_suppress_submit_release = false
+			return true
+		if event.is_action_pressed(M0Loop.ACT_SUBMIT) and not event.is_echo():
+			_suppress_submit_release = false
 	if _onb_hold != "":
 		_onb_update()  # a modal or Start since the last frame has already ended the hold
 		if _onb_hold != "" and event.is_action_pressed(M0Loop.ACT_SUBMIT) and not event.is_echo():
 			# The confirm press ends the hold and goes no further: M0Loop never sees it, so it
 			# cannot submit an order or depart.
 			_onb_hold = ""
+			_suppress_submit_release = true
 			return true
 		if _onb_hold != "" and event is InputEventMouseButton and event.is_pressed():
 			var mb_onb := event as InputEventMouseButton
@@ -648,6 +659,7 @@ func _handle_desktop_mouse_event(event: InputEvent) -> bool:
 					return true
 			var view_rect: Rect2 = _hit_rects.get("header_view", Rect2()) as Rect2
 			if view_rect.size != Vector2.ZERO and view_rect.has_point(h_local) and settings_menu != null:
+				_suppress_submit_release = false
 				loop._held.clear()
 				if hud.gamepad_focus != null:
 					hud.gamepad_focus.end_qty_hold()

@@ -124,6 +124,7 @@ func build_screen() -> void:
 		settings.changed.connect(_on_settings_changed)
 	settings_menu = SettingsMenu.new(settings)
 	settings_menu.close_key = "SET_CLOSE_TITLE"
+	settings_menu.audio = audio
 	settings_menu.closed.connect(_on_settings_closed)
 	_build_stage()
 	_build_art()
@@ -218,7 +219,7 @@ func _input(event: InputEvent) -> void:
 
 func _stick(event: InputEventJoypadMotion) -> void:
 	for a in ["ui_up", "ui_down"]:
-		if InputRemap.step_stick_action(event, a, _held, true) == "pressed":
+		if InputRemap.step_stick_action(event, a, _held) == "pressed":
 			_move_focus(-1 if a == "ui_up" else 1)
 
 
@@ -484,16 +485,20 @@ func _build_audio() -> void:
 	if AudioServer.get_bus_index(TactileAudio.BUS_UI) >= 0:
 		_sfx_player.bus = TactileAudio.BUS_UI
 	add_child(_sfx_player)
+	if audio != null and not audio.sound_played.is_connected(_on_sound_played):
+		audio.sound_played.connect(_on_sound_played)
+
+
+func _on_sound_played(sound_id: String, _bus: String, _volume_db: float, _pitch: float) -> void:
+	if _sfx_player != null and is_inside_tree() and DisplayServer.get_name() != "headless":
+		_sfx_player.stream = audio.get_or_generate_waveform(sound_id)
+		_sfx_player.play()
 
 
 func _play_sfx(sound_id: String) -> void:
 	if audio == null:
 		return
-	if not audio.play_sfx(sound_id):
-		return
-	if _sfx_player != null and is_inside_tree() and DisplayServer.get_name() != "headless":
-		_sfx_player.stream = audio.get_or_generate_waveform(sound_id)
-		_sfx_player.play()
+	audio.play_sfx(sound_id)
 
 
 ## Syncs the player's alert volume and mute settings to the AudioServer Alerts bus.
@@ -521,7 +526,6 @@ func _on_settings_changed() -> void:
 
 
 func _on_settings_closed() -> void:
-	_play_sfx(TactileAudio.MODAL_CLOSE)
 	_refresh_settings()
 	_sync_drift()
 	var idx: int = menu_buttons.find(_settings_button)
@@ -540,7 +544,6 @@ func _on_continue_pressed() -> void:
 
 
 func _on_settings_pressed() -> void:
-	_play_sfx(TactileAudio.MODAL_OPEN)
 	settings_menu.open()
 	_sync_drift()
 	_refresh_settings(true)

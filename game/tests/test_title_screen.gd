@@ -493,3 +493,54 @@ func test_crt_shader_defaults_and_main_tscn_clarity() -> String:
 	if not is_equal_approx(TitleScreen.BUTTON_DISABLED_FILL_ALPHA, 0.90) or not is_equal_approx(TitleScreen.BUTTON_REST_FILL.a, 1.0):
 		return "TitleScreen button alpha wrong: disabled=%.2f rest=%.2f" % [TitleScreen.BUTTON_DISABLED_FILL_ALPHA, TitleScreen.BUTTON_REST_FILL.a]
 	return "ok"
+
+
+func test_title_settings_audio_wiring_single_sfx_and_stick_flick_release() -> String:
+	var store := _store()
+	var t := _title(store, [])
+	var wired_audio: bool = t.settings_menu.audio == t.audio
+	var signal_connected: bool = t.audio.sound_played.is_connected(t._on_sound_played)
+	var heard: Array = []
+	t.audio.sound_played.connect(func(id, _bus, _db, _p): heard.append(id))
+
+	# 1. Opening and closing Settings emit exactly one MODAL_OPEN and one MODAL_CLOSE (no duplicates).
+	t.audio.advance_time(1.0)
+	t._on_settings_pressed()
+	var open_count: int = heard.count(TactileAudio.MODAL_OPEN)
+	heard.clear()
+	t.audio.advance_time(1.0)
+	t.settings_menu.move(1)
+	var move_ok: bool = heard.has(TactileAudio.NAV_TICK)
+	heard.clear()
+	t.audio.advance_time(1.0)
+	t.settings_menu.close()
+	var close_count: int = heard.count(TactileAudio.MODAL_CLOSE)
+
+	# 2. Direct stick flick down -> up -> down without neutral 0.0 releases via get_action_strength().
+	var down := InputEventJoypadMotion.new()
+	down.axis = JOY_AXIS_LEFT_Y
+	down.axis_value = 1.0
+	var up := InputEventJoypadMotion.new()
+	up.axis = JOY_AXIS_LEFT_Y
+	up.axis_value = -1.0
+	# Focus starts on Settings (index 2, Continue disabled).
+	t.cursor = 0
+	t._held.clear()
+	t._input(down)
+	var after_d1: int = t.cursor
+	t._input(up)
+	var after_u1: int = t.cursor
+	t._input(down)
+	var after_d2: int = t.cursor
+
+	_release(t)
+	_cleanup(store)
+	if not wired_audio:
+		return "TitleScreen.build_screen() must assign settings_menu.audio = audio"
+	if not signal_connected:
+		return "TitleScreen._build_audio() must connect audio.sound_played"
+	if open_count != 1 or close_count != 1 or not move_ok:
+		return "TitleScreen settings SFX wrong: open=%d close=%d move_ok=%s" % [open_count, close_count, str(move_ok)]
+	if after_d1 != 2 or after_u1 != 0 or after_d2 != 2:
+		return "TitleScreen direct stick flick swallowed: d1=%d u1=%d d2=%d" % [after_d1, after_u1, after_d2]
+	return "ok"

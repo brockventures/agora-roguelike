@@ -343,7 +343,13 @@ var parachutes: Parachutes = null
 var crisis_deck: CrisisDeck = null
 
 ## Stick axes held past the deadzone, so a held stick fires once per push.
+## Active pressed m0_* actions are also tracked under _press_key(action) so
+## _held.clear() / start_next_run() resets both stick hysteresis and releases.
 var _held: Dictionary = {}
+
+
+static func _press_key(action: String) -> String:
+	return "__pressed__" + action
 var _fill_callable: Callable
 var _reject_callable: Callable
 
@@ -2257,14 +2263,22 @@ func handle_input(event: InputEvent) -> bool:
 					hud.gamepad_focus.end_qty_hold(-1 if action == ACT_LEFT else 1)
 		elif not event.is_echo() and event.is_action_pressed(action):
 			var ok_btn: bool = dispatch_action(action)
-			if ok_btn and (action == ACT_LEFT or action == ACT_RIGHT) and tab == Tab.MARKET and overlay_state == OVERLAY_NONE and not sleep_trap_active() and hud != null and hud.gamepad_focus != null:
-				hud.gamepad_focus.begin_qty_hold(-1 if action == ACT_LEFT else 1)
+			if ok_btn:
+				_held[_press_key(action)] = overlay_state
+				if (action == ACT_LEFT or action == ACT_RIGHT) and tab == Tab.MARKET and overlay_state == OVERLAY_NONE and not sleep_trap_active() and hud != null and hud.gamepad_focus != null:
+					hud.gamepad_focus.begin_qty_hold(-1 if action == ACT_LEFT else 1)
 			return ok_btn
 		elif event.is_action_released(action):
 			if (action == ACT_LEFT or action == ACT_RIGHT) and hud != null and hud.gamepad_focus != null:
 				hud.gamepad_focus.end_qty_hold(-1 if action == ACT_LEFT else 1)
-			if hud != null and hud.tactile_audio != null and not sleep_trap_active():
-				hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_UP)
+			var pk: String = _press_key(action)
+			if _held.has(pk):
+				var pressed_state: String = str(_held[pk])
+				_held.erase(pk)
+				if not sleep_trap_active() and (overlay_state == OVERLAY_NONE or overlay_state == pressed_state):
+					if hud != null and hud.tactile_audio != null:
+						hud.tactile_audio.play_sfx(TactileAudio.KEY_CLICK_UP)
+					handled = true
 	return handled
 
 
@@ -2580,8 +2594,8 @@ func dispatch_action(action: String) -> bool:
 			if controller != null and controller.sovereign != null and controller.sovereign.is_active():
 				var rp: RescueProject = controller.rescue
 				var at_site: bool = rp != null and rp.is_open() and controller.docked_at == rp.current().get("site", "")
-				if at_site and deliver_to_project():
-					handled = true
+				if at_site:
+					handled = deliver_to_project()
 				else:
 					handled = show_sovereign_decree()
 			else:
