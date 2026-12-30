@@ -1,8 +1,8 @@
 extends RefCounted
-## Commission favours (#149, PR 1b): Enforcement (a tighter Unstable threshold), Customs (one
-## belt toll and one docking toll waived per corp, never on a smuggle lane) and Treasury (one
-## retaliation fine deferred per corp). Active only when the commissioner is retained; with no
-## consultants every number below is the pre-favour one.
+## Commission favours (#149, PR 1b): Enforcement (a tighter Unstable threshold), Customs (all
+## non-smuggle belt tolls plus one docking toll waived per corp, never on a smuggle lane) and
+## Treasury (one retaliation fine deferred per corp). Active only when the commissioner is
+## retained; with no consultants every number below is the pre-favour one.
 
 const TPR: int = 30
 const ARES: String = "ares_heavy"
@@ -68,9 +68,19 @@ func test_customs_waives_belt_tolls_for_full_run_without_consuming_docking_waive
 	if due <= 0 or rc.cr != cr0 or not rc.customs_waiver_used:
 		return "docking toll should still be waived once after belt hops: due %d cr %d->%d used %s" % [due, cr0, rc.cr, str(rc.customs_waiver_used)]
 	# Even after docking waiver is consumed, subsequent belt tolls remain waived.
+	rc.transit = {}
+	rc.docked_at = "earth"
+	var third_check: Dictionary = rc.can_depart("ceres")
+	if not bool(third_check.get("customs_waived", false)) or int(third_check.get("toll", -1)) != 0:
+		return "can_depart should report customs_waived=true after docking waiver used: %s" % str(third_check)
 	var third := _belt_hop(rc)
-	if not bool(third["ok"]) or int(third["cr_paid"]) != 0:
+	if not bool(third["ok"]) or not bool(third.get("customs_waived", false)) or int(third["cr_paid"]) != 0:
 		return "third belt toll should stay waived after docking waiver used: %s" % str(third)
+	rc.transit = {}
+	rc.docked_at = "ceres"
+	var fourth_check: Dictionary = rc.can_depart("earth")
+	if not bool(fourth_check.get("customs_waived", false)) or int(fourth_check.get("toll", -1)) != 0:
+		return "repeated can_depart should report customs_waived=true: %s" % str(fourth_check)
 	return "ok"
 
 func test_no_customs_favour_means_the_normal_belt_toll() -> String:

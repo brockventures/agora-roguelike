@@ -714,7 +714,7 @@ COMM_PORTFOLIO_ENFORCEMENT,Enforcement
 COMM_DESC_ENFORCEMENT,Delays Doomsday Stage 1 (UNSTABLE) threshold from 75% to 70% of clock.
 COMM_NAME_CUSTOMS,Commissioner Halvorsen
 COMM_PORTFOLIO_CUSTOMS,Customs & Transit
-COMM_DESC_CUSTOMS,"Waives the first toll each corporation pays, belt or docking, whichever comes first."
+COMM_DESC_CUSTOMS,"Waives all non-smuggle belt tolls for each corporation, plus the first docking toll it pays."
 COMM_NAME_TREASURY,Commissioner Del Toro
 COMM_PORTFOLIO_TREASURY,Treasury
 COMM_DESC_TREASURY,Grants a Deferred Prosecution Agreement: waives the first Baron retaliation fine each corp.

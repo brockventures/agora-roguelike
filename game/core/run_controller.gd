@@ -332,7 +332,8 @@ var carry_over: Dictionary = {}
 ## Units traded so far this round while an audit cap was active (D5). Reset on
 ## every round boundary. Saved.
 var audit_units_traded: int = 0
-## Commission favours (#149): one belt-or-docking toll and one retaliation fine waived per corp. Saved only when true.
+## Commission favours (#149): Customs waives all non-smuggle belt tolls plus one docking toll per corp
+## (tracked by customs_waiver_used); Treasury waives one retaliation fine per corp. Saved only when true.
 var customs_waiver_used: bool = false
 var treasury_waiver_used: bool = false
 ## Seed for the next corp, set when the run ends.
@@ -651,6 +652,8 @@ func toll_discount_bps() -> int:
 func _apply_commission() -> void:
 	doomsday.unstable_ratio_bps = Commission.param("enforcement", "unstable_ratio_bps", DoomsdayClock.UNSTABLE_RATIO_BPS) if Commission.has_favour(profile, "enforcement") else DoomsdayClock.UNSTABLE_RATIO_BPS
 
+## True while the once-per-corp Customs docking toll waiver is unused. Belt tolls are waived
+## separately via Commission.customs_waives_belt_toll() for the full run/corp.
 func customs_waiver_available() -> bool:
 	return Commission.has_favour(profile, "customs") and not customs_waiver_used
 
