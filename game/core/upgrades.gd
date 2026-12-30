@@ -14,7 +14,8 @@ extends RefCounted
 ##                     x0.85 / x0.60 / x0.35 storm-delay odds via delay_odds_bps;
 ##                     cuts hull-breach cargo loss size by 30% at T2 and 50% at T3)
 ##   3. thrusters    - Thruster Overdrive (x0.85 / x0.70 / x0.55 voyage time; engine_tier
-##                     [1, 2, 3] trims 1 round off 3+ round routes and cuts fuel burn 40% at T2+)
+##                     [1, 2, 3] trims 1 round off 3+ round routes at T1+ and 1 more off 2+ round
+##                     routes at T3; cuts fuel burn 15% / 35% / 55% via Transit.ENGINE_FUEL_CUTS)
 ##   4. transponders - Decoy Transponders (x0.70 / x0.45 / x0.25 piracy raid odds;
 ##                     20% / 40% / 65% toll discount; x0.85 / x0.70 / x0.50 heat gain)
 
@@ -93,6 +94,7 @@ static func _fallback() -> Dictionary:
 				"tier_name_keys": ["UPG_THRUSTERS_T1", "UPG_THRUSTERS_T2", "UPG_THRUSTERS_T3"],
 				"transit_ticks_bps": [8500, 7000, 5500],
 				"engine_tier": [1, 2, 3],
+				"fuel_cut_bps": [1500, 3500, 5500],
 			},
 			{
 				"id": ID_TRANSPONDERS,
