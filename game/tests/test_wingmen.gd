@@ -102,3 +102,74 @@ func test_run_fleet_auto_shuttle_tick_payout_and_rescue_deposit() -> String:
 	if rc.cr != cr0 + RunController.WINGMAN_SHUTTLE_PAYOUT_CR or rc.rescue.units_delivered() != u0 + 1:
 		return "auto_shuttle state update mismatch: cr=%d units=%d" % [rc.cr - cr0, rc.rescue.units_delivered() - u0]
 	return "ok"
+
+
+func test_wingman_models_differentiated_stats_and_shuttle_roi() -> String:
+	# 1. All 4 models define explicit per-model stats in RunController.WINGMAN_MODELS.
+	var required_keys: Array[String] = ["loss_bps_one", "loss_bps_two", "wear_per_raid", "leg_rounds", "payout_cr"]
+	for mid in RunController.WINGMAN_MODEL_ORDER:
+		if not RunController.WINGMAN_MODELS.has(mid):
+			return "missing wingman model %s" % mid
+		var spec: Dictionary = RunController.WINGMAN_MODELS[mid]
+		for k in required_keys:
+			if not spec.has(k):
+				return "model %s missing stat %s" % [mid, k]
+
+	# 2. heavy_escort (12,000 CR) outperforms armed_escort (8,500 CR) on raid loss & wear.
+	var rc_armed := _rc(30000)
+	var rc_heavy := _rc(30000)
+	if not bool(RunFleet.buy_wingman(rc_armed, "armed_escort")["ok"]):
+		return "failed to buy armed_escort"
+	if not bool(RunFleet.buy_wingman(rc_heavy, "heavy_escort")["ok"]):
+		return "failed to buy heavy_escort"
+	if RunFleet.wingman_raid_loss_bps(rc_heavy) >= RunFleet.wingman_raid_loss_bps(rc_armed):
+		return "heavy_escort loss_bps_one (%d) must be < armed_escort (%d)" % [RunFleet.wingman_raid_loss_bps(rc_heavy), RunFleet.wingman_raid_loss_bps(rc_armed)]
+	var w_armed: int = RunFleet.absorb_escort_wear(rc_armed)
+	var w_heavy: int = RunFleet.absorb_escort_wear(rc_heavy)
+	if w_heavy >= w_armed:
+		return "heavy_escort default wear (%d) must be < armed_escort (%d)" % [w_heavy, w_armed]
+	if w_heavy != int(RunController.WINGMAN_MODELS["heavy_escort"]["wear_per_raid"]):
+		return "absorb_escort_wear() did not use heavy_escort wear_per_raid: got %d" % w_heavy
+	# Two heavy escorts outperform two armed escorts.
+	RunFleet.buy_wingman(rc_armed, "armed_escort")
+	RunFleet.buy_wingman(rc_heavy, "heavy_escort")
+	if RunFleet.wingman_raid_loss_bps(rc_heavy) >= RunFleet.wingman_raid_loss_bps(rc_armed):
+		return "two heavy_escort loss_bps_two (%d) must be < two armed_escort (%d)" % [RunFleet.wingman_raid_loss_bps(rc_heavy), RunFleet.wingman_raid_loss_bps(rc_armed)]
+
+	# 3. auto_shuttle and courier_shuttle differ in cadence/payout with ~20-28 round payback.
+	var auto_spec: Dictionary = RunController.WINGMAN_MODELS["auto_shuttle"]
+	var cour_spec: Dictionary = RunController.WINGMAN_MODELS["courier_shuttle"]
+	if int(auto_spec["leg_rounds"]) == int(cour_spec["leg_rounds"]) or int(auto_spec["payout_cr"]) == int(cour_spec["payout_cr"]):
+		return "auto_shuttle and courier_shuttle must differ in leg_rounds and payout_cr"
+	for mid in ["auto_shuttle", "courier_shuttle"]:
+		var sp: Dictionary = RunController.WINGMAN_MODELS[mid]
+		var legs_to_payback: int = int(ceil(float(sp["price_cr"]) / float(sp["payout_cr"])))
+		var payback_rounds: int = legs_to_payback * int(sp["leg_rounds"])
+		if payback_rounds < 20 or payback_rounds > 28:
+			return "%s payback rounds %d outside target [20, 28]" % [mid, payback_rounds]
+
+	# 4. Runtime ticking obeys per-model cadence & payout.
+	var rc_sh := _rc(30000)
+	RunFleet.buy_wingman(rc_sh, "auto_shuttle")
+	RunFleet.buy_wingman(rc_sh, "courier_shuttle")
+	var cr0: int = rc_sh.cr
+	var log_ev: Array = []
+	rc_sh.wingman_shuttle_completed.connect(func(sid: String, pay: int, _ru: int): log_ev.append([sid, pay]))
+	var cour_leg: int = int(cour_spec["leg_rounds"])
+	var auto_leg: int = int(auto_spec["leg_rounds"])
+	for r in range(1, auto_leg + 1):
+		RunFleet.tick_auto_shuttles(rc_sh, r)
+	var cour_hits: int = 0
+	var auto_hits: int = 0
+	for ev in log_ev:
+		if str(ev[0]) == "wingman-2" and int(ev[1]) == int(cour_spec["payout_cr"]):
+			cour_hits += 1
+		elif str(ev[0]) == "wingman-1" and int(ev[1]) == int(auto_spec["payout_cr"]):
+			auto_hits += 1
+	var expect_cour_hits: int = int(auto_leg / cour_leg)
+	if cour_hits != expect_cour_hits or auto_hits != 1:
+		return "shuttle tick cadence mismatch: cour=%d/%d auto=%d/1 events=%s" % [cour_hits, expect_cour_hits, auto_hits, str(log_ev)]
+	var want_cr: int = cr0 + expect_cour_hits * int(cour_spec["payout_cr"]) + int(auto_spec["payout_cr"])
+	if rc_sh.cr != want_cr:
+		return "shuttle tick payout mismatch: cr=%d want=%d" % [rc_sh.cr, want_cr]
+	return "ok"

@@ -2365,3 +2365,62 @@ func test_start_next_run_carries_macro_regime_and_mandate() -> String:
 	return "ok"
 
 
+func test_run_persistence_regime_gating_and_title_mandate_selection() -> String:
+	# 1. RunPersistence.start_new_run() leaves Run-1 (rescues_completed == 0) untouched.
+	var rp := RunPersistence.new()
+	var rc_r1: RunController = rp.start_new_run(null, RunPersistence.DEFAULT_RUN_SEED)
+	if rc_r1.macro_regime != "" or rc_r1.active_mandate != "":
+		return "Run-1 RunPersistence.start_new_run must stay regime/mandate free: reg='%s' man='%s'" % [rc_r1.macro_regime, rc_r1.active_mandate]
+
+	# 2. Eligible post-Run-1 profile (rescues_completed > 0) gets macro_regime and selected mandate.
+	var prof := MetaProfile.new()
+	prof.rescues_completed = 1
+	rp.loaded_profile = prof
+	rp.selected_mandate = "redline_sol"
+	var rc_r2: RunController = rp.start_new_run(null, 99)
+	if rc_r2.macro_regime != RunController.roll_macro_regime(99):
+		return "post-Run-1 RunPersistence.start_new_run missing macro_regime: got='%s'" % rc_r2.macro_regime
+	if rc_r2.active_mandate != "redline_sol":
+		return "post-Run-1 RunPersistence.start_new_run missing selected mandate: got='%s'" % rc_r2.active_mandate
+
+	# 3. M0Loop mandate selection & cycling delegates cleanly.
+	var lp := M0Loop.new(OrbitalHUD.new(rc_r2))
+	if lp.available_mandates().size() != Commission.MANDATES.size():
+		return "expected %d available mandates, got %d" % [Commission.MANDATES.size(), lp.available_mandates().size()]
+	var next_m: String = lp.cycle_mandate(1)
+	if next_m != "predatory_credit" or rc_r2.active_mandate != "predatory_credit":
+		return "cycle_mandate failed: got '%s' active='%s'" % [next_m, rc_r2.active_mandate]
+
+	# 4. TitleScreen exposes mandate cycling once unlocked and hands off via MainScene.launch_mandate.
+	var base: String = "user://test_title_mandate_%d" % Time.get_ticks_usec()
+	var store := SaveStore.new(base)
+	store.save_profile(prof)
+	var changes: Array = []
+	var title := (load("res://scenes/title.tscn") as PackedScene).instantiate() as TitleScreen
+	title.save_store = store
+	title.change_scene = func(path: String) -> void: changes.append(path)
+	title.build_screen()
+	if title.menu_buttons.size() != 4:
+		title.free()
+		DirAccess.remove_absolute(store.profile_path())
+		DirAccess.remove_absolute(base)
+		return "title menu_buttons count changed to %d" % title.menu_buttons.size()
+	if title._mandate_button == null or not title._mandate_button.visible:
+		title.free()
+		DirAccess.remove_absolute(store.profile_path())
+		DirAccess.remove_absolute(base)
+		return "mandate button should be visible for unlocked profile"
+	var chosen: String = title.cycle_mandate(1)
+	MainScene.launch_mandate = ""
+	title.menu_buttons[0].pressed.emit()
+	var handed: String = MainScene.launch_mandate
+	MainScene.launch_mandate = ""
+	MainScene.launch_mode = ""
+	title.free()
+	DirAccess.remove_absolute(store.profile_path())
+	DirAccess.remove_absolute(base)
+	if chosen == "" or handed != chosen:
+		return "title mandate handoff mismatch: chosen='%s' launch_mandate='%s'" % [chosen, handed]
+	return "ok"
+
+

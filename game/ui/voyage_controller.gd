@@ -12,6 +12,10 @@ var insurance_enabled: bool = false
 var last_escort_fee: int = 0
 var pending_depart_escort: bool = false
 var pending_depart_escort_fee: int = 0
+## Wingman model catalog cursor and rival privateer bounty target cursor (UI state, never saved).
+var wingman_model_cursor: int = 0
+var bounty_cursor: int = 0
+var last_bounty_reason: String = ""
 ## Why the last A-to-depart press did nothing ("" when it worked); see depart_message().
 var last_depart_reason: String = ""
 ## The last depart() result, for the fuel figures in a refusal message.
@@ -26,6 +30,9 @@ func reset_for_new_run() -> void:
 	last_escort_fee = 0
 	pending_depart_escort = false
 	pending_depart_escort_fee = 0
+	wingman_model_cursor = 0
+	bounty_cursor = 0
+	last_bounty_reason = ""
 
 
 func reset_for_bankruptcy() -> void:
@@ -36,6 +43,9 @@ func reset_for_bankruptcy() -> void:
 	last_escort_fee = 0
 	pending_depart_escort = false
 	pending_depart_escort_fee = 0
+	wingman_model_cursor = 0
+	bounty_cursor = 0
+	last_bounty_reason = ""
 
 
 ## Docks the player at `station` and points the HUD at it. This is the run's
@@ -208,15 +218,145 @@ func overburn_storm_delay(loop: M0Loop, mode: String = "auto") -> Dictionary:
 	return res
 
 
-## Next default wingman model/price quote for the Fleet tab (#266).
-func next_wingman_model(loop: M0Loop) -> String:
-	var controller: RunController = loop.controller
-	if controller == null:
+## Cycles the purchasable Wingman model cursor across all 4 Wingman models (#283).
+func cycle_wingman_model(loop: M0Loop, delta: int = 1) -> String:
+	var order: Array[String] = RunController.WINGMAN_MODEL_ORDER
+	if order.is_empty():
 		return RunController.WINGMAN_ROLE_ESCORT
-	for s in controller.ships:
-		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == RunController.WINGMAN_ROLE_ESCORT:
-			return RunController.WINGMAN_ROLE_SHUTTLE
-	return RunController.WINGMAN_ROLE_ESCORT
+	wingman_model_cursor = posmod(wingman_model_cursor + delta, order.size())
+	var picked: String = order[wingman_model_cursor]
+	if loop != null:
+		loop._click()
+		loop.action_handled.emit(M0Loop.ACT_CYCLE_WINGMAN_MODEL)
+	return picked
+
+
+## Active purchasable wingman model id selected for the Fleet tab (#266, #283).
+func next_wingman_model(_loop: M0Loop) -> String:
+	var order: Array[String] = RunController.WINGMAN_MODEL_ORDER
+	if order.is_empty():
+		return RunController.WINGMAN_ROLE_ESCORT
+	return order[posmod(wingman_model_cursor, order.size())]
+
+
+## Sorted active rival fleet ids eligible for privateer bounty targeting (#283).
+func rival_bounty_targets(loop: M0Loop) -> Array:
+	if loop == null or loop.controller == null or loop.controller.world == null:
+		return []
+	return loop.controller.world.rival_ids()
+
+
+## Cycles the rival bounty target cursor across active rival fleets (#283).
+func cycle_bounty_target(loop: M0Loop, delta: int = 1) -> String:
+	var targets: Array = rival_bounty_targets(loop)
+	if targets.is_empty():
+		bounty_cursor = 0
+		return ""
+	bounty_cursor = posmod(bounty_cursor + delta, targets.size())
+	if loop != null:
+		loop._click()
+		loop.action_handled.emit(M0Loop.ACT_CYCLE_BOUNTY_TARGET)
+	return str(targets[bounty_cursor])
+
+
+## Read-only snapshot of the focused Rival Privateer Bounty action for FleetPanelView (#283).
+func rival_bounty_state(loop: M0Loop) -> Dictionary:
+	var targets: Array = rival_bounty_targets(loop)
+	if targets.is_empty() or loop == null or loop.controller == null or loop.controller.world == null:
+		return {
+			"available": false,
+			"count": 0,
+			"fleet_id": "",
+			"baron_id": "",
+			"cost_cr": Piracy.PRIV_COST,
+			"heat_gain": 0,
+			"active_bounty": false,
+			"can_sponsor": false,
+			"reason": "NO_FLEET",
+		}
+	var rc: RunController = loop.controller
+	var w: Barons = rc.world
+	var idx: int = posmod(bounty_cursor, targets.size())
+	var fid: String = str(targets[idx])
+	var f: RivalFleet = w.rival(fid)
+	var rnd: int = rc.get_current_round()
+	var active_b: Dictionary = w.bounty_on_fleet(fid, rnd)
+	var is_active: bool = not active_b.is_empty()
+	var dock: String = str(f.route.get("origin", f.at)) if (f != null and f.in_flight()) else (f.at if f != null else "")
+	var baron_id: String = w.baron_at(dock) if dock != "" else ""
+	var raw_heat: int = int(Heat.settings(w)["bounty_sponsored"]) if baron_id != "" else 0
+	var heat_gain: int = raw_heat
+	if raw_heat > 0 and baron_id != "":
+		var bs: BaronState = w.state(baron_id)
+		if bs == null or bs.holder != "":
+			heat_gain = 0
+		elif rc.upgrades != null and rc.upgrades.has_any():
+			heat_gain = rc.upgrades.apply_heat_gain(raw_heat)
+	var has_sponsor_contract: bool = false
+	for cid in w.desk().privateer_contracts():
+		var c: Dictionary = w.desk().privateer_contracts()[cid]
+		if str(c.get("sponsor", "")) == StationMarket.PLAYER_ID and int(c.get("expires_round", 0)) > rnd:
+			has_sponsor_contract = true
+			break
+	var reason: String = ""
+	if rc.is_run_over() or rc.pending_bankruptcy:
+		reason = "RUN_OVER"
+	elif is_active:
+		reason = "TARGET_TAKEN"
+	elif has_sponsor_contract:
+		reason = "contract_active".to_upper()
+	elif rc.cr < Piracy.PRIV_COST:
+		reason = "NO_CR"
+	else:
+		var snap: Dictionary = rc.snapshot()
+		snap["cr"] = rc.cr - Piracy.PRIV_COST
+		if bool(Chapter11.assess(snap, rc.haircut_bps())["insolvent"]):
+			reason = "NO_CR"
+	return {
+		"available": true,
+		"count": targets.size(),
+		"fleet_id": fid,
+		"baron_id": baron_id,
+		"cost_cr": Piracy.PRIV_COST,
+		"heat_gain": heat_gain,
+		"active_bounty": is_active,
+		"can_sponsor": reason == "",
+		"reason": reason,
+	}
+
+
+## Sponsors a privateer bounty against a rival fleet via RunController.sponsor_bounty() (#283).
+func sponsor_bounty(loop: M0Loop, fleet_id: String = "") -> Dictionary:
+	var controller: RunController = loop.controller if loop != null else null
+	if controller == null:
+		last_bounty_reason = "NO_CONTROLLER"
+		return {"ok": false, "reason": "NO_CONTROLLER", "heat": 0}
+	var target_id: String = fleet_id.strip_edges()
+	if target_id == "":
+		var targets: Array = rival_bounty_targets(loop)
+		if targets.is_empty():
+			last_bounty_reason = "NO_FLEET"
+			loop._bump()
+			return {"ok": false, "reason": "NO_FLEET", "heat": 0}
+		target_id = str(targets[posmod(bounty_cursor, targets.size())])
+	var res: Dictionary = controller.sponsor_bounty(target_id)
+	if bool(res.get("ok", false)):
+		last_bounty_reason = ""
+		var applied_heat: int = 0
+		var st_info: Dictionary = rival_bounty_state(loop)
+		if str(res.get("baron", "")) != "":
+			applied_heat = int(st_info.get("heat_gain", int(Heat.settings(controller.world)["bounty_sponsored"])))
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_BOUNTY_SPONSORED", [Loc.maker_arg(target_id), Loc.group_digits(Piracy.PRIV_COST), applied_heat], "MARKET", "WARNING" if applied_heat > 0 else "INFO")
+			if loop.hud.tactile_audio != null:
+				loop.hud.tactile_audio.play_sfx(TactileAudio.ORDER_SELL)
+		loop.action_handled.emit(M0Loop.ACT_SPONSOR_BOUNTY)
+	else:
+		last_bounty_reason = str(res.get("reason", "INVALID"))
+		if loop.hud != null:
+			loop.hud.post_headline_tr("HL_BOUNTY_REFUSED", [M0Loop.fleet_reason_arg(last_bounty_reason)], "MARKET", "WARNING")
+		loop._bump()
+	return res
 
 
 ## Purchases an auxiliary Wingman Hull (Armed Escort or Auto Shuttle) (#266).

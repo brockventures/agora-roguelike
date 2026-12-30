@@ -62,6 +62,8 @@ var _sub_label: Label = null
 var _foot_label: Label = null
 var _continue_button: Button = null
 var _settings_button: Button = null
+var _mandate_button: Button = null
+var selected_mandate: String = ""
 var _dim: HudKit.Plate = null
 var _settings_panel: Panel = null
 var _settings_view: SettingsView = null
@@ -261,6 +263,75 @@ func _build_footer() -> void:
 	_menu_view.build_footer(_page, save_store)
 	_capture_label = _menu_view.capture_label
 	_foot_label = _menu_view.foot_label
+	_build_mandate_button()
+
+
+## Standalone Ascension Mandate cycle button (NOT added to menu_buttons so the
+## 4-button title menu invariant stays intact). Shown only once mandates unlock.
+func _build_mandate_button() -> void:
+	if _mandate_button != null:
+		return
+	_mandate_button = Button.new()
+	_mandate_button.name = "MandateButton"
+	_mandate_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_mandate_button.focus_mode = Control.FOCUS_ALL
+	_mandate_button.anchor_top = 1.0
+	_mandate_button.anchor_bottom = 1.0
+	_mandate_button.offset_left = 80.0
+	_mandate_button.offset_top = -146.0
+	_mandate_button.offset_right = 440.0
+	_mandate_button.offset_bottom = -108.0
+	_mandate_button.add_theme_font_size_override("font_size", FOOTER_SIZE)
+	_menu_view.ensure_button_styles()
+	for state in _button_styles:
+		_mandate_button.add_theme_stylebox_override(state, _button_styles[state])
+	_mandate_button.add_theme_color_override("font_color", HudTheme.BONE)
+	_mandate_button.add_theme_color_override("font_hover_color", HudTheme.INK)
+	_mandate_button.add_theme_color_override("font_focus_color", HudTheme.INK)
+	_mandate_button.add_theme_color_override("font_pressed_color", HudTheme.INK)
+	_mandate_button.pressed.connect(func() -> void: cycle_mandate(1))
+	_page.add_child(_mandate_button)
+	_sync_mandate_button()
+
+
+func available_mandates() -> Array[Dictionary]:
+	if save_store == null:
+		return []
+	var p: MetaProfile = save_store.load_profile()
+	return Commission.available_mandates(p)
+
+
+func cycle_mandate(delta: int = 1) -> String:
+	var avail: Array[Dictionary] = available_mandates()
+	if avail.is_empty():
+		selected_mandate = ""
+		_sync_mandate_button()
+		return ""
+	var choices: Array[String] = [""]
+	for m in avail:
+		choices.append(str(m.get("id", "")))
+	var idx: int = choices.find(selected_mandate)
+	selected_mandate = choices[posmod((0 if idx < 0 else idx) + delta, choices.size())]
+	_play_sfx(TactileAudio.KEY_CLICK_DOWN)
+	_sync_mandate_button()
+	return selected_mandate
+
+
+func _sync_mandate_button() -> void:
+	if _mandate_button == null:
+		return
+	var avail: Array[Dictionary] = available_mandates()
+	if avail.is_empty():
+		selected_mandate = ""
+		_mandate_button.visible = false
+		return
+	_mandate_button.visible = true
+	if selected_mandate == "":
+		_mandate_button.text = Loc.t("TITLE_MANDATE_NONE")
+	else:
+		var spec: Dictionary = Commission.mandate_spec(selected_mandate)
+		var m_name: String = Loc.data_text(str(spec.get("name_key", "")), str(spec.get("name", selected_mandate)))
+		_mandate_button.text = Loc.t("TITLE_MANDATE_FMT") % m_name
 
 
 ## Regulatory Capture readout for the title screen; "" before any rescue or consultant is on file.
@@ -301,10 +372,13 @@ func _layout_settings_panel() -> void:
 
 func _apply_title_text() -> void:
 	_menu_view.apply_title_text(save_store)
+	_sync_mandate_button()
 
 
 func _apply_title_scale() -> void:
 	_menu_view.apply_title_scale(settings.text_scale)
+	if _mandate_button != null:
+		_mandate_button.add_theme_font_size_override("font_size", int(round(float(FOOTER_SIZE) * settings.text_scale)))
 
 
 ## Stepped 12 fps key-art drift pose at `elapsed_s` (ping-pong over 2 * DRIFT_SECONDS).
@@ -574,6 +648,7 @@ func _on_quit_pressed() -> void:
 func _launch(mode: String) -> void:
 	_play_sfx(TactileAudio.KEY_CLICK_DOWN)
 	MainScene.launch_mode = mode
+	MainScene.launch_mandate = selected_mandate if mode == "new" else ""
 	change_scene.call(MAIN_SCENE_PATH)
 
 

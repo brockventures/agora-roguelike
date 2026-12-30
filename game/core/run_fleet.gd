@@ -242,24 +242,47 @@ static func has_active_escort_wingman(rc: RunController) -> bool:
 	return active_escort_count(rc) > 0
 
 
+static func model_spec_for_ship(ship: Dictionary) -> Dictionary:
+	var model_key: String = str(ship.get("model", "")).strip_edges().to_lower()
+	if model_key != "" and RunController.WINGMAN_MODELS.has(model_key):
+		return (RunController.WINGMAN_MODELS[model_key] as Dictionary).duplicate(true)
+	var role_key: String = str(ship.get("role", RunController.WINGMAN_ROLE_ESCORT)).strip_edges().to_lower()
+	if RunController.WINGMAN_MODELS.has(role_key):
+		return (RunController.WINGMAN_MODELS[role_key] as Dictionary).duplicate(true)
+	return {}
+
+
 static func wingman_raid_loss_bps(rc: RunController) -> int:
-	var count: int = active_escort_count(rc)
-	if count >= 2:
-		return RunController.WINGMAN_ESCORT_LOSS_BPS_TWO
-	if count == 1:
-		return RunController.WINGMAN_ESCORT_LOSS_BPS_ONE
-	return Parachutes.BPS
+	var escorts: Array[Dictionary] = []
+	for s in rc.ships:
+		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == RunController.WINGMAN_ROLE_ESCORT and int(s.get("hull_pct", 100)) > 0:
+			escorts.append(s as Dictionary)
+	if escorts.is_empty():
+		return Parachutes.BPS
+	if escorts.size() == 1:
+		var spec1: Dictionary = model_spec_for_ship(escorts[0])
+		return int(spec1.get("loss_bps_one", RunController.WINGMAN_ESCORT_LOSS_BPS_ONE))
+	var best_two: int = Parachutes.BPS
+	for es in escorts:
+		var spec2: Dictionary = model_spec_for_ship(es)
+		best_two = mini(best_two, int(spec2.get("loss_bps_two", RunController.WINGMAN_ESCORT_LOSS_BPS_TWO)))
+	return best_two
 
 
 ## Absorbs `wear_pct` of hull wear on the first operational armed_escort wingman.
-static func absorb_escort_wear(rc: RunController, wear_pct: int = 15) -> int:
-	if wear_pct <= 0:
+## When `wear_pct < 0`, consumes that wingman model's `wear_per_raid` stat.
+static func absorb_escort_wear(rc: RunController, wear_pct: int = -1) -> int:
+	if wear_pct == 0:
 		return 0
 	for s in rc.ships:
 		if s is Dictionary and bool((s as Dictionary).get("auxiliary", false)) and str(s.get("role", "")) == RunController.WINGMAN_ROLE_ESCORT:
 			var pct: int = clampi(int(s.get("hull_pct", 100)), 0, 100)
 			if pct > 0:
-				var absorbed: int = mini(pct, wear_pct)
+				var eff_wear: int = wear_pct
+				if eff_wear < 0:
+					var spec: Dictionary = model_spec_for_ship(s as Dictionary)
+					eff_wear = maxi(0, int(spec.get("wear_per_raid", RunController.WINGMAN_ESCORT_WEAR_PER_RAID)))
+				var absorbed: int = mini(pct, eff_wear)
 				s["hull_pct"] = pct - absorbed
 				return absorbed
 	return 0
@@ -275,12 +298,14 @@ static func tick_auto_shuttles(rc: RunController, _round_num: int) -> void:
 			continue
 		if int((s as Dictionary).get("hull_pct", 100)) <= 0:
 			continue
+		var spec: Dictionary = model_spec_for_ship(s as Dictionary)
+		var leg_rounds: int = maxi(1, int(spec.get("leg_rounds", RunController.WINGMAN_SHUTTLE_LEG_ROUNDS)))
 		var prog: int = int(s.get("shuttle_progress", 0)) + 1
-		if prog < RunController.WINGMAN_SHUTTLE_LEG_ROUNDS:
+		if prog < leg_rounds:
 			s["shuttle_progress"] = prog
 			continue
 		s["shuttle_progress"] = 0
-		var payout: int = RunController.WINGMAN_SHUTTLE_PAYOUT_CR
+		var payout: int = maxi(0, int(spec.get("payout_cr", RunController.WINGMAN_SHUTTLE_PAYOUT_CR)))
 		rc.cr += payout
 		var rescue_units: int = 0
 		if rc.rescue != null and rc.rescue.is_open() and rc.has_monopoly():

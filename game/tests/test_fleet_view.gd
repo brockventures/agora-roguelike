@@ -1110,3 +1110,79 @@ func test_adaptive_meter_tracks_and_hull_icon_parity() -> String:
 	if sig_before == sig_after:
 		return "map_state_sig() did not invalidate when flagship archetype changed"
 	return "ok"
+
+
+func test_fleet_panel_wingman_model_cycle_and_bounty_ui() -> String:
+	var scene := _scene()
+	var rc: RunController = scene.controller
+	var lp: M0Loop = scene.loop
+	rc.cr = 35000
+	rc.world = Barons.for_new_run()
+	lp._attach_world()
+	lp.set_tab(M0Loop.Tab.FLEET)
+	scene._refresh_readouts()
+
+	# Cycle through all 4 wingman models via wm_cycle_bg click.
+	var cyc_bg: HudKit.Plate = scene._fleet["wm_cycle_bg"]
+	var buy_lbl: Label = scene._fleet["wm_buy_lbl"]
+	var click_cyc := InputEventMouseButton.new()
+	click_cyc.button_index = MOUSE_BUTTON_LEFT
+	click_cyc.pressed = true
+	click_cyc.position = scene.fleet_panel.position + cyc_bg.position + cyc_bg.size * 0.5
+	var seen_models: Array[String] = [lp.next_wingman_model()]
+	for _i in 3:
+		if not scene.handle_fleet_mouse_event(click_cyc):
+			scene.free()
+			return "clicking wm_cycle_bg failed"
+		seen_models.append(lp.next_wingman_model())
+	if seen_models != RunController.WINGMAN_MODEL_ORDER:
+		scene.free()
+		return "wingman cycle order mismatch: %s vs %s" % [str(seen_models), str(RunController.WINGMAN_MODEL_ORDER)]
+	scene._refresh_readouts()
+	if not buy_lbl.text.contains("5,000"):
+		scene.free()
+		return "expected courier_shuttle price 5,000 on wm_buy_lbl, got '%s'" % buy_lbl.text
+
+	# Rival Privateer Bounty UI shows cost + heat and sponsors via click.
+	var b_bg: HudKit.Plate = scene._fleet["bounty_bg"]
+	var b_lbl: Label = scene._fleet["bounty_lbl"]
+	var b_next_bg: HudKit.Plate = scene._fleet["bounty_next_bg"]
+	if not b_bg.visible or not b_lbl.text.contains(str(Piracy.PRIV_COST)) or not b_lbl.text.contains("H"):
+		scene.free()
+		return "bounty button missing cost/heat warning: vis=%s text='%s'" % [str(b_bg.visible), b_lbl.text]
+	var first_target: String = str(lp.rival_bounty_state()["fleet_id"])
+	if b_next_bg.visible:
+		var click_bn := InputEventMouseButton.new()
+		click_bn.button_index = MOUSE_BUTTON_LEFT
+		click_bn.pressed = true
+		click_bn.position = scene.fleet_panel.position + b_next_bg.position + b_next_bg.size * 0.5
+		if not scene.handle_fleet_mouse_event(click_bn) or str(lp.rival_bounty_state()["fleet_id"]) == first_target:
+			scene.free()
+			return "clicking bounty_next_bg failed to cycle target"
+	scene._refresh_readouts()
+	var target_id: String = str(lp.rival_bounty_state()["fleet_id"])
+	var cr_before: int = rc.cr
+	var click_b := InputEventMouseButton.new()
+	click_b.button_index = MOUSE_BUTTON_LEFT
+	click_b.pressed = true
+	click_b.position = scene.fleet_panel.position + b_bg.position + b_bg.size * 0.5
+	if not scene.handle_fleet_mouse_event(click_b):
+		scene.free()
+		return "clicking bounty_bg failed to sponsor bounty on %s (%s)" % [target_id, lp.voyage_ctrl.last_bounty_reason]
+	if rc.cr != cr_before - Piracy.PRIV_COST or rc.world.bounty_on_fleet(target_id, rc.get_current_round()).is_empty():
+		scene.free()
+		return "bounty click did not deduct PRIV_COST or register contract on %s" % target_id
+	scene._refresh_readouts()
+	if not b_lbl.text.contains("ACTIVE"):
+		scene.free()
+		return "expected ACTIVE bounty label after sponsor, got '%s'" % b_lbl.text
+
+	# Bounds check inside FleetPanel.
+	var fp_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	for k in ["wm_buy_bg", "wm_cycle_bg", "bounty_bg", "bounty_next_bg"]:
+		var pl: HudKit.Plate = scene._fleet[k]
+		if pl.visible and not fp_rect.encloses(Rect2(pl.position, pl.size)):
+			scene.free()
+			return "%s escapes FleetPanel bounds: %s vs %s" % [k, str(Rect2(pl.position, pl.size)), str(fp_rect)]
+	scene.free()
+	return "ok"

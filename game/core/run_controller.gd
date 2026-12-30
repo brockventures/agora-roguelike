@@ -82,13 +82,58 @@ const WINGMAN_ESCORT_LOSS_BPS_ONE: int = 6500
 const WINGMAN_ESCORT_LOSS_BPS_TWO: int = 4500
 const WINGMAN_ESCORT_WEAR_PER_RAID: int = 15
 const WINGMAN_SHUTTLE_LEG_ROUNDS: int = 4
-const WINGMAN_SHUTTLE_PAYOUT_CR: int = 250
+const WINGMAN_SHUTTLE_PAYOUT_CR: int = 1000
 const WINGMAN_REPAIR_CR_PER_PCT: int = 10
+const WINGMAN_MODEL_ORDER: Array[String] = ["armed_escort", "auto_shuttle", "heavy_escort", "courier_shuttle"]
 const WINGMAN_MODELS: Dictionary = {
-	"armed_escort": {"id": "armed_escort", "name": "Escort Corvette", "name_key": "WINGMAN_ARMED_ESCORT_NAME", "price_cr": 8500, "default_role": "armed_escort"},
-	"auto_shuttle": {"id": "auto_shuttle", "name": "Cislunar Shuttle", "name_key": "WINGMAN_AUTO_SHUTTLE_NAME", "price_cr": 6000, "default_role": "auto_shuttle"},
-	"heavy_escort": {"id": "heavy_escort", "name": "Aegis Gunship", "name_key": "WINGMAN_HEAVY_ESCORT_NAME", "price_cr": 12000, "default_role": "armed_escort"},
-	"courier_shuttle": {"id": "courier_shuttle", "name": "Relay Courier", "name_key": "WINGMAN_COURIER_SHUTTLE_NAME", "price_cr": 5000, "default_role": "auto_shuttle"},
+	"armed_escort": {
+		"id": "armed_escort",
+		"name": "Escort Corvette",
+		"name_key": "WINGMAN_ARMED_ESCORT_NAME",
+		"price_cr": 8500,
+		"default_role": "armed_escort",
+		"loss_bps_one": 6500,
+		"loss_bps_two": 4500,
+		"wear_per_raid": 15,
+		"leg_rounds": 4,
+		"payout_cr": 900,
+	},
+	"auto_shuttle": {
+		"id": "auto_shuttle",
+		"name": "Cislunar Shuttle",
+		"name_key": "WINGMAN_AUTO_SHUTTLE_NAME",
+		"price_cr": 6000,
+		"default_role": "auto_shuttle",
+		"loss_bps_one": 7500,
+		"loss_bps_two": 5500,
+		"wear_per_raid": 18,
+		"leg_rounds": 4,
+		"payout_cr": 1000,
+	},
+	"heavy_escort": {
+		"id": "heavy_escort",
+		"name": "Aegis Gunship",
+		"name_key": "WINGMAN_HEAVY_ESCORT_NAME",
+		"price_cr": 12000,
+		"default_role": "armed_escort",
+		"loss_bps_one": 5000,
+		"loss_bps_two": 3000,
+		"wear_per_raid": 10,
+		"leg_rounds": 5,
+		"payout_cr": 1100,
+	},
+	"courier_shuttle": {
+		"id": "courier_shuttle",
+		"name": "Relay Courier",
+		"name_key": "WINGMAN_COURIER_SHUTTLE_NAME",
+		"price_cr": 5000,
+		"default_role": "auto_shuttle",
+		"loss_bps_one": 8000,
+		"loss_bps_two": 6000,
+		"wear_per_raid": 20,
+		"leg_rounds": 2,
+		"payout_cr": 400,
+	},
 }
 ## Seeded macro regimes (#266).
 const MACRO_REGIMES: Array[String] = ["belt_boom", "solar_max", "credit_crunch"]
@@ -576,11 +621,23 @@ func wingman_raid_loss_bps() -> int:
 	return RunFleet.wingman_raid_loss_bps(self)
 
 ## Absorbs `wear_pct` of hull wear on the first operational armed_escort wingman.
-func absorb_escort_wear(wear_pct: int = WINGMAN_ESCORT_WEAR_PER_RAID) -> int:
+## When `wear_pct < 0`, consumes that wingman model's `wear_per_raid` stat.
+func absorb_escort_wear(wear_pct: int = -1) -> int:
 	return RunFleet.absorb_escort_wear(self, wear_pct)
 
 func _tick_auto_shuttles(_round_num: int) -> void:
 	RunFleet.tick_auto_shuttles(self, _round_num)
+
+## Sponsors a privateer bounty against rival fleet `fleet_id` through Barons.sponsor_bounty (#283).
+func sponsor_bounty(fleet_id: String) -> Dictionary:
+	if is_run_over() or pending_bankruptcy:
+		return {"ok": false, "reason": "RUN_OVER", "heat": 0}
+	if world == null:
+		return {"ok": false, "reason": "NO_WORLD", "heat": 0}
+	var res: Dictionary = world.sponsor_bounty(self, fleet_id)
+	if bool(res.get("ok", false)):
+		_track_peak(assess())
+	return res
 
 ## Set the active modifiers and apply the live doomsday knobs (interest_bps,
 ## burn_rate) from their pre-modifier base. Idempotent. Does not touch cr:

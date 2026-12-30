@@ -315,6 +315,8 @@ var _crt_flicker_accum: float:
 ## save exists, "continue" (or "") keeps the resume-if-possible start. Reset once Main has
 ## read it, so a later scene load (or running main.tscn directly) gets the default.
 static var launch_mode: String = ""
+## Optional post-win Ascension Mandate selected on the title screen for "new" launches (#283).
+static var launch_mandate: String = ""
 
 
 func _init() -> void:
@@ -342,12 +344,14 @@ func _ready() -> void:
 		enable_persistence(SaveStore.new())
 	if controller == null:
 		var mode: String = launch_mode
+		var mandate: String = launch_mandate
 		launch_mode = ""
+		launch_mandate = ""
 		if mode == "new":
-			start_new_run(initial_run_seed())
+			start_new_run(initial_run_seed(), mandate)
 		# Otherwise resume the autosaved run when there is a usable one, else start fresh.
 		elif not continue_saved_run():
-			start_new_run(initial_run_seed())
+			start_new_run(initial_run_seed(), mandate)
 	_build_readouts()
 	_setup_audio()
 	_refresh_readouts()
@@ -820,9 +824,11 @@ static func initial_run_seed() -> int:
 
 
 ## Creates a fresh RunController and binds it to the HUD, loop and clock.
-func start_new_run(p_seed: int = DEFAULT_RUN_SEED) -> RunController:
-	var rc: RunController = run_persistence.start_new_run(loop, p_seed)
+func start_new_run(p_seed: int = DEFAULT_RUN_SEED, p_mandate: String = "") -> RunController:
+	var rc: RunController = run_persistence.start_new_run(loop, p_seed, p_mandate)
 	rc.attach_macro_regime()
+	if p_mandate != "" and Commission.mandates_unlocked(rc.profile):
+		rc.apply_mandate(p_mandate)
 	initialize_systems(rc)
 	return rc
 

@@ -922,3 +922,46 @@ func test_rival_front_run_direct_delegation() -> String:
 	if not f.front.is_empty() or not evs_direct.is_empty():
 		return "expected front_arrivals to expire standing front-run cleanly"
 	return "ok"
+
+
+func test_run_controller_and_m0_loop_sponsor_bounty_flow() -> String:
+	var c := _world(283)
+	var rc: RunController = c["rc"]
+	var w: Barons = c["w"]
+	rc.cr = 10000
+	var hud := OrbitalHUD.new(rc)
+	var lp := M0Loop.new(hud)
+	lp.market = c["m"]
+	lp.set_tab(M0Loop.Tab.FLEET)
+
+	# Without world attached, sponsor_bounty fails cleanly.
+	var bare_rc := RunController.new(null, 283)
+	var no_world: Dictionary = bare_rc.sponsor_bounty(EMBER)
+	if bool(no_world["ok"]) or str(no_world["reason"]) != "NO_WORLD":
+		return "expected NO_WORLD without attached barons, got %s" % str(no_world)
+
+	var st0: Dictionary = lp.rival_bounty_state()
+	if not bool(st0["available"]) or not bool(st0["can_sponsor"]) or int(st0["cost_cr"]) != Piracy.PRIV_COST:
+		return "unexpected initial rival_bounty_state: %s" % str(st0)
+	var fid: String = str(st0["fleet_id"])
+	var cr_before: int = rc.cr
+	var ok_act: bool = lp.dispatch_action(M0Loop.ACT_SPONSOR_BOUNTY)
+	if not ok_act or rc.cr != cr_before - Piracy.PRIV_COST or w.bounty_on_fleet(fid, rc.get_current_round()).is_empty():
+		return "ACT_SPONSOR_BOUNTY failed: ok=%s cr=%d target=%s" % [str(ok_act), rc.cr, fid]
+	var st1: Dictionary = lp.rival_bounty_state()
+	if not bool(st1["active_bounty"]) or bool(st1["can_sponsor"]):
+		return "expected active_bounty=true can_sponsor=false after sponsor: %s" % str(st1)
+	var saw_hl := false
+	for h in hud.galnet_headlines:
+		if str(h.get("key", "")) == "HL_BOUNTY_SPONSORED":
+			saw_hl = true
+	if not saw_hl:
+		return "expected HL_BOUNTY_SPONSORED headline: %s" % str(hud.galnet_headlines)
+	# Cycle to another fleet while contract is active -> blocked by CONTRACT_ACTIVE.
+	var next_fid: String = lp.cycle_bounty_target(1)
+	if next_fid == fid:
+		return "expected cycle_bounty_target to switch fleets"
+	var st2: Dictionary = lp.rival_bounty_state()
+	if bool(st2["can_sponsor"]) or str(st2["reason"]) != "CONTRACT_ACTIVE":
+		return "expected CONTRACT_ACTIVE for second fleet while bounty active: %s" % str(st2)
+	return "ok"

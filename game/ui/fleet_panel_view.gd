@@ -77,8 +77,14 @@ func build(parent: Control, kit: HudKit) -> Panel:
 	nodes["hulls"] = hulls
 	nodes["wm_buy_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
 	nodes["wm_buy_lbl"] = kit.label(p, "FleetWingmanBuy", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
+	nodes["wm_cycle_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+	nodes["wm_cycle_lbl"] = kit.label(p, "FleetWingmanCycle", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
 	nodes["wm_role_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
 	nodes["wm_role_lbl"] = kit.label(p, "FleetWingmanRole", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
+	nodes["bounty_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+	nodes["bounty_lbl"] = kit.label(p, "FleetBountyAct", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
+	nodes["bounty_next_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
+	nodes["bounty_next_lbl"] = kit.label(p, "FleetBountyNext", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
 	nodes["fence_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
 	nodes["fence_lbl"] = kit.label(p, "FleetFenceClaim", HudTheme.ROLE_LABEL, 12, PAPER_TEXT_COLOR, HORIZONTAL_ALIGNMENT_CENTER)
 	nodes["repair_bg"] = kit.plate(p, Rect2(), HudTheme.PAPER_DEEP, HudTheme.INK, 2.0)
@@ -333,6 +339,8 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 		loop.credit_cursor,
 		loop.short_cursor,
 		loop.hull_select_cursor,
+		loop.voyage_ctrl.wingman_model_cursor,
+		loop.voyage_ctrl.bounty_cursor,
 		Palette.current(),
 		Loc.current(),
 		_kit.text_scale,
@@ -372,6 +380,8 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 	var ob_info: Dictionary = loop.storm_delay_info()
 	var regime_info: Dictionary = loop.macro_regime_info()
 	var mandate_info: Dictionary = loop.active_mandate_info()
+	var bounty_info: Dictionary = loop.rival_bounty_state()
+	var bounty_sig: Array = [bool(bounty_info.get("available", false)), str(bounty_info.get("fleet_id", "")), int(bounty_info.get("cost_cr", 0)), int(bounty_info.get("heat_gain", 0)), bool(bounty_info.get("active_bounty", false)), bool(bounty_info.get("can_sponsor", false)), int(bounty_info.get("count", 0))]
 	var sd: Dictionary = loop.short_desk_state()
 	var hs: Dictionary = loop.hull_selector_state()
 	var sd_pos_raw: Array = sd.get("positions", [])
@@ -396,7 +406,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 	var fleet_section: int = loop.fleet_section
 	var ctr_cursor: int = clampi(loop.contract_cursor, 0, maxi(0, station_offers.size() - 1))
 	var cr_cursor: int = clampi(loop.credit_cursor, 0, 1)
-	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, rc.haircut_bps(), status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, _show_hull_desc, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, InputRemap.active_mode, int(roundf(max_height))]):
+	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, rc.haircut_bps(), status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, bounty_sig, loop.voyage_ctrl.wingman_model_cursor, _show_hull_desc, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, InputRemap.active_mode, int(roundf(max_height))]):
 		return false
 
 	var p: Panel = panel
@@ -500,8 +510,11 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 			if h_st.visible and h_st.position.y + h_st.size.y > content_limit:
 				h_st.size.y = maxf(0.0, content_limit - h_st.position.y)
 		if (nodes["wm_buy_bg"] as Control).position.y + (nodes["wm_buy_bg"] as Control).size.y > content_limit:
-			for wk in ["wm_buy_bg", "wm_buy_lbl", "wm_role_bg", "wm_role_lbl"]:
+			for wk in ["wm_buy_bg", "wm_buy_lbl", "wm_cycle_bg", "wm_cycle_lbl", "wm_role_bg", "wm_role_lbl"]:
 				(nodes[wk] as CanvasItem).visible = false
+		if (nodes["bounty_bg"] as Control).visible and (nodes["bounty_bg"] as Control).position.y + (nodes["bounty_bg"] as Control).size.y > content_limit:
+			for bk in ["bounty_bg", "bounty_lbl", "bounty_next_bg", "bounty_next_lbl"]:
+				(nodes[bk] as CanvasItem).visible = false
 		if (nodes["overburn_bg"] as Control).visible and (nodes["overburn_bg"] as Control).position.y + (nodes["overburn_bg"] as Control).size.y > content_limit:
 			(nodes["overburn_bg"] as CanvasItem).visible = false
 			(nodes["overburn_lbl"] as CanvasItem).visible = false
@@ -665,9 +678,11 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 		cg.position = Vector2(x0 + lw - 8.0 - cg_used_w, ly + pad_v + (row_top_h - HudKit.line_height(cg)) * 0.5)
 		cg.size = Vector2(cg_used_w, HudKit.line_height(cg))
 		ly += rh + (0.0 if tight else 2.0)
-	# Wingman purchase & role toggle controls beneath the 3-hull roster (#266).
+	# Wingman purchase, 4-model cycler & role toggle controls beneath the 3-hull roster (#266, #283).
 	var wm_buy_bg: HudKit.Plate = nodes["wm_buy_bg"]
 	var wm_buy_lbl: Label = nodes["wm_buy_lbl"]
+	var wm_cycle_bg: HudKit.Plate = nodes["wm_cycle_bg"]
+	var wm_cycle_lbl: Label = nodes["wm_cycle_lbl"]
 	var wm_role_bg: HudKit.Plate = nodes["wm_role_bg"]
 	var wm_role_lbl: Label = nodes["wm_role_lbl"]
 	var wm_count: int = rc.wingman_count()
@@ -675,23 +690,27 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 	var buy_check: Dictionary = rc.can_buy_wingman(next_model)
 	var can_buy: bool = bool(buy_check.get("ok", false))
 	var next_price: int = int(buy_check.get("price", RunController.WINGMAN_MODELS[next_model]["price_cr"]))
-	var buy_text: String = (tr("FLEET_BTN_WINGMAN_MAX") % [wm_count, RunController.MAX_WINGMEN]) if wm_count >= RunController.MAX_WINGMEN else (tr("FLEET_BTN_BUY_WINGMAN") % Loc.group_digits(next_price))
+	var model_name: String = Loc.wingman_name(next_model)
+	var buy_text: String = (tr("FLEET_BTN_WINGMAN_MAX") % [wm_count, RunController.MAX_WINGMEN]) if wm_count >= RunController.MAX_WINGMEN else (tr("FLEET_BTN_BUY_WINGMAN") % [model_name, Loc.group_digits(next_price)])
 	var sel_ship = rc.ships[cursor] if cursor < rc.ships.size() else {}
 	var sel_is_aux: bool = sel_ship is Dictionary and bool((sel_ship as Dictionary).get("auxiliary", false))
-	var btn_gap: float = 6.0
-	var bw_total: float = lw
-	var role_w: float = (lw - btn_gap) * 0.48 if sel_is_aux else 0.0
-	var buy_w: float = (lw - btn_gap - role_w) if sel_is_aux else bw_total
-	var buy_text_w: float = maxf(40.0, buy_w - 10.0)
+	var btn_gap: float = 5.0
+	var cycle_w: float = 24.0 if tight else 28.0
+	var cycle_text: String = tr("FLEET_BTN_CYCLE_WINGMAN")
+	var role_w: float = (lw - 2.0 * btn_gap - cycle_w) * 0.42 if sel_is_aux else 0.0
+	var buy_w: float = (lw - 2.0 * btn_gap - cycle_w - role_w) if sel_is_aux else (lw - btn_gap - cycle_w)
+	var buy_text_w: float = maxf(40.0, buy_w - 8.0)
 	_kit.fit_text(wm_buy_lbl, buy_text, buy_text_w)
 	var buy_h: float = HudKit.wrapped_height(wm_buy_lbl, wm_buy_lbl.text, buy_text_w) if wm_buy_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(wm_buy_lbl)
+	_kit.fit_text(wm_cycle_lbl, cycle_text, maxf(14.0, cycle_w - 4.0))
+	var cyc_h: float = HudKit.line_height(wm_cycle_lbl)
 	var role_text_w: float = maxf(40.0, role_w - 8.0)
 	var role_h: float = 0.0
 	if sel_is_aux:
 		var r_text: String = tr("FLEET_BTN_TOGGLE_ROLE") % role_label(str((sel_ship as Dictionary).get("role", RunController.WINGMAN_ROLE_ESCORT)))
 		_kit.fit_text(wm_role_lbl, r_text, role_text_w)
 		role_h = HudKit.wrapped_height(wm_role_lbl, wm_role_lbl.text, role_text_w) if wm_role_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(wm_role_lbl)
-	var bh: float = maxf(buy_h, role_h) + (0.0 if tight else 3.0)
+	var bh: float = maxf(maxf(buy_h, cyc_h), role_h) + (0.0 if tight else 3.0)
 	wm_buy_bg.visible = true
 	wm_buy_lbl.visible = true
 	wm_buy_bg.position = Vector2(x0, ly)
@@ -701,12 +720,24 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 	wm_buy_bg.border = 2.0 if can_buy else 1.0
 	wm_buy_bg.queue_redraw()
 	wm_buy_lbl.add_theme_color_override("font_color", HudTheme.INK if can_buy else HudTheme.SLATE)
-	wm_buy_lbl.position = Vector2(x0 + 5.0, ly + (bh - buy_h) * 0.5)
+	wm_buy_lbl.position = Vector2(x0 + 4.0, ly + (bh - buy_h) * 0.5)
 	wm_buy_lbl.size = Vector2(buy_text_w, buy_h)
+	var cx_b: float = x0 + buy_w + btn_gap
+	wm_cycle_bg.visible = true
+	wm_cycle_lbl.visible = true
+	wm_cycle_bg.position = Vector2(cx_b, ly)
+	wm_cycle_bg.size = Vector2(cycle_w, bh)
+	wm_cycle_bg.fill = HudTheme.PAPER_DEEP
+	wm_cycle_bg.edge = HudTheme.INK
+	wm_cycle_bg.border = 1.5
+	wm_cycle_bg.queue_redraw()
+	wm_cycle_lbl.add_theme_color_override("font_color", HudTheme.INK)
+	wm_cycle_lbl.position = Vector2(cx_b + 2.0, ly + (bh - cyc_h) * 0.5)
+	wm_cycle_lbl.size = Vector2(maxf(14.0, cycle_w - 4.0), cyc_h)
 	wm_role_bg.visible = sel_is_aux
 	wm_role_lbl.visible = sel_is_aux
 	if sel_is_aux:
-		var rx_b: float = x0 + buy_w + btn_gap
+		var rx_b: float = cx_b + cycle_w + btn_gap
 		wm_role_bg.position = Vector2(rx_b, ly)
 		wm_role_bg.size = Vector2(role_w, bh)
 		wm_role_bg.fill = HudTheme.TEAL_DARK
@@ -717,6 +748,53 @@ func _layout_hull_list(rc: RunController, loop: M0Loop, status: Dictionary, curs
 		wm_role_lbl.position = Vector2(rx_b + 4.0, ly + (bh - role_h) * 0.5)
 		wm_role_lbl.size = Vector2(role_text_w, role_h)
 	ly += bh + (0.0 if tight else 2.0)
+	# Compact Rival Privateer Bounty action row beneath the wingman controls (#283).
+	var b_info: Dictionary = loop.rival_bounty_state()
+	var bounty_bg: HudKit.Plate = nodes["bounty_bg"]
+	var bounty_lbl: Label = nodes["bounty_lbl"]
+	var bnext_bg: HudKit.Plate = nodes["bounty_next_bg"]
+	var bnext_lbl: Label = nodes["bounty_next_lbl"]
+	var show_bounty: bool = bool(b_info.get("available", false))
+	var show_bnext: bool = show_bounty and int(b_info.get("count", 0)) > 1
+	bounty_bg.visible = show_bounty
+	bounty_lbl.visible = show_bounty
+	bnext_bg.visible = show_bnext
+	bnext_lbl.visible = show_bnext
+	if show_bounty:
+		var b_fid: String = str(b_info.get("fleet_id", ""))
+		var b_tag: String = Loc.maker_tag(b_fid, b_fid.to_upper())
+		var b_active: bool = bool(b_info.get("active_bounty", false))
+		var b_can: bool = bool(b_info.get("can_sponsor", false))
+		var b_text: String = (tr("FLEET_BTN_BOUNTY_ACTIVE") % b_tag) if b_active else (tr("FLEET_BTN_BOUNTY") % [b_tag, Loc.group_digits(int(b_info.get("cost_cr", Piracy.PRIV_COST))), int(b_info.get("heat_gain", 0))])
+		var bn_w: float = (24.0 if tight else 28.0) if show_bnext else 0.0
+		var b_w: float = (lw - btn_gap - bn_w) if show_bnext else lw
+		var b_tw: float = maxf(40.0, b_w - 8.0)
+		_kit.fit_text(bounty_lbl, b_text, b_tw)
+		var b_th: float = HudKit.wrapped_height(bounty_lbl, bounty_lbl.text, b_tw) if bounty_lbl.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(bounty_lbl)
+		var b_h: float = b_th + (0.0 if tight else 3.0)
+		bounty_bg.position = Vector2(x0, ly)
+		bounty_bg.size = Vector2(b_w, b_h)
+		bounty_bg.fill = HudTheme.TEAL_DARK if b_active else (HudTheme.RUST_DARK if b_can else HudTheme.PAPER_DEEP)
+		bounty_bg.edge = HudTheme.INK
+		bounty_bg.border = 2.0 if (b_can or b_active) else 1.0
+		bounty_bg.queue_redraw()
+		bounty_lbl.add_theme_color_override("font_color", HudTheme.BONE if (b_can or b_active) else HudTheme.SLATE)
+		bounty_lbl.position = Vector2(x0 + 4.0, ly + (b_h - b_th) * 0.5)
+		bounty_lbl.size = Vector2(b_tw, b_th)
+		if show_bnext:
+			var bnx: float = x0 + b_w + btn_gap
+			_kit.fit_text(bnext_lbl, tr("FLEET_BTN_BOUNTY_NEXT"), maxf(14.0, bn_w - 4.0))
+			var bnh: float = HudKit.line_height(bnext_lbl)
+			bnext_bg.position = Vector2(bnx, ly)
+			bnext_bg.size = Vector2(bn_w, b_h)
+			bnext_bg.fill = HudTheme.PAPER_DEEP
+			bnext_bg.edge = HudTheme.INK
+			bnext_bg.border = 1.5
+			bnext_bg.queue_redraw()
+			bnext_lbl.add_theme_color_override("font_color", HudTheme.INK)
+			bnext_lbl.position = Vector2(bnx + 2.0, ly + (b_h - bnh) * 0.5)
+			bnext_lbl.size = Vector2(maxf(14.0, bn_w - 4.0), bnh)
+		ly += b_h + (0.0 if tight else 2.0)
 	return ly
 
 
@@ -933,9 +1011,18 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 	var wm_buy_bg: HudKit.Plate = nodes.get("wm_buy_bg") as HudKit.Plate
 	if wm_buy_bg != null and wm_buy_bg.visible and Rect2(wm_buy_bg.position, wm_buy_bg.size).has_point(local_pos):
 		return loop.handle_action(M0Loop.ACT_BUY_WINGMAN)
+	var wm_cycle_bg: HudKit.Plate = nodes.get("wm_cycle_bg") as HudKit.Plate
+	if wm_cycle_bg != null and wm_cycle_bg.visible and Rect2(wm_cycle_bg.position, wm_cycle_bg.size).has_point(local_pos):
+		return loop.handle_action(M0Loop.ACT_CYCLE_WINGMAN_MODEL)
 	var wm_role_bg: HudKit.Plate = nodes.get("wm_role_bg") as HudKit.Plate
 	if wm_role_bg != null and wm_role_bg.visible and Rect2(wm_role_bg.position, wm_role_bg.size).has_point(local_pos):
 		return loop.handle_action(M0Loop.ACT_TOGGLE_WINGMAN_ROLE)
+	var bounty_bg: HudKit.Plate = nodes.get("bounty_bg") as HudKit.Plate
+	if bounty_bg != null and bounty_bg.visible and Rect2(bounty_bg.position, bounty_bg.size).has_point(local_pos):
+		return loop.handle_action(M0Loop.ACT_SPONSOR_BOUNTY)
+	var bnext_bg: HudKit.Plate = nodes.get("bounty_next_bg") as HudKit.Plate
+	if bnext_bg != null and bnext_bg.visible and Rect2(bnext_bg.position, bnext_bg.size).has_point(local_pos):
+		return loop.handle_action(M0Loop.ACT_CYCLE_BOUNTY_TARGET)
 	var fence_bg: HudKit.Plate = nodes.get("fence_bg") as HudKit.Plate
 	if fence_bg != null and fence_bg.visible and Rect2(fence_bg.position, fence_bg.size).has_point(local_pos):
 		return loop.handle_action(M0Loop.ACT_CLAIM_FENCED_LOT)

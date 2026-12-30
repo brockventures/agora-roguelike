@@ -77,10 +77,13 @@ const DEBT_STEP_CR: int = 5000
 const ACT_TOGGLE_ESCORT: String = "m0_escort"
 const ACT_TRIBUTE: String = "m0_tribute"
 const ACT_DISTRESS_TOW: String = "m0_distress_tow"
-## Track 4 depth actions (#266): Wingman hulls, Cargo Insurance, Overburn, Ceres Fence.
+## Track 4 depth actions (#266, #283): Wingman hulls/cycling, Cargo Insurance, Overburn, Ceres Fence, Rival Bounties.
 const ACT_BUY_WINGMAN: String = "fleet_buy_wingman"
+const ACT_CYCLE_WINGMAN_MODEL: String = "fleet_cycle_wingman_model"
 const ACT_TOGGLE_WINGMAN_ROLE: String = "fleet_toggle_wingman_role"
 const ACT_REPAIR_HULL: String = "fleet_repair_hull"
+const ACT_SPONSOR_BOUNTY: String = "fleet_sponsor_bounty"
+const ACT_CYCLE_BOUNTY_TARGET: String = "fleet_cycle_bounty_target"
 const ACT_TOGGLE_INSURANCE: String = "m0_insurance"
 const ACT_OVERBURN: String = "m0_overburn"
 const ACT_CLAIM_FENCED_LOT: String = "m0_claim_fenced"
@@ -152,7 +155,8 @@ const ECONOMY_ACTIONS: Array[String] = [
 ]
 
 const DEPTH_ACTIONS: Array[String] = [
-	ACT_BUY_WINGMAN, ACT_TOGGLE_WINGMAN_ROLE, ACT_REPAIR_HULL, ACT_TOGGLE_INSURANCE,
+	ACT_BUY_WINGMAN, ACT_CYCLE_WINGMAN_MODEL, ACT_TOGGLE_WINGMAN_ROLE, ACT_REPAIR_HULL,
+	ACT_SPONSOR_BOUNTY, ACT_CYCLE_BOUNTY_TARGET, ACT_TOGGLE_INSURANCE,
 	ACT_OVERBURN, ACT_CLAIM_FENCED_LOT,
 ]
 
@@ -1286,8 +1290,28 @@ func overburn_storm_delay(mode: String = "auto") -> Dictionary:
 	return voyage_ctrl.overburn_storm_delay(self, mode)
 
 
+func cycle_wingman_model(delta: int = 1) -> String:
+	return voyage_ctrl.cycle_wingman_model(self, delta)
+
+
 func next_wingman_model() -> String:
 	return voyage_ctrl.next_wingman_model(self)
+
+
+func rival_bounty_targets() -> Array:
+	return voyage_ctrl.rival_bounty_targets(self)
+
+
+func cycle_bounty_target(delta: int = 1) -> String:
+	return voyage_ctrl.cycle_bounty_target(self, delta)
+
+
+func rival_bounty_state() -> Dictionary:
+	return voyage_ctrl.rival_bounty_state(self)
+
+
+func sponsor_bounty(fleet_id: String = "") -> Dictionary:
+	return voyage_ctrl.sponsor_bounty(self, fleet_id)
 
 
 func buy_wingman(role_or_model: String = "") -> Dictionary:
@@ -1338,6 +1362,38 @@ func active_mandate_info() -> Dictionary:
 	if controller == null or controller.active_mandate == "":
 		return {}
 	return Commission.mandate_spec(controller.active_mandate)
+
+
+## Unlocked Ascension Mandates available on the current controller's profile (#283).
+func available_mandates() -> Array[Dictionary]:
+	return controller.available_mandates() if controller != null else []
+
+
+## Selects or clears (`""`) an unlocked Ascension Mandate on the current controller (#283).
+func select_mandate(mandate_id: String) -> Dictionary:
+	if controller == null:
+		return {"ok": false, "reason": "NO_CONTROLLER"}
+	var res: Dictionary = controller.apply_mandate(mandate_id)
+	if bool(res.get("ok", false)):
+		_click()
+	else:
+		_bump()
+	return res
+
+
+## Cycles through "" (none) and unlocked Ascension Mandates (#283).
+func cycle_mandate(delta: int = 1) -> String:
+	var avail: Array[Dictionary] = available_mandates()
+	if avail.is_empty():
+		return ""
+	var choices: Array[String] = [""]
+	for m in avail:
+		choices.append(str(m.get("id", "")))
+	var cur: String = controller.active_mandate if controller != null else ""
+	var idx: int = choices.find(cur)
+	var next_id: String = choices[posmod((0 if idx < 0 else idx) + delta, choices.size())]
+	select_mandate(next_id)
+	return next_id
 
 
 func escort_quote(dest: String = "") -> Dictionary:
@@ -2576,6 +2632,10 @@ func dispatch_action(action: String) -> bool:
 				if tab != Tab.FLEET:
 					return false
 				return bool(buy_wingman().get("ok", false))
+			ACT_CYCLE_WINGMAN_MODEL:
+				if tab != Tab.FLEET:
+					return false
+				return cycle_wingman_model(1) != ""
 			ACT_TOGGLE_WINGMAN_ROLE:
 				if tab != Tab.FLEET:
 					return false
@@ -2584,6 +2644,14 @@ func dispatch_action(action: String) -> bool:
 				if tab != Tab.FLEET:
 					return false
 				return bool(repair_selected_hull().get("ok", false))
+			ACT_SPONSOR_BOUNTY:
+				if tab != Tab.FLEET:
+					return false
+				return bool(sponsor_bounty().get("ok", false))
+			ACT_CYCLE_BOUNTY_TARGET:
+				if tab != Tab.FLEET:
+					return false
+				return cycle_bounty_target(1) != ""
 			ACT_TOGGLE_INSURANCE:
 				if tab != Tab.MAP:
 					return false
@@ -2775,7 +2843,7 @@ func start_next_run() -> RunController:
 	var rc: RunController = CollapseFlow.prepare_next_run(controller, hud)
 	if rc == null:
 		return null
-	if prev_regime != "":
+	if prev_regime != "" or (controller != null and controller.profile != null and controller.profile.rescues_completed > 0):
 		rc.attach_macro_regime()
 	if prev_mandate != "":
 		rc.apply_mandate(prev_mandate)

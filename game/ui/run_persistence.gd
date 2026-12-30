@@ -20,6 +20,8 @@ var save_store: SaveStore = null
 var bags: Bags = null
 var loaded_profile: MetaProfile = null
 var saved_profile_dict: Dictionary = {}
+## Selected post-win Ascension Mandate for new runs (#283). Empty = none.
+var selected_mandate: String = ""
 
 
 ## Seed for a brand-new game's first run: AGORA_RUN_SEED when set to an integer,
@@ -35,12 +37,22 @@ static func initial_run_seed() -> int:
 
 
 ## Creates a fresh RunController and bags, resetting the loop's market when present.
-func start_new_run(loop: M0Loop, p_seed: int = DEFAULT_RUN_SEED) -> RunController:
+## Attaches a seeded macro regime for eligible post-Run-1 runs (`rescues_completed > 0`)
+## so Run-1 deterministic/golden callers stay untouched, and applies an unlocked mandate
+## when provided via `p_mandate` or `selected_mandate`.
+func start_new_run(loop: M0Loop, p_seed: int = DEFAULT_RUN_SEED, p_mandate: String = "") -> RunController:
 	var rc := RunController.new(loaded_profile, p_seed)
 	rc.world = Barons.for_new_run()  # Epic 3: the sector barons make the books
 	rc.attach_policies()  # #160: run-only corporate policies (rounds 20/50/80 and the first takeover)
 	rc.attach_sovereign()  # #33: Secret Final Boss (Sol Government nationalization decree)
 	rc.attach_contracts(true)  # #216/#259: station delivery contracts with auto-posted offers
+	if loaded_profile != null and loaded_profile.rescues_completed > 0:
+		rc.attach_macro_regime()
+	var want_mandate: String = p_mandate.strip_edges().to_lower()
+	if want_mandate == "":
+		want_mandate = selected_mandate.strip_edges().to_lower()
+	if want_mandate != "" and Commission.mandates_unlocked(loaded_profile):
+		rc.apply_mandate(want_mandate)
 	bags = Bags.new("m0", null, p_seed)
 	if loop != null:
 		loop.set_market(StationMarket.new())

@@ -771,3 +771,26 @@ func test_mode_gated_hotkey_hint_pairs_and_settings_binding_hints() -> String:
 				if want.contains(tok):
 					problems.append("gamepad-safe key %s still contains KB token '%s'" % [k, tok])
 	return "ok" if problems.is_empty() else "; ".join(PackedStringArray(problems))
+
+
+func test_wingman_bounty_and_mandate_localization_keys() -> String:
+	var rows := csv_rows()
+	var want: Dictionary = {
+		"FLEET_BTN_BUY_WINGMAN": "+ %s · %s CR",
+		"FLEET_BTN_CYCLE_WINGMAN": "›",
+		"FLEET_BTN_BOUNTY": "BOUNTY %s · %s CR (+%dH)",
+		"FLEET_BTN_BOUNTY_ACTIVE": "BOUNTY ACTIVE · %s",
+		"FLEET_BTN_BOUNTY_NEXT": "›",
+		"HL_BOUNTY_SPONSORED": "PRIVATEER BOUNTY: %s targeted (-%s CR, +%d heat).",
+		"HL_BOUNTY_REFUSED": "Privateer bounty refused: %s",
+		"TITLE_MANDATE_NONE": "Mandate: None",
+		"TITLE_MANDATE_FMT": "Mandate: %s",
+	}
+	var problems: Array[String] = []
+	Loc.set_locale(Loc.LOCALE_EN)
+	for k in want:
+		if str(rows.get(k, "")) != str(want[k]):
+			problems.append("CSV %s is '%s', want '%s'" % [k, str(rows.get(k, "")), str(want[k])])
+		if Loc.t(k) != str(want[k]):
+			problems.append("compiled %s is '%s', want '%s'" % [k, Loc.t(k), str(want[k])])
+	return "ok" if problems.is_empty() else "; ".join(PackedStringArray(problems))
