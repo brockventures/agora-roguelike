@@ -322,7 +322,7 @@ class TestGoldenDrawFixtures(unittest.TestCase):
             self.assertEqual(step['draws'][0]['args'], [1, 2], name)
             self.assertEqual(calls[1:], ['shuffle', 'randrange'], name)
         lost = respond_step('piracy_respond_fight_lost')['output']['raid']
-        self.assertEqual((lost['qty_taken'], lost['delay']), (250, 1))
+        self.assertEqual((lost['qty_taken'], lost['delay']), (500, 1))
         esc = respond_step('piracy_respond_fight_escaped')['output']['raid']
         self.assertEqual((esc['qty_taken'], esc['delay']), (0, 0))
 

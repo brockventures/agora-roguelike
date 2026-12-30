@@ -763,7 +763,7 @@
           "choice": "fight",
           "timed_out": 0,
           "cr_taken": 0,
-          "qty_taken": 188,
+          "qty_taken": 500,
           "delay": 1,
           "fenced_at": "depot_ceres",
           "resolved_round": 0,
@@ -780,14 +780,28 @@
           "seq": 2,
           "agent_id": "SYSTEM",
           "instrument": "FRAG",
-          "delta": -188
+          "delta": -376
         },
         {
           "txn_id": "piracy-loot-tx-amos-1",
           "seq": 2,
           "agent_id": "depot_ceres",
           "instrument": "FRAG",
-          "delta": 188
+          "delta": 376
+        },
+        {
+          "txn_id": "piracy-loot-tx-amos-1",
+          "seq": 2,
+          "agent_id": "amos/1",
+          "instrument": "FRAG",
+          "delta": -124
+        },
+        {
+          "txn_id": "piracy-loot-tx-amos-1",
+          "seq": 2,
+          "agent_id": "depot_ceres",
+          "instrument": "FRAG",
+          "delta": 124
         }
       ],
       "ledger_txns": [
@@ -834,7 +848,7 @@
         {
           "agent_id": "SYSTEM",
           "instrument": "FRAG",
-          "balance": -403688
+          "balance": -403876
         },
         {
           "agent_id": "SYSTEM",
@@ -862,6 +876,16 @@
           "balance": 1000
         },
         {
+          "agent_id": "amos/1",
+          "instrument": "FRAG",
+          "balance": 376
+        },
+        {
+          "agent_id": "amos/1",
+          "instrument": "FUEL",
+          "balance": 480
+        },
+        {
           "agent_id": "depot_ceres",
           "instrument": "CR",
           "balance": 1000000
@@ -874,7 +898,7 @@
         {
           "agent_id": "depot_ceres",
           "instrument": "FRAG",
-          "balance": 100188
+          "balance": 100500
         },
         {
           "agent_id": "depot_ceres",
@@ -1407,8 +1431,8 @@
             "origin": "ceres",
             "destination": "mars",
             "commodity": "FRAG",
-            "cargo_qty": 188,
-            "cargo_delivered": 188,
+            "cargo_qty": 0,
+            "cargo_delivered": 0,
             "cargo_decayed": 0,
             "perishable": false,
             "decay_rate": 0.0,
@@ -1431,83 +1455,10 @@
         "order_flow": null,
         "standing": null
       },
-      "ledger_entries": [
-        {
-          "txn_id": "release-tx-amos-1",
-          "seq": 3,
-          "agent_id": "amos/1",
-          "instrument": "FRAG",
-          "delta": 188
-        },
-        {
-          "txn_id": "release-tx-amos-1",
-          "seq": 3,
-          "agent_id": "SYSTEM",
-          "instrument": "FRAG",
-          "delta": -188
-        }
-      ],
-      "ledger_txns": [
-        {
-          "txn_id": "release-tx-amos-1",
-          "sum": 0,
-          "by_instrument": {
-            "FRAG": 0
-          }
-        }
-      ],
+      "ledger_entries": [],
+      "ledger_txns": [],
       "ledger_sum": 0,
       "balances": [
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "CR",
-          "balance": -4039975
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "EQ_AERL",
-          "balance": -1000
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "EQ_AMOS",
-          "balance": -1000
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "EQ_MARV",
-          "balance": -1000
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "EQ_ZERO",
-          "balance": -1000
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "FOOD",
-          "balance": -400000
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "FRAG",
-          "balance": -403876
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "FUEL",
-          "balance": -401980
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "MACHINERY",
-          "balance": -400000
-        },
-        {
-          "agent_id": "SYSTEM",
-          "instrument": "ORE",
-          "balance": -400000
-        },
         {
           "agent_id": "amos",
           "instrument": "CR",
@@ -1517,16 +1468,6 @@
           "agent_id": "amos",
           "instrument": "EQ_AMOS",
           "balance": 1000
-        },
-        {
-          "agent_id": "amos/1",
-          "instrument": "FRAG",
-          "balance": 688
-        },
-        {
-          "agent_id": "amos/1",
-          "instrument": "FUEL",
-          "balance": 480
         }
       ],
       "bag_after": [

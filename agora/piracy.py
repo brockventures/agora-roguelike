@@ -535,6 +535,7 @@ class PiracyDesk:
             if isinstance(bt, int) and bt > 0:
                 boarding_boost = True
 
+        loss_base = max(row['cargo_qty'] or 0, (transit['cargo_qty'] or 0) if transit else 0)
         if choice == 'pay':
             cr_taken = row['ransom']
             cut = int(cr_taken * PRIV_SHARE) if row['sponsor'] else 0
@@ -546,7 +547,7 @@ class PiracyDesk:
             self._move(f"piracy-ransom-{tid}", legs)
             status = 'paid'
         elif choice == 'surrender':
-            surrender_qty = int((transit['cargo_qty'] or 0) * 0.40) if boarding_boost and transit else row['surrender_qty']
+            surrender_qty = int(loss_base * 0.40) if boarding_boost else row['surrender_qty']
             qty_taken, fenced = self._steal_locked(row, transit, surrender_qty)
             status = 'surrendered'
         else:
@@ -559,7 +560,7 @@ class PiracyDesk:
             else:
                 status = 'lost'
                 loss_ratio = 0.80 if boarding_boost else FIGHT_LOSS
-                qty_taken, fenced = self._steal_locked(row, transit, int((transit['cargo_qty'] or 0) * loss_ratio))
+                qty_taken, fenced = self._steal_locked(row, transit, int(loss_base * loss_ratio))
                 delay = d
                 ref.conn.execute("UPDATE transits SET arrival_round = arrival_round + ? WHERE transit_id = ?", (delay, tid))
         ref.conn.execute("""UPDATE piracy_raids SET status = ?, choice = ?, timed_out = ?, cr_taken = ?, qty_taken = ?,
