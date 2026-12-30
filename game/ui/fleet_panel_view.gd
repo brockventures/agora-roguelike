@@ -27,6 +27,11 @@ var _sig: Array = []
 var _fast_key: Array = []
 var _eval_count: int = 0
 var _hull_first: int = 0
+var _last_rc_id: int = 0
+var _last_hull_cursor: int = -1
+var _last_upg_cursor: int = -1
+var _last_fleet_section: int = -1
+var _show_hull_desc: bool = false
 var _drydock_view: FleetDrydockView = FleetDrydockView.new()
 
 
@@ -192,6 +197,24 @@ static func contract_binding_badge() -> String:
 	return " / ".join(parts)
 
 
+static func hull_modifier_summary(entry: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	var hold: int = int(entry.get("hold", RunController.DEFAULT_CARGO_CAPACITY))
+	parts.append(Loc.t("FLEET_HULL_MOD_HOLD") % hold)
+	var specs: Array = [
+		["transit_ticks_bps", "FLEET_HULL_MOD_TIME"],
+		["fuel_bps", "FLEET_HULL_MOD_FUEL"],
+		["piracy_bps", "FLEET_HULL_MOD_RAID"],
+		["salvage_bps", "FLEET_HULL_MOD_SALV"],
+	]
+	for sp in specs:
+		var bps: int = int(entry.get(str(sp[0]), 10000))
+		if bps != 10000:
+			var pct: int = int(round(float(bps - 10000) / 100.0))
+			parts.append(Loc.t(str(sp[1])) % pct)
+	return " · ".join(parts)
+
+
 static func meter_color(pct: int, base: Color) -> Color:
 	return Palette.ask_color() if pct < 35 else base
 
@@ -246,8 +269,20 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 	var active_com: String = loop.hud.active_commodity if loop.hud != null else ""
 	var order_qty: int = loop.hud.gamepad_focus.order_qty if (loop.hud != null and loop.hud.gamepad_focus != null) else 0
 	var fence_n: int = rc.fenced_lots.size()
+	var rc_id: int = rc.get_instance_id()
+	if rc_id != _last_rc_id:
+		_last_rc_id = rc_id
+		_show_hull_desc = false
+	elif loop.hull_select_cursor != _last_hull_cursor:
+		_show_hull_desc = true
+	elif loop.upgrade_cursor != _last_upg_cursor or loop.fleet_section != _last_fleet_section:
+		_show_hull_desc = false
+	_last_hull_cursor = loop.hull_select_cursor
+	_last_upg_cursor = loop.upgrade_cursor
+	_last_fleet_section = loop.fleet_section
 	var fast_key: Array = [
-		rc.get_instance_id(),
+		rc_id,
+		_show_hull_desc,
 		rc.get_current_round(),
 		rc.cr,
 		debt_now,
@@ -349,7 +384,7 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 	var fleet_section: int = loop.fleet_section
 	var ctr_cursor: int = clampi(loop.contract_cursor, 0, maxi(0, station_offers.size() - 1))
 	var cr_cursor: int = clampi(loop.credit_cursor, 0, 1)
-	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, int(roundf(max_height))]):
+	if not _changed([ship_sig, cursor, manifest, rc.get_total_cargo(), rc.cargo_capacity, status_sig, rc.cr, upg_cursor, upg_sig, ctr_sig, contract_badge, foot_pr, cd_sig, fence_sig, ob_sig, str(regime_info.get("name", "")), str(mandate_info.get("name", "")), short_sig, hull_sig, _show_hull_desc, fleet_section, ctr_cursor, cr_cursor, Palette.current(), Loc.current(), _kit.text_scale, int(roundf(max_height))]):
 		return false
 
 	var p: Panel = panel
@@ -405,11 +440,19 @@ func refresh(rc: RunController, loop: M0Loop, text_scale: float, max_height: flo
 		fp_reserve = fp_host.size.x + 14.0
 	var udesc: Label = nodes["u_desc"]
 	var desc_text: String = ""
-	if upg_cursor >= 0 and upg_cursor < catalog.size():
+	if _show_hull_desc and not fh.is_empty():
+		var fh_name: String = FleetView.archetype_label({"archetype": str(fh.get("id", RunController.DEFAULT_HULL_ID))})
+		var fh_desc: String = Loc.hull_desc(fh)
+		var fh_mods: String = hull_modifier_summary(fh)
+		desc_text = tr("FLEET_HULL_FOOT_FMT") % [fh_name, fh_desc, fh_mods]
+	elif upg_cursor >= 0 and upg_cursor < catalog.size():
 		var fitem: Dictionary = catalog[upg_cursor]
 		var fname: String = str(fitem.get("name", fitem.get("id", "")))
 		var fsum: String = str(fitem.get("summary", ""))
 		desc_text = ("%s: %s" % [fname, fsum]) if fsum != "" else fname
+		var unlock_rd: int = int(fitem.get("next_unlock_round", 0))
+		if bool(fitem.get("locked", false)) and unlock_rd > 0:
+			desc_text = "%s (%s)" % [desc_text, tr("FLEET_UPG_UNLOCK_RD") % unlock_rd]
 	var udesc_w: float = maxf(120.0, w - ft_w - fp_reserve - 16.0)
 	_kit.fit_text(udesc, desc_text, udesc_w)
 	var udesc_h: float = HudKit.wrapped_height(udesc, udesc.text, udesc_w) if udesc.autowrap_mode != TextServer.AUTOWRAP_OFF else HudKit.line_height(udesc)
@@ -888,12 +931,18 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 		return loop.handle_action(M0Loop.ACT_COVER_SHORT)
 	var h_prev_bg: HudKit.Plate = nodes.get("hull_prev_bg") as HudKit.Plate
 	if h_prev_bg != null and h_prev_bg.visible and Rect2(h_prev_bg.position, h_prev_bg.size).has_point(local_pos):
+		_show_hull_desc = true
+		clear_fast_key()
 		return loop.handle_action(M0Loop.ACT_HULL_PREV)
 	var h_next_bg: HudKit.Plate = nodes.get("hull_next_bg") as HudKit.Plate
 	if h_next_bg != null and h_next_bg.visible and Rect2(h_next_bg.position, h_next_bg.size).has_point(local_pos):
+		_show_hull_desc = true
+		clear_fast_key()
 		return loop.handle_action(M0Loop.ACT_HULL_NEXT)
 	var h_act_bg: HudKit.Plate = nodes.get("hull_act_bg") as HudKit.Plate
 	if h_act_bg != null and h_act_bg.visible and Rect2(h_act_bg.position, h_act_bg.size).has_point(local_pos):
+		_show_hull_desc = true
+		clear_fast_key()
 		var hs: Dictionary = loop.hull_selector_state()
 		var focused: Dictionary = hs.get("focused_hull", {})
 		if bool(focused.get("unlocked", true)):
@@ -914,6 +963,8 @@ func handle_mouse_event(local_pos: Vector2, loop: M0Loop) -> bool:
 		var ur: Dictionary = u_rows[i]
 		var ubg: HudKit.Plate = ur.get("bg") as HudKit.Plate
 		if ubg != null and ubg.visible and Rect2(ubg.position, ubg.size).has_point(local_pos):
+			_show_hull_desc = false
+			clear_fast_key()
 			loop.fleet_section = M0Loop.FleetSection.DRYDOCK
 			if loop.upgrade_cursor == i:
 				return loop.dispatch_action(M0Loop.ACT_SUBMIT)

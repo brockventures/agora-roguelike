@@ -493,7 +493,7 @@ func test_salvage_and_would_bankrupt_copy_present() -> String:
 		"HUD_UPG_REFUSED": "Drydock upgrade refused: %s",
 		"ONB_CHK_1": "Buy MACHINERY at Arcadia Foundries",
 		"ONB_CHK_2": "Depart for Agora Station or Kennedy Elevator",
-		"CONTRACT_SQUEEZE": "In the last %d rounds, holding under %d %s lets the baron hike ask prices up to +%d%%.",
+		"CONTRACT_SQUEEZE": "In the last %d rounds, carrying under %d %s lets the baron hike ask prices up to +%d%%.",
 		"CONTRACT_PAY": "Pays %s CR a unit, %s CR in all, on delivery.",
 		"CONTRACT_PENALTY": "Miss it and %s CR joins your debt.",
 		"CRISIS_FX_PRICE_COMPACT": ", price %+.0f%%",
@@ -601,3 +601,121 @@ func test_rounds_and_skeleton_pluralization_and_copy_cleanup() -> String:
 	if not cr_perk.contains("0.50%") or cr_perk.to_lower().contains("bps"):
 		checks.append("PERK_CORRUPT_REGULATOR_DESC: '%s'" % cr_perk)
 	return "ok" if checks.is_empty() else "; ".join(PackedStringArray(checks))
+
+
+func test_hulls_regimes_mandates_wingmen_reasons_and_w29_copy() -> String:
+	var rows := csv_rows()
+	var problems: Array = []
+	var want_exact_csv := func(key: String, english: String) -> void:
+		if not rows.has(key):
+			problems.append("missing %s" % key)
+		elif str(rows[key]) != english:
+			problems.append("%s is '%s', expected '%s'" % [key, str(rows[key]), english])
+		elif Loc.t(key) != english:
+			problems.append("compiled %s is '%s', expected '%s'" % [key, Loc.t(key), english])
+
+	Loc.set_locale(Loc.LOCALE_EN)
+
+	# 1. hulls.json (name_key / desc_key) + pseudo verification
+	var hulls_doc: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/hulls.json"))
+	var hulls_arr: Array = hulls_doc.get("hulls", [])
+	if hulls_arr.is_empty():
+		problems.append("hulls.json has no hulls")
+	for h in hulls_arr:
+		var hid: String = str(h.get("id", ""))
+		var nk: String = str(h.get("name_key", ""))
+		var dk: String = str(h.get("desc_key", ""))
+		var want_name: String = str(h.get("name", "")).to_upper()
+		var want_desc: String = str(h.get("desc", ""))
+		if nk == "" or dk == "":
+			problems.append("hull %s missing name_key/desc_key" % hid)
+			continue
+		want_exact_csv.call(nk, want_name)
+		want_exact_csv.call(dk, want_desc)
+		if Loc.hull_desc(h) != want_desc:
+			problems.append("Loc.hull_desc(%s)='%s', expected '%s'" % [hid, Loc.hull_desc(h), want_desc])
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	for h in hulls_arr:
+		if Loc.hull_desc(h) == str(h.get("desc", "")):
+			problems.append("Loc.hull_desc(%s) unchanged under pseudo" % str(h.get("id", "")))
+	Loc.set_locale(Loc.LOCALE_EN)
+
+	# 2. MACRO_REGIME_SPECS (name_key / desc_key)
+	for rid in RunController.MACRO_REGIME_SPECS:
+		var spec: Dictionary = RunController.MACRO_REGIME_SPECS[rid]
+		want_exact_csv.call(str(spec.get("name_key", "")), str(spec.get("name", "")))
+		want_exact_csv.call(str(spec.get("desc_key", "")), str(spec.get("desc", "")))
+
+	# 3. Commission.MANDATES (name_key / desc_key)
+	for m in Commission.MANDATES:
+		want_exact_csv.call(str(m.get("name_key", "")), str(m.get("name", "")))
+		want_exact_csv.call(str(m.get("desc_key", "")), str(m.get("desc", "")))
+
+	# 4. RunController.WINGMAN_MODELS (name_key)
+	for wid in RunController.WINGMAN_MODELS:
+		var wspec: Dictionary = RunController.WINGMAN_MODELS[wid]
+		var wnk: String = str(wspec.get("name_key", ""))
+		want_exact_csv.call(wnk, str(wspec.get("name", "")))
+		if Loc.wingman_name(str(wid)) != str(wspec.get("name", "")):
+			problems.append("Loc.wingman_name(%s)='%s', expected '%s'" % [str(wid), Loc.wingman_name(str(wid)), str(wspec.get("name", ""))])
+
+	# 5. FLEET_REASON_* coverage across Loc.FLEET_REASON_KEYS
+	for code in Loc.FLEET_REASON_KEYS:
+		var rkey: String = str(Loc.FLEET_REASON_KEYS[code])
+		if not rkey.begins_with("FLEET_REASON_"):
+			problems.append("reason %s maps to non-FLEET_REASON_ key '%s'" % [str(code), rkey])
+		elif not rows.has(rkey) or str(rows[rkey]) == "":
+			problems.append("missing/empty CSV row for %s (%s)" % [str(code), rkey])
+		elif Loc.t(rkey) != str(rows[rkey]):
+			problems.append("compiled %s is '%s', expected '%s'" % [rkey, Loc.t(rkey), str(rows[rkey])])
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	for code in ["IN_TRANSIT", "NO_CR", "NO_FUEL", "LOW_HULL", "WOULD_BANKRUPT"]:
+		var rkey: String = Loc.fleet_reason_key(code)
+		if Loc.t(rkey) == str(rows.get(rkey, "")):
+			problems.append("%s unchanged under pseudo" % rkey)
+	Loc.set_locale(Loc.LOCALE_EN)
+
+	# 6. Updated W29 copy & grammar strings
+	var copy_checks: Dictionary = {
+		"CRISIS_FX_PRICE_COMPACT": ", price %+.0f%%",
+		"FLEET_BTN_OVERBURN": "OVERBURN (-%d FUEL OR -%d%% HULL)",
+		"SIDE_BARON_PRESSURE": "MARGIN CALL: %s CR / %d%% (%d UNITS)",
+		"ONB_TABS_2": "Check bids and asks on the order book.",
+		"CONTRACT_SQUEEZE": "In the last %d rounds, carrying under %d %s lets the baron hike ask prices up to +%d%%.",
+		"FLEET_UPG_UNLOCK_RD": "Unlocks round %d",
+		"FLEET_HULL_MOD_HOLD": "HOLD %d",
+		"FLEET_HULL_MOD_TIME": "TIME %+d%%",
+		"FLEET_HULL_MOD_FUEL": "FUEL %+d%%",
+		"FLEET_HULL_MOD_RAID": "RAID %+d%%",
+		"FLEET_HULL_MOD_SALV": "SALV %+d%%",
+		"FLEET_HULL_FOOT_FMT": "%s: %s (%s)",
+	}
+	for k in copy_checks:
+		want_exact_csv.call(k, str(copy_checks[k]))
+
+	# 7. FleetPanel surfaces round-locked Drydock unlock text & focused Starting Hull desc/mods
+	var scene := _scene()
+	var lp: M0Loop = scene.loop
+	lp.set_tab(M0Loop.Tab.FLEET)
+	lp.upgrade_cursor = 2  # thrusters: unlock_round 10 at round 0
+	scene._refresh_readouts()
+	var udesc: Label = scene._fleet["u_desc"]
+	if not udesc.text.contains("Unlocks round 10"):
+		problems.append("FleetUpgDesc missing round-lock clarity: '%s'" % udesc.text)
+	lp.hull_select_cursor = 1  # INTERCEPTOR
+	scene._refresh_readouts()
+	if not udesc.text.contains(str(rows.get("HULL_INTERCEPTOR_DESC", ""))) or not udesc.text.contains("HOLD 70") or not udesc.text.contains("TIME -30%"):
+		problems.append("FleetUpgDesc missing focused INTERCEPTOR desc/mods: '%s'" % udesc.text)
+	# Pseudo 130% bounds check with hull description active
+	Loc.set_locale(Loc.LOCALE_PSEUDO)
+	scene.settings.text_scale = 1.3
+	scene.apply_text_scale()
+	scene._refresh_readouts()
+	var fp_rect := Rect2(Vector2.ZERO, scene.fleet_panel.size)
+	if not fp_rect.encloses(Rect2(udesc.position, udesc.size)):
+		problems.append("FleetUpgDesc escapes FleetPanel under pseudo 130%%: %s vs %s" % [str(Rect2(udesc.position, udesc.size)), str(fp_rect)])
+	if scene.fleet_panel.position.y + scene.fleet_panel.size.y > scene.ticker_panel.position.y + 0.5:
+		problems.append("FleetPanel overlaps ticker under pseudo 130%% with hull desc")
+	scene.free()
+	Loc.set_locale(Loc.LOCALE_EN)
+	return "ok" if problems.is_empty() else "; ".join(PackedStringArray(problems))

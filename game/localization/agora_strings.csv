@@ -249,7 +249,7 @@ HL_ARES_RETALIATION,%s: the default penalty leaves you insolvent
 CONTRACT_BODY,"Deliver %d %s to %s by round %d."
 CONTRACT_PAY,"Pays %s CR a unit, %s CR in all, on delivery."
 CONTRACT_PENALTY,Miss it and %s CR joins your debt.
-CONTRACT_SQUEEZE,"In the last %d rounds, holding under %d %s lets the baron hike ask prices up to +%d%%."
+CONTRACT_SQUEEZE,"In the last %d rounds, carrying under %d %s lets the baron hike ask prices up to +%d%%."
 SIDE_CONTRACT,"CONTRACT %d %s by rd %d"
 MAP_CONTRACT,"Contract: %d %s to %s, due round %d."
 STATION_EARTH,Kennedy Elevator
@@ -578,7 +578,7 @@ ONB_CONTINUE,A: Resume
 ONB_HINT,VIEW: Opt out of orientation
 ONB_TABS_TITLE,Press RB to open MARKET.
 ONB_TABS_1,LB/RB change tab. %s pauses the clock.
-ONB_TABS_2,Start on the order book.
+ONB_TABS_2,Check bids and asks on the order book.
 ONB_ORDER_TITLE,Place your first order.
 ONB_ORDER_1,R-STICK: commodity. D-PAD: walk the ladder.
 ONB_ORDER_2,D-PAD left/right: quantity. A: submit.
@@ -833,7 +833,7 @@ FLEET_BTN_BUY_WINGMAN,+ WINGMAN · %s CR
 FLEET_BTN_WINGMAN_MAX,WINGMEN %d/%d
 FLEET_BTN_TOGGLE_ROLE,ROLE: %s
 FLEET_BTN_FENCE_CLAIM,"FENCE: %d %s · %s CR"
-FLEET_BTN_OVERBURN,"OVERBURN (-%dF / -%d%%)"
+FLEET_BTN_OVERBURN,"OVERBURN (-%d FUEL OR -%d%% HULL)"
 FLEET_REGIME_IND,"REGIME: %s"
 FLEET_MANDATE_IND,"MANDATE: %s"
 FLEET_REGIME_MANDATE_IND,"%s · %s"
@@ -846,7 +846,7 @@ MAP_CARD_EDGE_FOG,"EDGE: CME FOG"
 MAP_OVERBURN_HINT,"O: Overburn (-%d FUEL / -%d%% hull)"
 SIDE_BARON_CRACK,"SOLVENCY CUSHION: %s CR TO CRACK"
 SIDE_BARON_CRACKED,"INSOLVENT: -%s CR SHORTFALL"
-SIDE_BARON_PRESSURE,"MARGIN CALL: %s CR / %d%% (%d U)"
+SIDE_BARON_PRESSURE,"MARGIN CALL: %s CR / %d%% (%d UNITS)"
 SIDE_BARON_PRESSURE_PRIMED,"MARGIN CALL PRIMED (0 CR LEFT)"
 HL_WINGMAN_BOUGHT,"AUXILIARY HULL ACQUIRED: %s (%s) for %s CR."
 HL_WINGMAN_ROLE,"WINGMAN %s reassigned to %s."
@@ -953,3 +953,10 @@ HULL_FREIGHTER_DESC,"Heavy bulk carrier with massive cargo bays, slow burns, and
 HULL_SCOUT_DESC,"Long-range pathfinder tuned for fuel economy, evasion, and derelict recovery."
 HULL_SCRAP_BARGE_DESC,"Belt breaker hulk with extra bays, overlooked by raiders, built for salvage yields."
 HL_OVERBURN_DONE_FUEL,"OVERBURN COMPLETE: Cleared %dR delay (-%d %s)."
+FLEET_UPG_UNLOCK_RD,Unlocks round %d
+FLEET_HULL_MOD_HOLD,HOLD %d
+FLEET_HULL_MOD_TIME,TIME %+d%%
+FLEET_HULL_MOD_FUEL,FUEL %+d%%
+FLEET_HULL_MOD_RAID,RAID %+d%%
+FLEET_HULL_MOD_SALV,SALV %+d%%
+FLEET_HULL_FOOT_FMT,"%s: %s (%s)"
