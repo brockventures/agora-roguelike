@@ -58,20 +58,25 @@ func test_cme_flare_card_art_loads_and_has_4x3_aspect() -> String:
 
 func test_plate_texture_field_and_hatch_toggle() -> String:
 	var plate := HudKit.Plate.new()
+	var err: String = "ok"
 	if plate.texture != null:
-		return "default plate texture should be null"
-	var tex := CardArt.texture("antitrust_audit")
-	plate.texture = tex
-	if plate.texture != tex:
-		return "plate texture assignment failed"
-	plate.hatch = (plate.texture == null)
-	if plate.hatch:
-		return "plate hatch should be false when texture is assigned"
-	plate.texture = null
-	plate.hatch = (plate.texture == null)
-	if not plate.hatch:
-		return "plate hatch should be true when texture is null"
-	return "ok"
+		err = "default plate texture should be null"
+	else:
+		var tex: Texture2D = CardArt.texture("antitrust_audit")
+		plate.texture = tex
+		if plate.texture != tex:
+			err = "plate texture assignment failed"
+		else:
+			plate.hatch = (plate.texture == null)
+			if plate.hatch:
+				err = "plate hatch should be false when texture is assigned"
+			else:
+				plate.texture = null
+				plate.hatch = (plate.texture == null)
+				if not plate.hatch:
+					err = "plate hatch should be true when texture is null"
+	plate.free()
+	return err
 
 
 func test_texture_returns_cached_instance() -> String:
