@@ -347,15 +347,6 @@ func tier(kind: String) -> int:
 	return clampi(int(tiers.get(canon, 0)), 0, max_tier(canon))
 
 
-func holdings() -> Dictionary:
-	var snap: Dictionary = {}
-	for canon in ids():
-		var t: int = int(tiers.get(canon, 0))
-		if t > 0:
-			snap[canon] = t
-	return snap
-
-
 func catalog(current_round: int = 0) -> Array[Dictionary]:
 	return catalog_for(current_round, tiers)
 
@@ -457,39 +448,6 @@ func apply_heat_gain(base_heat: int) -> int:
 	return base_heat if mult >= BPS else maxi(1, base_heat * mult / BPS)
 
 
-## Python agora/upgrades.py UpgradeDesk.factor() parity helper.
-func factor(kind: String) -> float:
-	var k: String = kind.strip_edges().to_lower()
-	if k == "shielding":
-		var d_bps: int = delay_odds_bps()
-		return 1.0 if d_bps == BPS else float(d_bps) / float(BPS)
-	if k == "engines":
-		return 1.0
-	var canon: String = canonical_id(k)
-	match canon:
-		ID_BULKHEADS:
-			var h_bps: int = hazard_odds_bps()
-			return 1.0 if h_bps == BPS else float(h_bps) / float(BPS)
-		ID_TRANSPONDERS:
-			var p_bps: int = piracy_odds_bps()
-			return 1.0 if p_bps == BPS else float(p_bps) / float(BPS)
-		ID_THRUSTERS:
-			var t_bps: int = transit_ticks_bps()
-			return 1.0 if t_bps == BPS else float(t_bps) / float(BPS)
-		_:
-			return 1.0
-
-
-## Cumulative CR spent across all fitted upgrade tiers for the active corporation.
-func total_spent() -> int:
-	var spent: int = 0
-	for canon in ids():
-		var t: int = tier(canon)
-		for i in range(1, t + 1):
-			spent += price_for_tier(canon, i)
-	return spent
-
-
 func can_buy(
 	kind: String,
 	current_round: int,
@@ -562,7 +520,7 @@ static func from_dict(raw) -> Upgrades:
 		if canon == "":
 			continue
 		var v = (raw_tiers as Dictionary)[k]
-		if not (v is int or v is float):
+		if not CoreUtils.is_int(v):
 			continue
 		var clamped_t: int = clampi(int(v), 0, max_tier(canon))
 		if clamped_t <= 0:
@@ -578,7 +536,7 @@ static func from_dict(raw) -> Upgrades:
 			if canon_r == "" or not inst.tiers.has(canon_r):
 				continue
 			var rv = (raw_rounds as Dictionary)[k]
-			if rv is int or rv is float:
+			if CoreUtils.is_int(rv):
 				inst.purchased_rounds[canon_r] = clampi(int(rv), 0, MAX_LOADED_ROUND)
 	for canon in inst.tiers.keys():
 		if not inst.purchased_rounds.has(canon):

@@ -87,16 +87,16 @@ static func load_app_id() -> int:
 	if env.is_valid_int() and int(env) > 0:
 		return int(env)
 	var cfg: Dictionary = _read_json(CONFIG_PATH)
-	var v = cfg.get("app_id", DEFAULT_APP_ID)
-	return int(v) if (v is int or v is float) and int(v) > 0 else DEFAULT_APP_ID
+	var parsed: int = CoreUtils.int_or(cfg.get("app_id", DEFAULT_APP_ID), 0)
+	return parsed if parsed > 0 else DEFAULT_APP_ID
 
 
 ## The registered target Steamworks App ID under Mike's partner account (#30, Steamworks onboarding).
 ## 0 means AGORA has no Steam app yet; it is returned as-is, never replaced by DEFAULT_APP_ID.
 func get_target_app_id() -> int:
 	var cfg: Dictionary = _read_json(CONFIG_PATH)
-	var v = cfg.get("target_app_id", DEFAULT_APP_ID)
-	return int(v) if (v is int or v is float) and int(v) >= 0 else DEFAULT_APP_ID
+	var parsed: int = CoreUtils.int_or(cfg.get("target_app_id", DEFAULT_APP_ID), -1)
+	return parsed if parsed >= 0 else DEFAULT_APP_ID
 
 
 ## Partner account and onboarding configuration dictionary.
@@ -216,11 +216,11 @@ func merge_dict(d: Dictionary) -> void:
 	if u is Dictionary:
 		for id in u:
 			if achievement_defs.has(str(id)) and not unlocked.has(str(id)):
-				unlocked[str(id)] = int(u[id]) if (u[id] is int or u[id] is float) else 0
+				unlocked[str(id)] = CoreUtils.int_or(u[id], 0)
 	var s = d.get("stats", {})
 	if s is Dictionary:
 		for sid in s:
-			if stat_defs.has(str(sid)) and (s[sid] is int or s[sid] is float):
+			if stat_defs.has(str(sid)) and CoreUtils.is_int(s[sid]):
 				stats[str(sid)] = maxi(int(stats.get(str(sid), 0)), int(s[sid]))
 
 

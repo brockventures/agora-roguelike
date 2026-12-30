@@ -27,40 +27,24 @@ func _ctx(p_seed: int = 21, cr: int = 100000, mods: Dictionary = {}, fleets: boo
 
 
 func _json(d: Dictionary) -> Dictionary:
-	return JSON.parse_string(JSON.stringify(d))
+	return TestHelpers.json_dict(d)
 
 
 func _texts(hud: OrbitalHUD) -> Array:
-	var out: Array = []
-	for h in hud.galnet_headlines:
-		out.append(str(h["text"]))
-	return out
+	return TestHelpers.headline_texts(hud)
 
 
 func _any(texts: Array, needle: String) -> bool:
-	for t in texts:
-		if str(t).contains(needle):
-			return true
-	return false
+	return TestHelpers.any_contains(texts, needle)
 
 
 ## The round boundary the way M0Loop runs it. All events (every baron's).
 func _boundary(c: Dictionary, r: int) -> Array:
-	var w: Barons = c["world"]
-	var m: StationMarket = c["market"]
-	(c["rc"] as RunController).sim_clock.total_ticks = r * TPR
-	var ev: Array = w.advance_round(r, c["rc"], m)
-	m.set_world_mods(w.market_mods())
-	m.replenish()
-	return ev
+	return TestHelpers.boundary(c, r, TPR)
 
 
 func _kinds(events: Array, baron: String = "") -> Array:
-	var out: Array = []
-	for e in events:
-		if baron == "" or str(e.get("baron", "")) == baron:
-			out.append(str(e["kind"]))
-	return out
+	return TestHelpers.event_kinds(events, baron)
 
 
 # --- data ---
@@ -873,22 +857,11 @@ func _play(s: Replay.Session, frames: int, stop: Callable = Callable()) -> int:
 
 
 func _session(p_seed: int) -> Replay.Session:
-	var s := Replay.Session.new(p_seed, {}, Replay.DEFAULT_FRAME_DELTA, TPR, true)
-	s.controller.world.rivals.clear()  # not what this test is about; test_rival_fleets.gd covers the fleets
-	s.controller.cr = 100000
-	s.loop.dock_at("mars")
-	return s
+	return TestHelpers.new_session(p_seed, TPR, true, true, 100000, "mars")
 
 
 func _resume(cap: Dictionary) -> Dictionary:
-	var r: Dictionary = RunSave.restore(cap.duplicate(true))
-	var rc: RunController = r["controller"]
-	var hud := OrbitalHUD.new(rc)
-	var lp := M0Loop.new(hud)
-	lp.set_market(r["market"])
-	lp.sync_hud_to_ship()
-	hud.set_station(rc.docked_at)
-	return {"rc": rc, "loop": lp, "market": r["market"], "bags": r["bags"]}
+	return TestHelpers.resume_run(cap)
 
 
 func _continue_equal(p_seed: int) -> String:

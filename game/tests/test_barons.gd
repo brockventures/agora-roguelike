@@ -11,7 +11,7 @@ func _data() -> Dictionary:
 
 
 func _json(d: Dictionary) -> Dictionary:
-	return JSON.parse_string(JSON.stringify(d))
+	return TestHelpers.json_dict(d)
 
 
 ## Validation errors of a mutated deep copy of the shipped data.
@@ -186,7 +186,7 @@ func test_world_load_drops_unknown_barons_and_starts_new_ones_fresh() -> String:
 # --- RunSave ---
 
 func _session(p_seed: int = 84) -> Replay.Session:
-	return Replay.Session.new(p_seed)
+	return TestHelpers.new_session(p_seed, RunController.DEFAULT_TICKS_PER_ROUND, false)
 
 
 func test_no_world_means_no_key_and_the_same_hash() -> String:

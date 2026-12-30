@@ -8,6 +8,11 @@ extends RefCounted
 ## tests from this helper script.
 
 
+## Round-trips a Dictionary through JSON stringify/parse to mirror save/load float types.
+static func json_dict(d: Dictionary) -> Dictionary:
+	return JSON.parse_string(JSON.stringify(d))
+
+
 static func headline_texts(hud: OrbitalHUD) -> Array:
 	var out: Array = []
 	for h in hud.galnet_headlines:

@@ -54,17 +54,17 @@ func has_contract(id: String) -> bool:
 	return contracts.has(id)
 
 func has_hull(hull_id: String) -> bool:
-	var norm: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	var norm: String = CoreUtils.norm_id(hull_id)
 	return norm == DEFAULT_HULL or unlocked_hulls.has(norm)
 
 func unlock_hull(hull_id: String) -> bool:
-	var norm: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	var norm: String = CoreUtils.norm_id(hull_id)
 	if norm.is_empty() or norm == DEFAULT_HULL:
 		return false
 	return _add(unlocked_hulls, norm)
 
 func select_hull(hull_id: String) -> bool:
-	var norm: String = hull_id.strip_edges().to_upper().replace(" ", "_")
+	var norm: String = CoreUtils.norm_id(hull_id)
 	if not has_hull(norm):
 		return false
 	selected_hull = norm
@@ -107,25 +107,19 @@ static func from_dict(d: Dictionary) -> MetaProfile:
 	p.patents = _sanitise_ids(d.get("patents", []))
 	p.unlocks = _sanitise_ids(d.get("unlocks", []))
 	p.contracts = _sanitise_ids(d.get("contracts", []))
-	var raw = d.get("bankruptcies_filed", 0)
-	p.bankruptcies_filed = maxi(0, int(raw)) if (raw is int or raw is float) else 0
-	var sp = d.get("severance_points", 0)
-	p.severance_points = maxi(0, int(sp)) if (sp is int or sp is float) else 0
-	var rc = d.get("runs_completed", 0)
-	p.runs_completed = maxi(0, int(rc)) if (rc is int or rc is float) else 0
-	var bb = d.get("barons_broken", 0)
-	p.barons_broken = maxi(0, int(bb)) if (bb is int or bb is float) else 0
-	var rs = d.get("rescues_completed", 0)
-	p.rescues_completed = maxi(0, int(rs)) if (rs is int or rs is float) else 0
-	var sk = d.get("skeletons", 0)
-	p.skeletons = maxi(0, int(sk)) if (sk is int or sk is float) else 0
+	p.bankruptcies_filed = maxi(0, CoreUtils.int_or(d.get("bankruptcies_filed", 0), 0))
+	p.severance_points = maxi(0, CoreUtils.int_or(d.get("severance_points", 0), 0))
+	p.runs_completed = maxi(0, CoreUtils.int_or(d.get("runs_completed", 0), 0))
+	p.barons_broken = maxi(0, CoreUtils.int_or(d.get("barons_broken", 0), 0))
+	p.rescues_completed = maxi(0, CoreUtils.int_or(d.get("rescues_completed", 0), 0))
+	p.skeletons = maxi(0, CoreUtils.int_or(d.get("skeletons", 0), 0))
 	p.consultants = _sanitise_ids(d.get("consultants", []))
 	var raw_hulls = _sanitise_ids(d.get("unlocked_hulls", []))
 	for h in raw_hulls:
-		var norm_h: String = h.strip_edges().to_upper().replace(" ", "_")
+		var norm_h: String = CoreUtils.norm_id(h)
 		if norm_h != "" and norm_h != DEFAULT_HULL and not p.unlocked_hulls.has(norm_h):
 			p.unlocked_hulls.append(norm_h)
-	var sel_raw: String = str(d.get("selected_hull", DEFAULT_HULL)).strip_edges().to_upper().replace(" ", "_")
+	var sel_raw: String = CoreUtils.norm_id(str(d.get("selected_hull", DEFAULT_HULL)))
 	p.selected_hull = sel_raw if p.has_hull(sel_raw) else DEFAULT_HULL
 	var frlg = d.get("first_run_lift_granted", false)
 	p.first_run_lift_granted = frlg if frlg is bool else false

@@ -86,7 +86,7 @@ const VESSEL_ICONS: Dictionary = {
 
 ## Returns the transit marker icon texture for a vessel archetype, or null when missing.
 static func vessel_texture(archetype: String) -> Texture2D:
-	var key: String = archetype.to_upper().replace(" ", "_")
+	var key: String = CoreUtils.norm_id(archetype)
 	var stem: String = str(VESSEL_ICONS.get(key, VESSEL_ICONS.get(archetype.to_lower(), "vessel_hauler")))
 	var cache_key: String = "vessel:" + stem
 	if _cache.has(cache_key):

@@ -311,7 +311,3 @@ func recent(since_round: int) -> Array[Dictionary]:
 		return str(a["transit_id"]) < str(b["transit_id"])
 	)
 	return res
-
-## Compatibility class alias matching Python HazardEngine.
-class HazardEngine:
-	extends Hazards

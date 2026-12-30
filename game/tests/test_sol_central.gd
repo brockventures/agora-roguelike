@@ -24,28 +24,19 @@ func _ctx(p_seed: int = 21) -> Dictionary:
 
 
 func _json(d: Dictionary) -> Dictionary:
-	return JSON.parse_string(JSON.stringify(d))
+	return TestHelpers.json_dict(d)
 
 
 func _texts(hud: OrbitalHUD) -> Array:
-	var out: Array = []
-	for h in hud.galnet_headlines:
-		out.append(str(h["text"]))
-	return out
+	return TestHelpers.headline_texts(hud)
 
 
 func _any(texts: Array, needle: String) -> bool:
-	for t in texts:
-		if str(t).contains(needle):
-			return true
-	return false
+	return TestHelpers.any_contains(texts, needle)
 
 
 func _kinds(events: Array) -> Array:
-	var out: Array = []
-	for e in events:
-		out.append(str(e["kind"]))
-	return out
+	return TestHelpers.event_kinds(events)
 
 
 ## Puts the clock inside round `r` (what the auction schedule reads).
@@ -66,13 +57,7 @@ func _queue(c: Dictionary, r: int, side: String, qty: int, limit: int) -> Dictio
 ## The round boundary the way M0Loop runs it: world step (closing the auction of
 ## round r-1), mods, reseed. Events are Sol Central's only.
 func _boundary(c: Dictionary, r: int) -> Array:
-	var w: Barons = c["world"]
-	var m: StationMarket = c["market"]
-	_at(c, r)
-	var ev: Array = w.advance_round(r, c["rc"], m)
-	m.set_world_mods(w.market_mods())
-	m.replenish()
-	return ev.filter(func(e): return str(e.get("baron", "")) == SOL)
+	return TestHelpers.boundary(c, r, TPR).filter(func(e): return str(e.get("baron", "")) == SOL)
 
 
 func _buffer(c: Dictionary) -> Array:
@@ -637,14 +622,7 @@ func _play(s: Replay.Session, frames: int, stop: Callable = Callable()) -> int:
 
 
 func _resume(cap: Dictionary) -> Dictionary:
-	var r: Dictionary = RunSave.restore(cap.duplicate(true))
-	var rc: RunController = r["controller"]
-	var hud := OrbitalHUD.new(rc)
-	var lp := M0Loop.new(hud)
-	lp.set_market(r["market"])
-	lp.sync_hud_to_ship()
-	hud.set_station(rc.docked_at)
-	return {"rc": rc, "loop": lp, "market": r["market"], "bags": r["bags"]}
+	return TestHelpers.resume_run(cap)
 
 
 func _continue_equal(p_seed: int) -> String:

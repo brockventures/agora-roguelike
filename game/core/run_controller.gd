@@ -231,7 +231,7 @@ static func _sanitise_transit(raw, p_ticks_per_round: int) -> Dictionary:
 	var d: String = str(raw.get("destination", "")).to_lower()
 	if not (o in Transit.STATIONS) or not (d in Transit.STATIONS) or o == d or not Transit.ROUTES.has(Transit.route_key(o, d)):
 		return {}
-	if not (raw.get("depart_tick") is int or raw.get("depart_tick") is float) or not (raw.get("arrive_tick") is int or raw.get("arrive_tick") is float):
+	if not CoreUtils.is_int(raw.get("depart_tick")) or not CoreUtils.is_int(raw.get("arrive_tick")):
 		return {}
 	var t0: int = int(raw["depart_tick"])
 	var t1: int = int(raw["arrive_tick"])
@@ -366,7 +366,7 @@ func _init(p_profile: MetaProfile = null, p_seed: int = 0, p_doomsday: DoomsdayC
 static func start_new_run(p_profile: MetaProfile = null, p_seed: int = 0, p_hull_id: String = "", p_ticks_per_round: int = DEFAULT_TICKS_PER_ROUND) -> RunController:
 	var rc := RunController.new(p_profile, p_seed, null, {}, p_ticks_per_round)
 	if p_hull_id != "":
-		var norm: String = p_hull_id.strip_edges().to_upper().replace(" ", "_")
+		var norm: String = CoreUtils.norm_id(p_hull_id)
 		if rc.profile.has_hull(norm):
 			rc.apply_hull(norm)
 	return rc

@@ -5,10 +5,6 @@ extends RefCounted
 ## state, saves or hashes.
 
 
-static func _fmt_grouped(key: String, args: Array) -> String:
-	return Loc.format_grouped(key, args)
-
-
 ## Sidebar rows for the auction on the selected book: when it closes, the
 ## indicative price against the printed reference (the rig made legible), and the
 ## player's queued orders. Empty when no auction runs on that book.

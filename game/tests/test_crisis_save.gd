@@ -9,7 +9,7 @@ const TPR: int = 4
 func _session(p_seed: int, recording: bool = false) -> Replay.Session:
 	if recording:
 		return Replay.start_recording(p_seed, {}, Replay.DEFAULT_FRAME_DELTA, TPR)
-	return Replay.Session.new(p_seed, {}, Replay.DEFAULT_FRAME_DELTA, TPR)
+	return TestHelpers.new_session(p_seed, TPR, false)
 
 
 ## Advances until the crisis modal is up. False if none within the budget.

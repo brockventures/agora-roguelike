@@ -343,7 +343,7 @@ func dilemma_for(crisis_id: String) -> Dictionary:
 			var out: Dictionary = {}
 			for k in raw:
 				var v = raw[k]
-				if v is int or (v is float and v == float(int(v))):
+				if CoreUtils.is_int(v):
 					out[str(k)] = int(v)
 				else:
 					out[str(k)] = v

@@ -534,10 +534,10 @@ func test_galnet_feed_and_desk_notes_group_cr_digits() -> String:
 		return "HL_ARES_MISSED did not group penalty digits: %s" % texts[1]
 	if not texts[0].contains("1,750 CR") or str(hud.galnet_headlines[0].get("key", "")) != "HL_RAID_PAID":
 		return "HL_RAID_PAID did not group ransom or lost its key: %s" % str(hud.galnet_headlines[0])
-	var fmt_rent: String = DeskNotesView._fmt_grouped("SIDE_HELD_RENT", [Loc.group_digits(2500)])
+	var fmt_rent: String = Loc.format_grouped("SIDE_HELD_RENT", [Loc.group_digits(2500)])
 	if not fmt_rent.contains("2,500 CR"):
 		return "DeskNotesView did not group CR digits: %s" % fmt_rent
-	var fmt_strain: String = DeskNotesView._fmt_grouped("SIDE_FLEET_STRAIN", ["KESSLER", Loc.group_digits(1200), Loc.group_digits(4500), 3])
+	var fmt_strain: String = Loc.format_grouped("SIDE_FLEET_STRAIN", ["KESSLER", Loc.group_digits(1200), Loc.group_digits(4500), 3])
 	if not fmt_strain.contains("1,200 CR") or not fmt_strain.contains("4,500 DEBT"):
 		return "SIDE_FLEET_STRAIN did not group CR/DEBT digits: %s" % fmt_strain
 	return "ok"

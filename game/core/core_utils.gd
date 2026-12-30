@@ -19,6 +19,11 @@ static func is_int(v: Variant) -> bool:
 	return typeof(v) == TYPE_FLOAT and is_finite(v) and v == floorf(v)
 
 
+## Normalizes an identifier to trimmed uppercase with spaces replaced by underscores.
+static func norm_id(raw: String) -> String:
+	return raw.strip_edges().to_upper().replace(" ", "_")
+
+
 ## Safely validates and parses numeric float values, returning null on invalid input.
 ## Mirrors Python's try: float(x) except (TypeError, ValueError).
 static func to_valid_float(v: Variant) -> Variant:

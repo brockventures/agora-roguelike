@@ -45,7 +45,7 @@ const RIVAL_WORLD_HASH_SEED_7 := "a2ece0eb8576f5a60bed1fb47843dd92512c12426bbf23
 
 
 func _json(d: Dictionary) -> Dictionary:
-	return JSON.parse_string(JSON.stringify(d))
+	return TestHelpers.json_dict(d)
 
 
 ## A world and its books, the way a run builds them, with the fleets' dials set to `cfg`.

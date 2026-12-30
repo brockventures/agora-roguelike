@@ -143,9 +143,7 @@ func equity_value(mark_prices: Dictionary = {}) -> int:
 
 func _mark_price_for(commodity: String, mark_prices: Dictionary, fallback: int) -> int:
 	if mark_prices.has(commodity):
-		var v = mark_prices[commodity]
-		if v is int or v is float:
-			return maxi(1, int(v))
+		return maxi(1, CoreUtils.int_or(mark_prices[commodity], fallback))
 	return maxi(1, fallback)
 
 
@@ -481,13 +479,13 @@ static func from_dict(raw) -> ShortDesk:
 	if not (raw is Dictionary):
 		return desk
 	var d: Dictionary = raw
-	desk.next_seq = clampi(_int_or(d.get("next_seq", 1), 1), 1, MAX_LOADED_ROUND)
-	desk.realized_pnl_cr = clampi(_int_or(d.get("realized_pnl_cr", 0), 0), -MAX_LOADED_CR, MAX_LOADED_CR)
-	desk.total_borrow_fees_cr = clampi(_int_or(d.get("total_borrow_fees_cr", 0), 0), 0, MAX_LOADED_CR)
-	desk.total_margin_calls_cr = clampi(_int_or(d.get("total_margin_calls_cr", 0), 0), 0, MAX_LOADED_CR)
-	desk.covered_count = clampi(_int_or(d.get("covered_count", 0), 0), 0, MAX_LOADED_ROUND)
-	desk.liquidated_count = clampi(_int_or(d.get("liquidated_count", 0), 0), 0, MAX_LOADED_ROUND)
-	desk.last_round = clampi(_int_or(d.get("last_round", -1), -1), -1, MAX_LOADED_ROUND)
+	desk.next_seq = clampi(CoreUtils.int_or(d.get("next_seq", 1), 1), 1, MAX_LOADED_ROUND)
+	desk.realized_pnl_cr = clampi(CoreUtils.int_or(d.get("realized_pnl_cr", 0), 0), -MAX_LOADED_CR, MAX_LOADED_CR)
+	desk.total_borrow_fees_cr = clampi(CoreUtils.int_or(d.get("total_borrow_fees_cr", 0), 0), 0, MAX_LOADED_CR)
+	desk.total_margin_calls_cr = clampi(CoreUtils.int_or(d.get("total_margin_calls_cr", 0), 0), 0, MAX_LOADED_CR)
+	desk.covered_count = clampi(CoreUtils.int_or(d.get("covered_count", 0), 0), 0, MAX_LOADED_ROUND)
+	desk.liquidated_count = clampi(CoreUtils.int_or(d.get("liquidated_count", 0), 0), 0, MAX_LOADED_ROUND)
+	desk.last_round = clampi(CoreUtils.int_or(d.get("last_round", -1), -1), -1, MAX_LOADED_ROUND)
 
 	var seen_ids: Dictionary = {}
 	var raw_pos = d.get("positions", [])
@@ -504,8 +502,8 @@ static func from_dict(raw) -> ShortDesk:
 			var st: String = str(p.get("entry_station", "")).strip_edges().to_lower()
 			if not Transit.STATIONS.has(st):
 				continue
-			var qty: int = clampi(_int_or(p.get("qty", 0), 0), 0, MAX_LOADED_QTY)
-			var entry_px: int = clampi(_int_or(p.get("entry_price", 0), 0), 0, MAX_LOADED_PRICE)
+			var qty: int = clampi(CoreUtils.int_or(p.get("qty", 0), 0), 0, MAX_LOADED_QTY)
+			var entry_px: int = clampi(CoreUtils.int_or(p.get("entry_price", 0), 0), 0, MAX_LOADED_PRICE)
 			if qty <= 0 or entry_px <= 0:
 				continue
 			var pid: String = str(p.get("id", "")).strip_edges()
@@ -518,13 +516,9 @@ static func from_dict(raw) -> ShortDesk:
 				"qty": qty,
 				"entry_station": st,
 				"entry_price": entry_px,
-				"collateral_cr": clampi(_int_or(p.get("collateral_cr", 0), 0), 0, MAX_LOADED_CR),
-				"opened_round": clampi(_int_or(p.get("opened_round", 0), 0), 0, MAX_LOADED_ROUND),
-				"borrow_fees_paid": clampi(_int_or(p.get("borrow_fees_paid", 0), 0), 0, MAX_LOADED_CR),
-				"last_mark_price": clampi(_int_or(p.get("last_mark_price", entry_px), entry_px), 1, MAX_LOADED_PRICE),
+				"collateral_cr": clampi(CoreUtils.int_or(p.get("collateral_cr", 0), 0), 0, MAX_LOADED_CR),
+				"opened_round": clampi(CoreUtils.int_or(p.get("opened_round", 0), 0), 0, MAX_LOADED_ROUND),
+				"borrow_fees_paid": clampi(CoreUtils.int_or(p.get("borrow_fees_paid", 0), 0), 0, MAX_LOADED_CR),
+				"last_mark_price": clampi(CoreUtils.int_or(p.get("last_mark_price", entry_px), entry_px), 1, MAX_LOADED_PRICE),
 			})
 	return desk
-
-
-static func _int_or(v, fallback: int = 0) -> int:
-	return int(v) if (v is int or v is float) else fallback

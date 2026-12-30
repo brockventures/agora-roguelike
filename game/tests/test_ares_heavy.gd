@@ -26,21 +26,15 @@ func _ares(events: Array) -> Array:
 
 
 func _json(d: Dictionary) -> Dictionary:
-	return JSON.parse_string(JSON.stringify(d))
+	return TestHelpers.json_dict(d)
 
 
 func _texts(hud: OrbitalHUD) -> Array:
-	var out: Array = []
-	for h in hud.galnet_headlines:
-		out.append(str(h["text"]))
-	return out
+	return TestHelpers.headline_texts(hud)
 
 
 func _any(texts: Array, needle: String) -> bool:
-	for t in texts:
-		if str(t).contains(needle):
-			return true
-	return false
+	return TestHelpers.any_contains(texts, needle)
 
 
 ## Frames until the loop shows `overlay` (true) or the guard runs out (false); other
@@ -605,14 +599,7 @@ func _answer(lp: M0Loop) -> void:
 
 ## Restores `cap` into a fresh loop and returns {rc, loop, market, bags}.
 func _resume(cap: Dictionary) -> Dictionary:
-	var r: Dictionary = RunSave.restore(cap.duplicate(true))
-	var rc: RunController = r["controller"]
-	var hud := OrbitalHUD.new(rc)
-	var lp := M0Loop.new(hud)
-	lp.set_market(r["market"])
-	lp.sync_hud_to_ship()
-	hud.set_station(rc.docked_at)
-	return {"rc": rc, "loop": lp, "market": r["market"], "bags": r["bags"]}
+	return TestHelpers.resume_run(cap)
 
 
 func _continue_equal(p_seed: int, stop_on_offer: bool) -> String:

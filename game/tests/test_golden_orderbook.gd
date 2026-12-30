@@ -153,18 +153,4 @@ func test_golden_fixture_coverage() -> String:
 ## Returns "" when every name in `names` appears as a real `fn_name("<name>"` call
 ## (followed by "," or ")") in a non-comment line of `path`, else a failure message.
 func _require_calls(path: String, fn_name: String, names: Array) -> String:
-	if not FileAccess.file_exists(path):
-		return "%s does not exist; it must call %s(...) for %s" % [path, fn_name, names]
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return "cannot read %s" % path
-	var code_lines: Array = []
-	for line in f.get_as_text().split("\n"):
-		if not line.strip_edges().begins_with("#"):
-			code_lines.append(line)
-	var code := "\n".join(code_lines)
-	for n in names:
-		var re := RegEx.create_from_string('%s\\(\\s*"%s"\\s*[,)]' % [fn_name, n])
-		if re.search(code) == null:
-			return "fixture '%s' has no %s(\"%s\"...) call in %s" % [n, fn_name, n, path]
-	return ""
+	return TestHelpers.require_calls(path, fn_name, names)

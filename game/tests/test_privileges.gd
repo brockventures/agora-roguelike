@@ -19,7 +19,7 @@ func _ctx(p_seed: int = 21, with_world: bool = true) -> Dictionary:
 
 
 func _json(d: Dictionary) -> Dictionary:
-	return JSON.parse_string(JSON.stringify(d))
+	return TestHelpers.json_dict(d)
 
 
 ## Flies until docked (or the guard runs out), acknowledging crises.
@@ -35,17 +35,11 @@ func _fly(lp: M0Loop, rc: RunController, max_ticks: int = 400) -> void:
 
 
 func _texts(hud: OrbitalHUD) -> Array:
-	var out: Array = []
-	for h in hud.galnet_headlines:
-		out.append(str(h["text"]))
-	return out
+	return TestHelpers.headline_texts(hud)
 
 
 func _any(texts: Array, needle: String) -> bool:
-	for t in texts:
-		if str(t).contains(needle):
-			return true
-	return false
+	return TestHelpers.any_contains(texts, needle)
 
 
 # --- privilege rules ---
